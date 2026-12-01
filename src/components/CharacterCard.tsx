@@ -3,62 +3,26 @@ import {
   motion,
   useMotionTemplate,
   useMotionValue,
+  useReducedMotion,
   useSpring,
   useTransform,
 } from 'motion/react';
 import { Character, PlayerStats, PrimaryType } from '../types';
 
-interface VibrantCardTheme {
-  upperBg: string;
-  panelBg: string;
-  rimGradient: string;
-  accentBar: string;
-  ambientGlow: string;
-}
+const CHARACTER_FRAME_URL =
+  '/assets/aistudio/A_blank_premium_trading_card_template_die-cut_crest_shape_wi_c0c950f2.jpg';
 
-const CARD_THEMES: Record<PrimaryType, VibrantCardTheme> = {
-  STR: {
-    upperBg: '#4c0a12',
-    panelBg: '#0b080b',
-    rimGradient: 'linear-gradient(180deg, #ff3b52 0%, #dc2626 48%, #7f1d1d 100%)',
-    accentBar: 'bg-red-500',
-    ambientGlow: 'rgba(239, 68, 68, 0.58)',
-  },
-  AGI: {
-    upperBg: '#092447',
-    panelBg: '#080b12',
-    rimGradient: 'linear-gradient(180deg, #38bdf8 0%, #0284c7 48%, #0c4a6e 100%)',
-    accentBar: 'bg-sky-400',
-    ambientGlow: 'rgba(56, 189, 248, 0.55)',
-  },
-  WIS: {
-    upperBg: '#2e1054',
-    panelBg: '#09070f',
-    rimGradient: 'linear-gradient(180deg, #c084fc 0%, #7e22ce 48%, #3b0764 100%)',
-    accentBar: 'bg-purple-400',
-    ambientGlow: 'rgba(168, 85, 247, 0.55)',
-  },
-  VIT: {
-    upperBg: '#083326',
-    panelBg: '#070d0b',
-    rimGradient: 'linear-gradient(180deg, #34d399 0%, #059669 48%, #064e3b 100%)',
-    accentBar: 'bg-emerald-400',
-    ambientGlow: 'rgba(16, 185, 129, 0.55)',
-  },
-  CHA: {
-    upperBg: '#3e2307',
-    panelBg: '#0d0a07',
-    rimGradient: 'linear-gradient(180deg, #fbbf24 0%, #d97706 48%, #78350f 100%)',
-    accentBar: 'bg-amber-400',
-    ambientGlow: 'rgba(245, 158, 11, 0.55)',
-  },
-  LUK: {
-    upperBg: '#460c2a',
-    panelBg: '#0d070b',
-    rimGradient: 'linear-gradient(180deg, #f472b6 0%, #db2777 48%, #831843 100%)',
-    accentBar: 'bg-pink-400',
-    ambientGlow: 'rgba(236, 72, 153, 0.55)',
-  },
+// Matches the metallic crest border silhouette of the 832x1248 card template
+const CREST_FRAME_CLIP_PATH =
+  'polygon(4.5% 7%, 9% 3.2%, 42.5% 3.2%, 50% 9.5%, 57.5% 3.2%, 91% 3.2%, 95.5% 7%, 95.5% 88.5%, 89.5% 93.8%, 56% 95.4%, 50% 98%, 44% 95.4%, 10.5% 93.8%, 4.5% 88.5%)';
+
+const AMBIENT_GLOW_BY_TYPE: Record<PrimaryType, string> = {
+  STR: 'rgba(220, 38, 38, 0.6)',
+  AGI: 'rgba(56, 189, 248, 0.52)',
+  WIS: 'rgba(168, 85, 247, 0.52)',
+  VIT: 'rgba(16, 185, 129, 0.52)',
+  CHA: 'rgba(245, 158, 11, 0.52)',
+  LUK: 'rgba(236, 72, 153, 0.52)',
 };
 
 interface CharacterCardProps {
@@ -76,8 +40,9 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
 }) => {
   const [imageFailed, setImageFailed] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
+  const prefersReducedMotion = useReducedMotion();
 
-  const theme = CARD_THEMES[character.primaryType];
+  const ambientGlow = AMBIENT_GLOW_BY_TYPE[character.primaryType];
   const activeStats = stats ?? character.stats;
 
   // Framer Motion 3D Tilt Tracking (normalized -0.5 to 0.5)
@@ -89,10 +54,18 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
   const smoothY = useSpring(mouseY, springConfig);
 
   // Tilt toward the cursor cleanly around X and Y axes
-  const rotateX = useTransform(smoothY, [-0.5, 0.5], [22, -22]);
-  const rotateY = useTransform(smoothX, [-0.5, 0.5], [-22, 22]);
+  const rotateX = useTransform(
+    smoothY,
+    [-0.5, 0.5],
+    prefersReducedMotion ? [0, 0] : [22, -22]
+  );
+  const rotateY = useTransform(
+    smoothX,
+    [-0.5, 0.5],
+    prefersReducedMotion ? [0, 0] : [-22, 22]
+  );
 
-  // Diagonal white glare sweeping with pointer tilt
+  // Diagonal holographic glare sweeping across the metallic frame and art
   const glarePos = useTransform(
     [smoothX, smoothY],
     ([x, y]: number[]) => 50 + x * 90 + y * 65
@@ -101,10 +74,10 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
     [smoothX, smoothY],
     ([x, y]: number[]) => {
       const dist = Math.hypot(x, y);
-      return Math.min(0.95, 0.12 + dist * 1.6);
+      return Math.min(0.95, 0.16 + dist * 1.6);
     }
   );
-  const diagonalGlare = useMotionTemplate`linear-gradient(125deg, transparent calc(${glarePos}% - 24%), rgba(255, 255, 255, 0.95) ${glarePos}%, rgba(255, 255, 255, 0.3) calc(${glarePos}% + 9%), transparent calc(${glarePos}% + 26%))`;
+  const diagonalGlare = useMotionTemplate`linear-gradient(125deg, transparent calc(${glarePos}% - 24%), rgba(255, 255, 255, 0.92) ${glarePos}%, rgba(255, 255, 255, 0.32) calc(${glarePos}% + 9%), transparent calc(${glarePos}% + 26%))`;
 
   const updatePointerTilt = (clientX: number, clientY: number) => {
     const el = cardRef.current;
@@ -143,142 +116,131 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
 
   const renderCardBody = (withGlare = false) => (
     <div
-      className="crest-clip w-full h-full p-[3px]"
-      style={{ background: theme.rimGradient }}
+      className="card-container-query relative w-full h-full overflow-hidden"
+      style={{
+        backgroundImage: `url("${CHARACTER_FRAME_URL}")`,
+        backgroundSize: '100% 100%',
+        backgroundPosition: 'center',
+        backgroundRepeat: 'no-repeat',
+      }}
     >
-      <div
-        className="crest-clip card-container-query relative w-full h-full flex flex-col overflow-hidden"
-        style={{ backgroundColor: theme.upperBg }}
-      >
-        {/* Upper 60% Crest Area with Full-Color Portrait Image */}
-        <div className="relative h-[60%] px-[7%] pt-[8%] overflow-hidden">
-          {showImage ? (
-            <div className="absolute inset-0 z-10 pointer-events-none">
-              <img
-                src={character.imageUrl}
-                alt={character.name}
-                referrerPolicy="no-referrer"
-                onError={() => setImageFailed(true)}
-                className="w-full h-full object-cover object-top"
-              />
-              {/* Bottom Gradient Overlay Fading into Stat Panel */}
-              <div
-                aria-hidden="true"
-                className="absolute inset-x-0 bottom-0 h-[46%]"
-                style={{
-                  background: `linear-gradient(to bottom, transparent 0%, ${theme.panelBg} 100%)`,
-                }}
-              />
-            </div>
-          ) : (
+      {/* Top-Left Level / Overall Rating */}
+      <div className="absolute top-[10%] left-[12.5%] z-20 inline-flex flex-col items-center pointer-events-none">
+        <span className="font-crest italic text-[19cqw] font-extrabold leading-[0.8] tracking-tight tabular-nums text-white drop-shadow-[0_3px_10px_rgba(0,0,0,0.98)] pr-[1.5cqw]">
+          {character.level}
+        </span>
+        <div className="mt-[1.8cqw] w-[11cqw] h-[2px] bg-white/90" />
+        <span className="mt-[1.4cqw] font-crest italic text-[7.4cqw] font-bold tracking-[0.14em] leading-none text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.98)]">
+          {character.primaryType}
+        </span>
+      </div>
+
+      {/* Center Character Art Slot */}
+      <div className="absolute top-[16%] left-[21%] right-[21%] bottom-[38%] z-10 overflow-hidden border border-white/15 bg-black/55 shadow-[inset_0_0_24px_rgba(0,0,0,0.9)] pointer-events-none">
+        {showImage ? (
+          <>
+            <img
+              src={character.imageUrl}
+              alt={character.name}
+              referrerPolicy="no-referrer"
+              onError={() => setImageFailed(true)}
+              className="w-full h-full object-cover object-top"
+            />
             <div
-              className="absolute inset-x-0 bottom-0 top-[10%] z-10 flex items-end justify-end pr-[4%] pl-[24%] pointer-events-none"
+              aria-hidden="true"
+              className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/35"
+            />
+          </>
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-end bg-gradient-to-b from-zinc-900/40 via-zinc-950/75 to-black/90">
+            <svg
+              viewBox="0 0 160 185"
+              className="w-[78%] h-[82%] text-zinc-700/90 translate-y-1"
+              fill="currentColor"
               aria-hidden="true"
             >
-              <div className="w-full h-full bg-zinc-900/80 border-t border-x border-white/20 flex items-end justify-center overflow-hidden rounded-t-xl">
-                <svg
-                  viewBox="0 0 160 185"
-                  className="w-[85%] h-[85%] text-zinc-700 translate-y-1"
-                  fill="currentColor"
-                >
-                  <circle cx="80" cy="48" r="26" />
-                  <path d="M26 185c2-42 20-74 54-74s52 32 54 74H26z" />
-                </svg>
-              </div>
-            </div>
-          )}
-
-          {/* Top-Left Level & Vibrant Primary Type Slash */}
-          <div className="relative z-20 inline-flex flex-col items-center">
-            <span className="font-crest italic text-[21cqw] font-extrabold leading-[0.8] tracking-tight tabular-nums text-white drop-shadow-[0_3px_10px_rgba(0,0,0,0.95)] pr-[2cqw]">
-              {character.level}
-            </span>
-            <div className="mt-[2cqw] w-[13cqw] h-[2px] bg-white/95" />
-            <span className="mt-[1.6cqw] font-crest italic text-[8cqw] font-bold tracking-[0.14em] leading-none text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
-              {character.primaryType}
-            </span>
-            <div className={`mt-[1.6cqw] w-[8cqw] h-[3px] ${theme.accentBar}`} />
+              <circle cx="80" cy="48" r="25" />
+              <path d="M26 185c2-42 20-74 54-74s52 32 54 74H26z" />
+            </svg>
           </div>
-        </div>
-
-        {/* Bottom 40% Dark Stats Panel with Stark White Divider Line */}
-        <div
-          className="relative z-20 h-[40%] border-t-[2px] border-white/90 px-[7.5%] pt-[4%] pb-[8.5%] flex flex-col justify-between"
-          style={{ backgroundColor: theme.panelBg }}
-        >
-          <div className="grid grid-cols-2 gap-x-[7%] relative">
-            <div
-              className="absolute left-1/2 top-0.5 bottom-0.5 w-px bg-white/25 -translate-x-1/2"
-              aria-hidden="true"
-            />
-
-            <div className="flex flex-col gap-[1.2cqw] pr-[2%]">
-              {leftStats.map((stat) => {
-                const isPrimary = stat.label === character.primaryType;
-                return (
-                  <div
-                    key={stat.label}
-                    className="flex items-baseline justify-between"
-                  >
-                    <span
-                      className={`font-crest text-[5.6cqw] font-bold tracking-[0.1em] ${
-                        isPrimary ? 'text-white' : 'text-zinc-400'
-                      }`}
-                    >
-                      {stat.label}
-                    </span>
-                    <span className="font-crest italic text-[8cqw] leading-none font-extrabold tabular-nums text-white">
-                      {stat.value}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-col gap-[1.2cqw] pl-[2%]">
-              {rightStats.map((stat) => {
-                const isPrimary = stat.label === character.primaryType;
-                return (
-                  <div
-                    key={stat.label}
-                    className="flex items-baseline justify-between"
-                  >
-                    <span
-                      className={`font-crest text-[5.6cqw] font-bold tracking-[0.1em] ${
-                        isPrimary ? 'text-white' : 'text-zinc-400'
-                      }`}
-                    >
-                      {stat.label}
-                    </span>
-                    <span className="font-crest italic text-[8cqw] leading-none font-extrabold tabular-nums text-white">
-                      {stat.value}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="pt-[2cqw] border-t border-white/20 text-center">
-            <h2 className="font-crest text-[8cqw] font-extrabold tracking-[0.09em] uppercase text-white leading-none truncate">
-              {character.name}
-            </h2>
-          </div>
-        </div>
-
-        {/* Diagonal White Glare Moving with Tilt */}
-        {withGlare && (
-          <motion.div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-40"
-            style={{
-              backgroundImage: diagonalGlare,
-              mixBlendMode: 'overlay',
-              opacity: glareOpacity,
-            }}
-          />
         )}
       </div>
+
+      {/* Bottom Dark Panel: Character Name & Stats */}
+      <div className="absolute top-[67%] bottom-[10.5%] left-[11%] right-[11%] z-20 flex flex-col justify-between px-[3.5%] pt-[1.2cqw] pb-[0.8cqw] pointer-events-none">
+        <div className="text-center border-b border-white/20 pb-[1.2cqw]">
+          <h2 className="font-crest text-[6.8cqw] font-extrabold tracking-[0.1em] uppercase text-white leading-none truncate drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
+            {character.name}
+          </h2>
+        </div>
+
+        <div className="relative grid grid-cols-2 gap-x-[7%] pt-[1cqw]">
+          <div
+            className="absolute left-1/2 top-[1.2cqw] bottom-0 w-px bg-white/20 -translate-x-1/2"
+            aria-hidden="true"
+          />
+
+          <div className="flex flex-col gap-[1cqw] pr-[2%]">
+            {leftStats.map((stat) => {
+              const isPrimary = stat.label === character.primaryType;
+              return (
+                <div
+                  key={stat.label}
+                  className="flex items-baseline justify-between"
+                >
+                  <span
+                    className={`font-crest text-[4.8cqw] font-bold tracking-[0.1em] leading-none ${
+                      isPrimary ? 'text-red-400' : 'text-zinc-400'
+                    }`}
+                  >
+                    {stat.label}
+                  </span>
+                  <span className="font-crest italic text-[6.2cqw] leading-none font-extrabold tabular-nums text-white">
+                    {stat.value}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-col gap-[1cqw] pl-[2%]">
+            {rightStats.map((stat) => {
+              const isPrimary = stat.label === character.primaryType;
+              return (
+                <div
+                  key={stat.label}
+                  className="flex items-baseline justify-between"
+                >
+                  <span
+                    className={`font-crest text-[4.8cqw] font-bold tracking-[0.1em] leading-none ${
+                      isPrimary ? 'text-red-400' : 'text-zinc-400'
+                    }`}
+                  >
+                    {stat.label}
+                  </span>
+                  <span className="font-crest italic text-[6.2cqw] leading-none font-extrabold tabular-nums text-white">
+                    {stat.value}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Holographic Glare Overlay Clipped to the Metallic Frame */}
+      {withGlare && (
+        <motion.div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-40"
+          style={{
+            clipPath: CREST_FRAME_CLIP_PATH,
+            backgroundImage: diagonalGlare,
+            mixBlendMode: 'overlay',
+            opacity: glareOpacity,
+          }}
+        />
+      )}
     </div>
   );
 
@@ -303,7 +265,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
       }}
       onTouchEnd={resetPointerTilt}
       onTouchCancel={resetPointerTilt}
-      className={`relative aspect-[10/14.8] select-none touch-manipulation ${
+      className={`relative aspect-[2/3] select-none touch-manipulation ${
         className || 'w-full'
       }`}
       style={{
@@ -346,9 +308,9 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
             rotateX,
             rotateY,
             transformStyle: 'preserve-3d',
-            filter: `drop-shadow(0 22px 34px rgba(0, 0, 0, 0.95)) drop-shadow(0 0 22px ${theme.ambientGlow})`,
+            filter: `drop-shadow(0 22px 34px rgba(0, 0, 0, 0.95)) drop-shadow(0 0 22px ${ambientGlow})`,
           }}
-          whileHover={{ scale: 1.04 }}
+          whileHover={prefersReducedMotion ? undefined : { scale: 1.04 }}
           transition={{ duration: 0.16, ease: 'easeOut' }}
           className="w-full h-full will-change-transform"
         >

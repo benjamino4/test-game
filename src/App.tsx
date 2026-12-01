@@ -10,6 +10,7 @@ import {
   Sparkles,
   Sword,
 } from 'lucide-react';
+import { ArenaVfxCanvas, ArenaVfxCanvasHandle } from './components/ArenaVfxCanvas';
 import { CharacterCard } from './components/CharacterCard';
 import { Dashboard } from './components/Dashboard';
 import { SkillCard } from './components/SkillCard';
@@ -112,21 +113,50 @@ interface FloatingPop {
   tone: 'damage' | 'block';
 }
 
+const DEFAULT_PLAYER_PROFILE: PlayerProfile = {
+  id: 'ply-kaelen-01',
+  telegram_id: 'tg-preview-kaelen',
+  username: 'Abyssal_Kaelen',
+  level: 4,
+  coins: 1200,
+  xp: 420,
+  wins: 0,
+  losses: 0,
+};
+
+function normalizePlayerProfile(
+  raw: Partial<PlayerProfile> | null | undefined,
+  fallback: PlayerProfile = DEFAULT_PLAYER_PROFILE
+): PlayerProfile {
+  if (!raw || typeof raw !== 'object') {
+    return fallback;
+  }
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : fallback.id,
+    telegram_id:
+      typeof raw.telegram_id === 'string' && raw.telegram_id
+        ? raw.telegram_id
+        : fallback.telegram_id,
+    username:
+      typeof raw.username === 'string' && raw.username
+        ? raw.username
+        : fallback.username,
+    level: typeof raw.level === 'number' && Number.isFinite(raw.level) ? raw.level : fallback.level,
+    coins: typeof raw.coins === 'number' && Number.isFinite(raw.coins) ? raw.coins : fallback.coins,
+    xp: typeof raw.xp === 'number' && Number.isFinite(raw.xp) ? raw.xp : fallback.xp,
+    wins: typeof raw.wins === 'number' && Number.isFinite(raw.wins) ? raw.wins : fallback.wins,
+    losses: typeof raw.losses === 'number' && Number.isFinite(raw.losses) ? raw.losses : fallback.losses,
+  };
+}
+
 export default function App() {
   const [screen, setScreen] = useState<'dashboard' | 'arena'>('dashboard');
   const [showSystemWindow, setShowSystemWindow] = useState(false);
 
   // Authenticated Player Profile & Backend Sync State
-  const [playerProfile, setPlayerProfile] = useState<PlayerProfile>({
-    id: 'ply-kaelen-01',
-    telegram_id: 'tg-preview-kaelen',
-    username: 'Abyssal_Kaelen',
-    level: 4,
-    coins: 1200,
-    xp: 420,
-    wins: 0,
-    losses: 0,
-  });
+  const [playerProfile, setPlayerProfile] = useState<PlayerProfile>(
+    DEFAULT_PLAYER_PROFILE
+  );
   const [isAuthenticating, setIsAuthenticating] = useState(true);
   const [backendNotice, setBackendNotice] = useState<string | null>(null);
 
@@ -166,6 +196,15 @@ export default function App() {
   const [poppedSkillId, setPoppedSkillId] = useState<string | null>(null);
   const [isDraggingSkill, setIsDraggingSkill] = useState(false);
   const [isShaking, setIsShaking] = useState(false);
+  const [isClashFlash, setIsClashFlash] = useState(false);
+
+  // Advanced Game-Engine VFX States
+  const [isTimeDilation, setIsTimeDilation] = useState(false);
+  const [isChromaticAberration, setIsChromaticAberration] = useState(false);
+  const [isCritCrimsonFlash, setIsCritCrimsonFlash] = useState(false);
+  const [critShockwaveId, setCritShockwaveId] = useState<number | null>(null);
+  const [shieldImpactId, setShieldImpactId] = useState<number | null>(null);
+  const [isSkillWarpActive, setIsSkillWarpActive] = useState(false);
 
   const [playerPop, setPlayerPop] = useState<FloatingPop | null>(null);
   const [opponentPop, setOpponentPop] = useState<FloatingPop | null>(null);
@@ -179,6 +218,11 @@ export default function App() {
     checkDrop,
     resetHover,
   } = useDropZone(20);
+
+  const arenaPitRef = useRef<HTMLDivElement>(null);
+  const opponentCardBoxRef = useRef<HTMLDivElement>(null);
+  const playerCardBoxRef = useRef<HTMLDivElement>(null);
+  const vfxCanvasRef = useRef<ArenaVfxCanvasHandle>(null);
 
   const timersRef = useRef<number[]>([]);
   const oppSkillCounterRef = useRef(0);
@@ -224,16 +268,17 @@ export default function App() {
       try {
         const authData = await loginPlayer();
         if (!active) return;
-        setPlayerProfile(authData.player);
-        if (authData.cards.length > 0) {
-          setInventoryCards(authData.cards);
-          const equippedIds = authData.cards
+        setPlayerProfile((prev) => normalizePlayerProfile(authData?.player, prev));
+        const cards = Array.isArray(authData?.cards) ? authData.cards : [];
+        if (cards.length > 0) {
+          setInventoryCards(cards);
+          const equippedIds = cards
             .filter((card) => card.isInDeck)
             .map((card) => card.id);
           setActiveDeckIds(
             equippedIds.length >= 3
               ? equippedIds
-              : authData.cards.slice(0, 7).map((card) => card.id)
+              : cards.slice(0, 7).map((card) => card.id)
           );
         }
         setBackendNotice(null);
@@ -297,8 +342,10 @@ export default function App() {
     setMarketNotice(null);
     try {
       const result = await buyMarketListing(listingId);
-      setPlayerProfile(result.player);
-      if (result.card) {
+      if (result?.player) {
+        setPlayerProfile((prev) => normalizePlayerProfile(result.player, prev));
+      }
+      if (result?.card) {
         setInventoryCards((prev) => [result.card!, ...prev]);
       }
       setMarketListings((prev) => prev.filter((item) => item.id !== listingId));
@@ -313,39 +360,90 @@ export default function App() {
     }
   };
 
-  const handleDrawCard = () => {
-    if (turn !== 'DRAW_PHASE' || isDrawingCard || matchResult) return;
+  // Auto-Draw Phase at the start of the player's turn
+  useEffect(() => {
+    if (screen !== 'arena' || turn !== 'DRAW_PHASE' || matchResult) return;
 
-    const currentDeck = playerDeckRef.current;
-    if (currentDeck.length === 0) {
-      setTurn('PLAYER_TURN');
-      return;
-    }
+    const startTimer = window.setTimeout(() => {
+      const currentDeck = playerDeckRef.current;
+      if (currentDeck.length === 0) {
+        setTurn('PLAYER_TURN');
+        return;
+      }
 
-    const [drawnCard, ...restDeck] = currentDeck;
-    playerDeckRef.current = restDeck;
-    setPlayerDeck(restDeck);
-    setPlayer((prev) => ({
-      ...prev,
-      deckCount: restDeck.length,
-    }));
-    setIsDrawingCard(true);
+      const [drawnCard, ...restDeck] = currentDeck;
+      playerDeckRef.current = restDeck;
+      setPlayerDeck(restDeck);
+      setPlayer((prev) => ({
+        ...prev,
+        deckCount: restDeck.length,
+      }));
+      setIsDrawingCard(true);
 
-    scheduleTimeout(() => {
-      setIsDrawingCard(false);
-      setHand((prev) => [...prev, { ...drawnCard, id: `${drawnCard.id}-match-${Date.now()}` }]);
-      setTurn('PLAYER_TURN');
-    }, 420);
+      const landTimer = window.setTimeout(() => {
+        setIsDrawingCard(false);
+        setHand((prev) => [
+          ...prev,
+          { ...drawnCard, id: `${drawnCard.id}-match-${Date.now()}` },
+        ]);
+        setTurn('PLAYER_TURN');
+      }, 460);
+
+      timersRef.current.push(landTimer);
+    }, 260);
+
+    return () => {
+      window.clearTimeout(startTimer);
+    };
+  }, [screen, turn, matchResult]);
+
+  const getArenaRelativeCenter = (
+    targetEl: HTMLElement | null,
+    fallbackX: number,
+    fallbackY: number
+  ) => {
+    const arenaEl = arenaPitRef.current;
+    if (!arenaEl || !targetEl) return { x: fallbackX, y: fallbackY };
+    const arenaRect = arenaEl.getBoundingClientRect();
+    const targetRect = targetEl.getBoundingClientRect();
+    const scaleX = arenaEl.offsetWidth > 0 ? arenaRect.width / arenaEl.offsetWidth : 1;
+    const scaleY = arenaEl.offsetHeight > 0 ? arenaRect.height / arenaEl.offsetHeight : 1;
+    return {
+      x: (targetRect.left + targetRect.width / 2 - arenaRect.left) / scaleX,
+      y: (targetRect.top + targetRect.height / 2 - arenaRect.top) / scaleY,
+    };
+  };
+
+  const triggerSkillActivationWarp = () => {
+    setIsSkillWarpActive(true);
+    scheduleTimeout(() => setIsSkillWarpActive(false), 500);
+  };
+
+  const equipSkillCard = (skill: SkillCardData) => {
+    if (turn !== 'PLAYER_TURN' || matchResult) return;
+    setHand((prev) => {
+      const filtered = prev.filter((item) => item.id !== skill.id);
+      return playerZoneSkill ? [...filtered, playerZoneSkill] : filtered;
+    });
+    setPlayerZoneSkill(skill);
+    setPoppedSkillId(null);
+    triggerSkillActivationWarp();
+  };
+
+  const handleUnequipSkillToHand = () => {
+    if (turn !== 'PLAYER_TURN' || matchResult || !playerZoneSkill) return;
+    const returningSkill = playerZoneSkill;
+    setPlayerZoneSkill(null);
+    setHand((prev) => [...prev, returningSkill]);
+    setPoppedSkillId(null);
   };
 
   const handleSkillDrop = (skill: SkillCardData, point: { x: number; y: number }) => {
     setIsDraggingSkill(false);
     const hit = checkDrop(point);
 
-    if (hit && turn === 'PLAYER_TURN' && !matchResult && !playerZoneSkill) {
-      setPlayerZoneSkill(skill);
-      setHand((prev) => prev.filter((item) => item.id !== skill.id));
-      setPoppedSkillId(null);
+    if (hit && turn === 'PLAYER_TURN' && !matchResult) {
+      equipSkillCard(skill);
     }
   };
 
@@ -387,13 +485,23 @@ export default function App() {
       scheduleTimeout(() => {
         setOpponentLockedIn(false);
 
-        // PHASE 3: RESOLVING
+        // PHASE 3: RESOLVING with 0.3s Time Dilation hang before violent slam
         setTurn('RESOLVING');
+        setIsTimeDilation(true);
 
-        // Impact beat during lunge
         scheduleTimeout(() => {
+          setIsTimeDilation(false);
+        }, 300);
+
+        // Impact beat right as Time Dilation releases into full-speed slam
+        scheduleTimeout(() => {
+          setIsChromaticAberration(true);
+          scheduleTimeout(() => setIsChromaticAberration(false), 200);
+
           setIsShaking(true);
+          setIsClashFlash(true);
           scheduleTimeout(() => setIsShaking(false), 380);
+          scheduleTimeout(() => setIsClashFlash(false), 260);
 
           const pAtkBonus =
             roundPlayerSkill?.type === 'attack'
@@ -434,20 +542,67 @@ export default function App() {
 
           let dmgToOpponent = 0;
           let dmgToPlayer = 0;
+          let isCritHit = false;
 
           if (playerAction === 'ATTACK' && aiChoice === 'ATTACK') {
-            dmgToOpponent = basePlayerDmg;
+            const critRoll =
+              roundPlayerSkill?.type === 'attack'
+                ? Math.random() < 0.65
+                : Math.random() < 0.42;
+            isCritHit = critRoll;
+            dmgToOpponent = critRoll
+              ? Math.round(basePlayerDmg * 1.5)
+              : basePlayerDmg;
             dmgToPlayer = baseOpponentDmg;
           } else if (playerAction === 'ATTACK' && aiChoice === 'GUARD') {
             dmgToOpponent = Math.max(
-              2,
-              Math.floor(basePlayerDmg / 2) - oGuardBonus
+              0,
+              Math.floor(basePlayerDmg / 2) - (oGuardBonus + 4)
             );
           } else if (playerAction === 'GUARD' && aiChoice === 'ATTACK') {
             dmgToPlayer = Math.max(
-              2,
-              Math.floor(baseOpponentDmg / 2) - pGuardBonus
+              0,
+              Math.floor(baseOpponentDmg / 2) - (pGuardBonus + 5)
             );
+          }
+
+          const oppCenter = getArenaRelativeCenter(
+            opponentCardBoxRef.current,
+            202,
+            205
+          );
+          const playerCenter = getArenaRelativeCenter(
+            playerCardBoxRef.current,
+            202,
+            510
+          );
+
+          // Critical Hit VFX: SVG Shockwave + Canvas Red Shards + 1-Frame Crimson Flash
+          if (isCritHit && dmgToOpponent > 0) {
+            const shockId = Date.now();
+            setCritShockwaveId(shockId);
+            scheduleTimeout(() => setCritShockwaveId(null), 620);
+
+            setIsCritCrimsonFlash(true);
+            scheduleTimeout(() => setIsCritCrimsonFlash(false), 65);
+
+            vfxCanvasRef.current?.spawnCritDebris(oppCenter.x, oppCenter.y);
+          }
+
+          // Full Block VFX: Hexagonal Shield Flare + Bouncing White & Cyan Sparks
+          if (playerAction === 'GUARD' && aiChoice === 'ATTACK') {
+            setShieldImpactId(Date.now());
+            scheduleTimeout(() => setShieldImpactId(null), 500);
+            vfxCanvasRef.current?.spawnShieldSparks(
+              playerCenter.x,
+              playerCenter.y,
+              60
+            );
+          }
+          if (aiChoice === 'GUARD' && playerAction === 'ATTACK') {
+            setShieldImpactId(Date.now() + 1);
+            scheduleTimeout(() => setShieldImpactId(null), 500);
+            vfxCanvasRef.current?.spawnShieldSparks(oppCenter.x, oppCenter.y, 60);
           }
 
           resolvedOppVit = Math.max(0, currentOppVit - dmgToOpponent);
@@ -465,12 +620,17 @@ export default function App() {
           const stamp = Date.now();
           setOpponentPop({
             id: stamp + 1,
-            text: dmgToOpponent > 0 ? `-${dmgToOpponent}` : 'BLOCK',
+            text:
+              dmgToOpponent > 0
+                ? isCritHit
+                  ? `CRIT -${dmgToOpponent}`
+                  : `-${dmgToOpponent}`
+                : 'FULL BLOCK',
             tone: dmgToOpponent > 0 ? 'damage' : 'block',
           });
           setPlayerPop({
             id: stamp + 2,
-            text: dmgToPlayer > 0 ? `-${dmgToPlayer}` : 'BLOCK',
+            text: dmgToPlayer > 0 ? `-${dmgToPlayer}` : 'FULL BLOCK',
             tone: dmgToPlayer > 0 ? 'damage' : 'block',
           });
 
@@ -478,13 +638,13 @@ export default function App() {
             setOpponentPop(null);
             setPlayerPop(null);
           }, 1200);
-        }, 180);
+        }, 390);
 
-        // PHASE 4: RESET + GRAVEYARD FLIGHT after 1.5s clash window
+        // PHASE 4: RESET + GRAVEYARD DISINTEGRATION after 1.75s clash window
         scheduleTimeout(() => {
           setTurn('RESET');
 
-          // Animate played player Skill Card flying from Drop Zone -> Graveyard pile
+          // Animate played player Skill Card disintegrating into ash -> Graveyard pile
           if (roundPlayerSkill) {
             setPlayerZoneSkill(null);
             setGraveyardFlyingSkill(roundPlayerSkill);
@@ -498,7 +658,7 @@ export default function App() {
               }));
               setGraveyardPulse(true);
               scheduleTimeout(() => setGraveyardPulse(false), 380);
-            }, 480);
+            }, 560);
           }
 
           setOpponentZoneSkill(null);
@@ -509,7 +669,7 @@ export default function App() {
             handCount: 3,
           }));
 
-          const settleMs = roundPlayerSkill ? 560 : 280;
+          const settleMs = roundPlayerSkill ? 620 : 280;
 
           scheduleTimeout(() => {
             setPlayerAction(null);
@@ -529,7 +689,11 @@ export default function App() {
                   coinsEarned,
                 })
                   .then((res) => {
-                    setPlayerProfile(res.player);
+                    if (res?.player) {
+                      setPlayerProfile((prev) =>
+                        normalizePlayerProfile(res.player, prev)
+                      );
+                    }
                     setBattleRewards(res);
                   })
                   .catch((err) => {
@@ -539,14 +703,15 @@ export default function App() {
                 const taxDeducted = Math.floor(coinsEarned * 0.05);
                 const netCoins = coinsEarned - taxDeducted;
                 setPlayerProfile((prev) => {
-                  const totalXp = prev.xp + xpEarned;
+                  const safePrev = normalizePlayerProfile(prev);
+                  const totalXp = safePrev.xp + xpEarned;
                   return {
-                    ...prev,
-                    coins: prev.coins + netCoins,
+                    ...safePrev,
+                    coins: safePrev.coins + netCoins,
                     xp: totalXp % 500,
-                    level: prev.level + Math.floor(totalXp / 500),
-                    wins: prev.wins + (didWin ? 1 : 0),
-                    losses: prev.losses + (didWin ? 0 : 1),
+                    level: safePrev.level + Math.floor(totalXp / 500),
+                    wins: safePrev.wins + (didWin ? 1 : 0),
+                    losses: safePrev.losses + (didWin ? 0 : 1),
                   };
                 });
               }
@@ -559,7 +724,7 @@ export default function App() {
               setTurn(playerDeckRef.current.length > 0 ? 'DRAW_PHASE' : 'PLAYER_TURN');
             }
           }, settleMs);
-        }, 1500);
+        }, 1750);
       }, 650);
     }, 1500);
   };
@@ -602,6 +767,13 @@ export default function App() {
     setPlayerPop(null);
     setOpponentPop(null);
     setIsShaking(false);
+    setIsClashFlash(false);
+    setIsTimeDilation(false);
+    setIsChromaticAberration(false);
+    setIsCritCrimsonFlash(false);
+    setCritShockwaveId(null);
+    setShieldImpactId(null);
+    setIsSkillWarpActive(false);
     resetHover();
     setBattleRewards(null);
     setMatchResult(null);
@@ -653,31 +825,40 @@ export default function App() {
   const handleReturnToDashboard = () => {
     clearAllTimers();
     setShowSystemWindow(false);
+    setIsDrawingCard(false);
+    setGraveyardFlyingSkill(null);
+    setIsTimeDilation(false);
+    setIsChromaticAberration(false);
+    setIsCritCrimsonFlash(false);
+    setCritShockwaveId(null);
+    setShieldImpactId(null);
+    setIsSkillWarpActive(false);
     setScreen('dashboard');
   };
 
   if (screen === 'dashboard') {
-    const totalMatches = playerProfile.wins + playerProfile.losses;
+    const safeProfile = normalizePlayerProfile(playerProfile);
+    const totalMatches = safeProfile.wins + safeProfile.losses;
     const computedWinRate =
       totalMatches > 0
-        ? Math.round((playerProfile.wins / totalMatches) * 100)
+        ? Math.round((safeProfile.wins / totalMatches) * 100)
         : 0;
 
     const contenderCharacter = {
       ...INITIAL_PLAYER.character,
-      id: playerProfile.id,
-      level: playerProfile.level,
+      id: safeProfile.id,
+      level: safeProfile.level,
     };
 
     return (
       <>
         <Dashboard
           character={contenderCharacter}
-          username={playerProfile.username}
-          coins={playerProfile.coins}
-          xp={playerProfile.xp}
-          wins={playerProfile.wins}
-          losses={playerProfile.losses}
+          username={safeProfile.username}
+          coins={safeProfile.coins}
+          xp={safeProfile.xp}
+          wins={safeProfile.wins}
+          losses={safeProfile.losses}
           winRate={computedWinRate}
           inventoryCards={inventoryCards}
           activeDeckIds={activeDeckIds}
@@ -706,34 +887,163 @@ export default function App() {
     );
   }
 
+  const isBattleCameraActive =
+    turn === 'OPPONENT_THINKING' || turn === 'RESOLVING';
+  const showPlayerHexShield =
+    playerAction === 'GUARD' &&
+    (turn === 'OPPONENT_THINKING' || turn === 'RESOLVING');
+  const showOpponentHexShield =
+    opponentAction === 'GUARD' && turn === 'RESOLVING';
+
   return (
-    <div className="font-ios min-h-screen bg-black text-white flex items-center justify-center sm:py-3">
-      {/* Pure Black Arena Pit with Full-Color Stone Texture & Spotlight */}
+    <div
+      style={{ perspective: '1200px' }}
+      className="font-ios min-h-screen bg-black text-white flex items-center justify-center sm:py-3 overflow-hidden"
+    >
+      {/* Hidden SVG Chromatic Aberration Filter (feColorMatrix + feOffset RGB Split) */}
+      <svg className="absolute w-0 h-0 pointer-events-none" aria-hidden="true">
+        <defs>
+          <filter
+            id="arena-chromatic-aberration"
+            x="-10%"
+            y="-10%"
+            width="120%"
+            height="120%"
+          >
+            <feColorMatrix
+              in="SourceGraphic"
+              type="matrix"
+              values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"
+              result="redOnly"
+            />
+            <feOffset in="redOnly" dx="-7" dy="-2" result="redShifted" />
+            <feColorMatrix
+              in="SourceGraphic"
+              type="matrix"
+              values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0"
+              result="greenOnly"
+            />
+            <feColorMatrix
+              in="SourceGraphic"
+              type="matrix"
+              values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0"
+              result="blueOnly"
+            />
+            <feOffset in="blueOnly" dx="7" dy="2" result="blueShifted" />
+            <feBlend in="redShifted" in2="greenOnly" mode="screen" result="rgBlend" />
+            <feBlend in="rgBlend" in2="blueShifted" mode="screen" />
+          </filter>
+        </defs>
+      </svg>
+
+      {/* Pure Black Arena Pit with Chromatic Aberration, Camera Zoom/Tilt & Impact Shake */}
       <motion.div
-        animate={
-          isShaking
-            ? { x: [-10, 10, -10, 10, 0], y: [3, -3, 2, -2, 0] }
-            : { x: 0, y: 0 }
-        }
-        transition={{ duration: 0.36, ease: 'easeOut' }}
-        className="w-full max-w-[404px] min-h-screen sm:min-h-[844px] sm:rounded-[32px] sm:border sm:border-white/15 bg-black flex flex-col justify-between px-3.5 pt-2.5 pb-2 relative overflow-hidden"
+        ref={arenaPitRef}
+        animate={{
+          scale: isBattleCameraActive ? 1.1 : 1,
+          rotateX: isBattleCameraActive ? 5 : 0,
+          rotateZ: isBattleCameraActive ? -2 : 0,
+          x: isShaking ? [-10, 10, -10, 10, 0] : 0,
+          y: isShaking ? [3, -4, 3, -3, 0] : 0,
+        }}
+        transition={{
+          scale: { duration: 0.62, ease: [0.16, 1, 0.3, 1] },
+          rotateX: { duration: 0.62, ease: [0.16, 1, 0.3, 1] },
+          rotateZ: { duration: 0.62, ease: [0.16, 1, 0.3, 1] },
+          x: { duration: 0.36, ease: 'easeOut' },
+          y: { duration: 0.36, ease: 'easeOut' },
+        }}
+        className="w-full max-w-[404px] min-h-screen sm:min-h-[844px] sm:rounded-[32px] sm:border sm:border-white/15 bg-black flex flex-col justify-between px-3.5 pt-2.5 pb-2 relative overflow-hidden will-change-transform"
         style={{
           backgroundImage: `url(${DARK_ARENA_URL})`,
           backgroundSize: 'cover',
           backgroundPosition: 'center',
+          transformStyle: 'preserve-3d',
+          filter: isChromaticAberration
+            ? 'url(#arena-chromatic-aberration)'
+            : undefined,
           boxShadow:
             'inset 0 0 80px rgba(0, 0, 0, 0.92), 0 30px 80px rgba(0, 0, 0, 0.95)',
         }}
       >
-        {/* Dark Contrast Overlay with Center Spotlight */}
-        <div
+        {/* 60FPS HTML5 Canvas VFX Layer (Crit Red Shards + Block Sparks) */}
+        <ArenaVfxCanvas ref={vfxCanvasRef} />
+
+        {/* Skill Activation Lens Distortion Overlay (0.5s Backdrop Warp on Arena BG) */}
+        <AnimatePresence>
+          {isSkillWarpActive && (
+            <motion.div
+              key="skill-lens-warp"
+              aria-hidden="true"
+              initial={{ opacity: 0, scale: 1.06 }}
+              animate={{ opacity: [0, 1, 0.85, 0], scale: [1.06, 1.01, 1] }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+              className="pointer-events-none absolute inset-0 z-[12]"
+              style={{
+                backdropFilter: 'blur(2px) brightness(1.2)',
+                WebkitBackdropFilter: 'blur(2px) brightness(1.2)',
+                background:
+                  'radial-gradient(circle at 50% 52%, rgba(34,211,238,0.16) 0%, transparent 64%)',
+              }}
+            />
+          )}
+        </AnimatePresence>
+
+        {/* Dramatic Pulsing Vignette (Intensifies During Clash) */}
+        <motion.div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
+          animate={
+            isBattleCameraActive
+              ? { opacity: [0.75, 1, 0.78] }
+              : { opacity: 0.65 }
+          }
+          transition={
+            isBattleCameraActive
+              ? { duration: 1.2, repeat: Infinity, ease: 'easeInOut' }
+              : { duration: 0.5 }
+          }
+          className="pointer-events-none absolute inset-0 z-[70]"
           style={{
-            background:
-              'radial-gradient(circle at 50% 50%, rgba(255,255,255,0.08) 0%, rgba(0,0,0,0.65) 55%, rgba(0,0,0,0.88) 100%)',
+            background: isBattleCameraActive
+              ? 'radial-gradient(circle at 50% 48%, transparent 28%, rgba(0,0,0,0.72) 68%, rgba(0,0,0,0.96) 100%)'
+              : 'radial-gradient(circle at 50% 50%, rgba(255,255,255,0.06) 0%, rgba(0,0,0,0.58) 58%, rgba(0,0,0,0.88) 100%)',
           }}
         />
+
+        {/* Clash Impact Light Flash */}
+        <AnimatePresence>
+          {isClashFlash && (
+            <motion.div
+              key="clash-impact-flash"
+              aria-hidden="true"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: [0, 0.85, 0] }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.24, ease: 'easeOut' }}
+              className="pointer-events-none absolute inset-0 z-[85]"
+              style={{
+                background:
+                  'radial-gradient(circle at 50% 48%, rgba(255,255,255,0.92) 0%, rgba(248,113,113,0.55) 42%, transparent 80%)',
+              }}
+            />
+          )}
+        </AnimatePresence>
+
+        {/* Critical Hit 1-Frame Deep Crimson Screen Flash */}
+        <AnimatePresence>
+          {isCritCrimsonFlash && (
+            <motion.div
+              key="crit-crimson-flash"
+              aria-hidden="true"
+              initial={{ opacity: 1 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.04, ease: 'linear' }}
+              className="pointer-events-none absolute inset-0 z-[89] bg-red-600/30"
+            />
+          )}
+        </AnimatePresence>
 
         {/* 1. OPPONENT AREA (TOP) */}
         <section
@@ -785,13 +1095,28 @@ export default function App() {
               </div>
             </div>
 
-            {/* Opponent Character Card with Red Glowing Lock-In Border + Lunge */}
+            {/* Opponent Character Card with Time Dilation Hang, Slam, Crit Shockwave & Hex Shield */}
             <motion.div
+              ref={opponentCardBoxRef}
               animate={{
-                y: turn === 'RESOLVING' ? 80 : 0,
-                scale: turn === 'RESOLVING' ? 1.05 : 1,
+                y:
+                  turn === 'RESOLVING'
+                    ? isTimeDilation
+                      ? 44
+                      : 84
+                    : 0,
+                scale:
+                  turn === 'RESOLVING'
+                    ? isTimeDilation
+                      ? 1.07
+                      : 1.05
+                    : 1,
               }}
-              transition={{ type: 'spring', stiffness: 320, damping: 22 }}
+              transition={
+                isTimeDilation
+                  ? { type: 'spring', stiffness: 48, damping: 18, mass: 2.3 }
+                  : { type: 'spring', stiffness: 520, damping: 20, mass: 0.78 }
+              }
               className={`relative w-[124px] sm:w-[132px] z-30 rounded-xl transition-shadow duration-150 ${
                 opponentLockedIn
                   ? 'ring-2 ring-red-500 shadow-[0_0_32px_rgba(239,68,68,0.95)]'
@@ -803,6 +1128,76 @@ export default function App() {
                 stats={opponent.character.stats}
                 isDefeated={oppDefeated}
               />
+
+              {/* Critical Hit Rapidly Expanding White SVG Shockwave Circle (Scale 0 -> 5) */}
+              <AnimatePresence>
+                {critShockwaveId !== null && (
+                  <motion.svg
+                    key={critShockwaveId}
+                    viewBox="0 0 120 120"
+                    aria-hidden="true"
+                    initial={{ scale: 0, opacity: 1 }}
+                    animate={{ scale: 5, opacity: 0 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.52, ease: [0.16, 1, 0.3, 1] }}
+                    className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 z-50 overflow-visible"
+                  >
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r="36"
+                      fill="none"
+                      stroke="#ffffff"
+                      strokeWidth="5"
+                      style={{
+                        filter:
+                          'drop-shadow(0 0 14px rgba(255,255,255,0.95)) drop-shadow(0 0 24px rgba(239,68,68,0.8))',
+                      }}
+                    />
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r="26"
+                      fill="none"
+                      stroke="rgba(255, 255, 255, 0.7)"
+                      strokeWidth="2"
+                    />
+                  </motion.svg>
+                )}
+              </AnimatePresence>
+
+              {/* Opponent Glowing Blue Hexagonal Shield Overlay */}
+              <AnimatePresence>
+                {showOpponentHexShield && (
+                  <motion.svg
+                    key="opp-hex-shield"
+                    viewBox="0 0 140 180"
+                    aria-hidden="true"
+                    initial={{ opacity: 0, scale: 0.8 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 1.1 }}
+                    transition={{ duration: 0.22 }}
+                    className="pointer-events-none absolute -inset-3 w-[calc(100%+24px)] h-[calc(100%+24px)] z-40"
+                    style={{
+                      filter: 'drop-shadow(0 0 18px rgba(56, 189, 248, 0.85))',
+                    }}
+                  >
+                    <polygon
+                      points="70,8 130,44 130,136 70,172 10,136 10,44"
+                      fill="rgba(56, 189, 248, 0.18)"
+                      stroke="#38bdf8"
+                      strokeWidth="3"
+                    />
+                    <polygon
+                      points="70,20 118,50 118,130 70,160 22,130 22,50"
+                      fill="none"
+                      stroke="#bae6fd"
+                      strokeWidth="1.5"
+                      strokeDasharray="6 4"
+                    />
+                  </motion.svg>
+                )}
+              </AnimatePresence>
 
               <AnimatePresence>
                 {opponentPop && (
@@ -816,7 +1211,7 @@ export default function App() {
                     }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 1.05, ease: 'easeOut' }}
-                    className={`pointer-events-none absolute inset-x-0 top-1/3 flex justify-center z-50 font-crest italic text-4xl font-extrabold tracking-wider drop-shadow-[0_4px_12px_rgba(0,0,0,0.98)] ${
+                    className={`pointer-events-none absolute inset-x-0 top-1/3 flex justify-center z-50 font-crest italic text-3xl font-extrabold tracking-wider whitespace-nowrap drop-shadow-[0_4px_12px_rgba(0,0,0,0.98)] ${
                       opponentPop.tone === 'damage'
                         ? 'text-red-400'
                         : 'text-sky-300'
@@ -859,24 +1254,21 @@ export default function App() {
           </div>
         </section>
 
-        {/* Inline Turn Status Indicator */}
+        {/* Inline Turn Status Indicator (Auto Draw Phase Floating Text) */}
         <div className="relative z-40 h-6 flex items-center justify-center my-0.5">
           <AnimatePresence mode="wait">
             {turn === 'DRAW_PHASE' && (
-              <motion.button
+              <motion.div
                 key="draw-phase-banner"
-                type="button"
-                onClick={handleDrawCard}
-                disabled={isDrawingCard}
-                initial={{ opacity: 0, scale: 0.92 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.92 }}
-                whileTap={{ scale: 0.95 }}
-                className="bg-cyan-500/25 border border-cyan-300 px-3.5 py-0.5 rounded-full font-crest text-xs font-extrabold tracking-[0.16em] uppercase text-cyan-200 shadow-[0_0_18px_rgba(34,211,238,0.6)] inline-flex items-center gap-1.5 cursor-pointer"
+                initial={{ opacity: 0, y: 6, scale: 0.9 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.95 }}
+                transition={{ duration: 0.2 }}
+                className="pointer-events-none inline-flex items-center gap-1.5 font-crest text-sm font-extrabold tracking-[0.26em] uppercase text-cyan-200 drop-shadow-[0_0_16px_rgba(34,211,238,0.9)]"
               >
-                <Sparkles className="w-3 h-3 text-cyan-300" aria-hidden="true" />
-                {isDrawingCard ? 'DRAWING...' : 'DRAW PHASE · DRAW 1 CARD'}
-              </motion.button>
+                <Sparkles className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
+                DRAW PHASE
+              </motion.div>
             )}
             {turn === 'OPPONENT_THINKING' && !opponentLockedIn && (
               <motion.div
@@ -903,31 +1295,71 @@ export default function App() {
           </AnimatePresence>
         </div>
 
-        {/* 2. TWO CENTER SKILL DROP ZONES (Crimson & Cyan) */}
+        {/* 2. TWO CARVED METALLIC SKILL SLOTS WITH GLOWING RUNE TEXTURE */}
         <section
           aria-label="Center Skill Drop Zones"
-          className="relative z-20 flex flex-col items-center justify-center gap-2 my-1"
+          className="relative z-20 flex flex-col items-center justify-center gap-2.5 my-1"
         >
-          {/* TOP ZONE: OPPONENT SKILL ZONE */}
+          {/* TOP SLOT: OPPONENT CARVED SKILL SLOT */}
           <div
-            className={`relative w-[176px] h-[74px] rounded-2xl border-2 border-dashed border-red-600 flex items-center justify-center text-center transition-all duration-150 ${
-              opponentZoneSkill ? 'bg-red-950/60' : 'bg-black/65'
+            className={`relative w-[184px] h-[78px] rounded-xl border-2 flex items-center justify-center text-center overflow-hidden transition-all duration-150 ${
+              opponentZoneSkill
+                ? 'border-red-400/90 bg-gradient-to-b from-red-950/75 via-black/95 to-zinc-950'
+                : 'border-red-900/75 bg-gradient-to-b from-zinc-900/80 via-black/95 to-zinc-950'
             }`}
             style={{
               boxShadow: opponentZoneSkill
-                ? 'inset 0 0 22px rgba(220, 38, 38, 0.5), 0 0 22px rgba(220, 38, 38, 0.65)'
-                : 'inset 0 0 18px rgba(0, 0, 0, 0.85), 0 0 14px rgba(185, 28, 28, 0.45)',
+                ? 'inset 0 0 30px rgba(0, 0, 0, 0.9), inset 0 0 18px rgba(220, 38, 38, 0.45), 0 8px 22px rgba(0, 0, 0, 0.9)'
+                : 'inset 0 0 30px rgba(0, 0, 0, 0.9), inset 0 2px 6px rgba(0, 0, 0, 0.95), 0 1px 0 rgba(255, 255, 255, 0.14)',
             }}
           >
+            {/* Carved Glowing Crimson Rune Texture */}
+            <svg
+              viewBox="0 0 184 78"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 w-full h-full opacity-45"
+            >
+              <rect
+                x="6"
+                y="6"
+                width="172"
+                height="66"
+                rx="8"
+                fill="none"
+                stroke="#dc2626"
+                strokeWidth="1"
+                strokeOpacity="0.45"
+              />
+              <circle
+                cx="92"
+                cy="39"
+                r="24"
+                fill="none"
+                stroke="#ef4444"
+                strokeWidth="1.2"
+                strokeDasharray="4 3"
+              />
+              <polygon
+                points="92,15 113,39 92,63 71,39"
+                fill="none"
+                stroke="#f87171"
+                strokeWidth="1"
+                strokeOpacity="0.55"
+              />
+            </svg>
+
             <AnimatePresence mode="wait">
               {opponentZoneSkill ? (
                 <motion.div
                   key={opponentZoneSkill.id}
-                  initial={{ scale: 0.7, opacity: 0, y: -18 }}
+                  initial={{ scale: 0.72, opacity: 0, y: -22 }}
                   animate={{ scale: 0.41, opacity: 1, y: 0 }}
                   exit={{ scale: 0.25, opacity: 0 }}
-                  transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-                  className="pointer-events-none flex items-center justify-center"
+                  transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                  style={{
+                    filter: 'drop-shadow(0 16px 20px rgba(0, 0, 0, 0.96))',
+                  }}
+                  className="relative z-10 pointer-events-none flex items-center justify-center"
                 >
                   <SkillCard skill={opponentZoneSkill} />
                 </motion.div>
@@ -937,43 +1369,165 @@ export default function App() {
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  className="px-2 pointer-events-none"
+                  className="relative z-10 px-2 pointer-events-none"
                 >
-                  <span className="block font-crest text-[11px] font-extrabold tracking-[0.14em] uppercase text-red-300">
-                    OPPONENT SKILL ZONE
+                  <span className="block font-crest text-[11px] font-extrabold tracking-[0.16em] uppercase text-red-300/90 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]">
+                    OPPONENT SKILL SLOT
                   </span>
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
 
-          {/* BOTTOM ZONE: YOUR SKILL ZONE */}
+          {/* BOTTOM SLOT: PLAYER CARVED SKILL SLOT (Tap-to-Return + Rotating SVG Rune Circle) */}
           <div
             ref={playerDropZoneRef}
-            className={`relative w-[176px] h-[74px] rounded-2xl border-2 border-dashed border-cyan-400 flex items-center justify-center text-center transition-all duration-150 ${
+            role={playerZoneSkill && turn === 'PLAYER_TURN' && !matchResult ? 'button' : undefined}
+            tabIndex={playerZoneSkill && turn === 'PLAYER_TURN' && !matchResult ? 0 : undefined}
+            aria-label={
+              playerZoneSkill
+                ? `${playerZoneSkill.name} equipped in skill slot. Tap to return to hand.`
+                : 'Your Skill Slot'
+            }
+            onClick={() => {
+              if (playerZoneSkill && turn === 'PLAYER_TURN' && !matchResult) {
+                handleUnequipSkillToHand();
+              }
+            }}
+            onKeyDown={(e) => {
+              if (
+                (e.key === 'Enter' || e.key === ' ') &&
+                playerZoneSkill &&
+                turn === 'PLAYER_TURN' &&
+                !matchResult
+              ) {
+                e.preventDefault();
+                handleUnequipSkillToHand();
+              }
+            }}
+            className={`relative w-[184px] h-[78px] rounded-xl border-2 flex items-center justify-center text-center overflow-hidden transition-all duration-150 ${
               isHoveringPlayerZone
-                ? 'bg-cyan-950/70 scale-105'
+                ? 'border-cyan-300 bg-gradient-to-b from-cyan-950/75 via-black/95 to-zinc-950 scale-105'
                 : isDraggingSkill
-                  ? 'bg-cyan-950/45 scale-[1.02]'
+                  ? 'border-cyan-400/90 bg-gradient-to-b from-cyan-950/55 via-black/95 to-zinc-950 scale-[1.02]'
                   : playerZoneSkill
-                    ? 'bg-cyan-950/55'
-                    : 'bg-black/65'
+                    ? 'border-cyan-300/95 bg-gradient-to-b from-cyan-950/75 via-black/95 to-zinc-950 cursor-pointer'
+                    : 'border-zinc-500/75 bg-gradient-to-b from-zinc-800/45 via-black/95 to-zinc-950'
             }`}
             style={{
               boxShadow: isHoveringPlayerZone
-                ? 'inset 0 0 24px rgba(34, 211, 238, 0.6), 0 0 28px rgba(34, 211, 238, 0.75)'
-                : 'inset 0 0 18px rgba(0, 0, 0, 0.85), 0 0 16px rgba(6, 182, 212, 0.45)',
+                ? 'inset 0 0 30px rgba(0, 0, 0, 0.9), inset 0 0 22px rgba(34, 211, 238, 0.55), 0 0 24px rgba(34, 211, 238, 0.55)'
+                : playerZoneSkill
+                  ? 'inset 0 0 30px rgba(0, 0, 0, 0.9), inset 0 0 24px rgba(34, 211, 238, 0.5), 0 0 20px rgba(34, 211, 238, 0.4)'
+                  : 'inset 0 0 30px rgba(0, 0, 0, 0.9), inset 0 2px 6px rgba(0, 0, 0, 0.95), 0 1px 0 rgba(255, 255, 255, 0.16)',
             }}
           >
+            {/* Carved Glowing Cyan Rune Texture */}
+            <svg
+              viewBox="0 0 184 78"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 w-full h-full opacity-55"
+            >
+              <rect
+                x="6"
+                y="6"
+                width="172"
+                height="66"
+                rx="8"
+                fill="none"
+                stroke="#22d3ee"
+                strokeWidth="1"
+                strokeOpacity="0.45"
+              />
+              <circle
+                cx="92"
+                cy="39"
+                r="24"
+                fill="none"
+                stroke="#06b6d4"
+                strokeWidth="1.2"
+                strokeDasharray="4 3"
+              />
+              <polygon
+                points="92,15 113,39 92,63 71,39"
+                fill="none"
+                stroke="#67e8f9"
+                strokeWidth="1"
+                strokeOpacity="0.6"
+              />
+            </svg>
+
+            {/* Skill Activation: Rotating SVG Rune Circle Behind Equipped Card */}
+            <AnimatePresence>
+              {playerZoneSkill && (
+                <motion.svg
+                  key={`rune-circle-${playerZoneSkill.id}`}
+                  viewBox="0 0 120 120"
+                  aria-hidden="true"
+                  initial={{ opacity: 0, scale: 0.4, rotate: 0 }}
+                  animate={{ opacity: 0.95, scale: 1.05, rotate: 360 }}
+                  exit={{ opacity: 0, scale: 0.5 }}
+                  transition={{
+                    opacity: { duration: 0.25 },
+                    scale: { duration: 0.32, ease: [0.16, 1, 0.3, 1] },
+                    rotate: { duration: 7, repeat: Infinity, ease: 'linear' },
+                  }}
+                  className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[72px] h-[72px] z-[5]"
+                  style={{
+                    filter: 'drop-shadow(0 0 12px rgba(34, 211, 238, 0.9))',
+                  }}
+                >
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="54"
+                    fill="none"
+                    stroke="#67e8f9"
+                    strokeWidth="1.6"
+                    strokeDasharray="8 4 2 4"
+                  />
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="42"
+                    fill="none"
+                    stroke="#22d3ee"
+                    strokeWidth="1.2"
+                  />
+                  <polygon
+                    points="60,8 105,86 15,86"
+                    fill="none"
+                    stroke="#a5f3fc"
+                    strokeWidth="1.2"
+                    strokeOpacity="0.8"
+                  />
+                  <polygon
+                    points="60,112 15,34 105,34"
+                    fill="none"
+                    stroke="#38bdf8"
+                    strokeWidth="1.2"
+                    strokeOpacity="0.8"
+                  />
+                  <circle cx="60" cy="6" r="2.4" fill="#ffffff" />
+                  <circle cx="114" cy="60" r="2.4" fill="#ffffff" />
+                  <circle cx="60" cy="114" r="2.4" fill="#ffffff" />
+                  <circle cx="6" cy="60" r="2.4" fill="#ffffff" />
+                </motion.svg>
+              )}
+            </AnimatePresence>
+
             <AnimatePresence mode="wait">
               {playerZoneSkill ? (
                 <motion.div
                   key={playerZoneSkill.id}
-                  initial={{ scale: 0.75, opacity: 0.7 }}
-                  animate={{ scale: 0.41, opacity: 1 }}
+                  initial={{ scale: 0.78, opacity: 0.6, y: 18 }}
+                  animate={{ scale: 0.41, opacity: 1, y: 0 }}
                   exit={{ scale: 0.25, opacity: 0 }}
-                  transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-                  className="pointer-events-none flex items-center justify-center"
+                  transition={{ type: 'spring', stiffness: 460, damping: 24 }}
+                  style={{
+                    filter: 'drop-shadow(0 16px 20px rgba(0, 0, 0, 0.96))',
+                  }}
+                  className="relative z-10 pointer-events-none flex items-center justify-center"
                 >
                   <SkillCard skill={playerZoneSkill} />
                 </motion.div>
@@ -983,13 +1537,13 @@ export default function App() {
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  className="px-2 pointer-events-none"
+                  className="relative z-10 px-2 pointer-events-none"
                 >
-                  <span className="block font-crest text-[11px] font-extrabold tracking-[0.14em] uppercase text-cyan-300">
-                    YOUR SKILL ZONE
+                  <span className="block font-crest text-[11px] font-extrabold tracking-[0.16em] uppercase text-cyan-300 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]">
+                    YOUR SKILL SLOT
                   </span>
                   <span className="block text-[9px] font-medium text-cyan-100/75 leading-tight mt-0.5">
-                    Drag a Skill Card here
+                    Tap or drag a Skill Card
                   </span>
                 </motion.div>
               )}
@@ -1003,9 +1557,9 @@ export default function App() {
           className="relative z-20 flex flex-col items-center"
         >
           <div className="w-full grid grid-cols-[1fr_auto_1fr] items-end gap-2">
-            {/* Bottom Left: Player HP & Stats */}
-            <div className="flex flex-col gap-1 pb-0.5">
-              <div className="bg-black/75 border border-red-900/60 rounded-xl p-1.5 shadow-lg">
+            {/* Bottom Left: Player HP/Stats + Flat Graveyard Pile on the Table */}
+            <div className="flex flex-col gap-1.5 pb-0.5 items-start">
+              <div className="w-full bg-black/75 border border-red-900/60 rounded-xl p-1.5 shadow-lg">
                 <div className="flex items-baseline justify-between gap-1 mb-1">
                   <span className="font-crest text-[10px] font-bold tracking-[0.12em] uppercase text-red-300">
                     HP
@@ -1022,7 +1576,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="bg-black/75 border border-white/20 rounded-xl grid grid-cols-2 gap-1 p-1.5 text-[10px] tabular-nums shadow-lg">
+              <div className="w-full bg-black/75 border border-white/20 rounded-xl grid grid-cols-2 gap-1 px-1.5 py-1 text-[10px] tabular-nums shadow-lg">
                 <div className="flex justify-between">
                   <span className="text-zinc-400 font-bold">STR</span>
                   <span className="text-white font-black italic">
@@ -1035,28 +1589,78 @@ export default function App() {
                     {player.character.stats.agi}
                   </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-zinc-400 font-bold">WIS</span>
-                  <span className="text-white font-black italic">
-                    {player.character.stats.wis}
+              </div>
+
+              {/* Flat Graveyard Pile Lying on Bottom-Left of Arena Table */}
+              <div
+                style={{ perspective: '500px' }}
+                aria-label={`Graveyard: ${player.graveyardCount} cards`}
+                className="flex items-center gap-2 pt-0.5"
+              >
+                <motion.div
+                  animate={graveyardPulse ? { scale: [1, 1.18, 1] } : { scale: 1 }}
+                  transition={{ duration: 0.35 }}
+                  style={{
+                    transform: 'rotateX(60deg)',
+                    transformStyle: 'preserve-3d',
+                    boxShadow: graveyardPulse
+                      ? '0 14px 24px rgba(239, 68, 68, 0.7), inset 0 0 14px rgba(239, 68, 68, 0.55)'
+                      : '0 16px 24px rgba(0, 0, 0, 0.95), inset 0 0 12px rgba(0, 0, 0, 0.9)',
+                  }}
+                  className={`relative w-11 h-16 rounded-md border flex items-center justify-center overflow-hidden ${
+                    graveyardPulse
+                      ? 'border-red-400 bg-red-950/80'
+                      : 'border-red-900/70 bg-zinc-950/90'
+                  }`}
+                >
+                  {player.graveyardCount > 0 ? (
+                    <div
+                      className="absolute inset-0 opacity-75"
+                      style={{
+                        backgroundImage: `url(${DARK_CARD_BACK_URL})`,
+                        backgroundSize: 'cover',
+                        backgroundPosition: 'center',
+                      }}
+                    />
+                  ) : null}
+                  <Skull
+                    className="relative z-10 w-4 h-4 text-red-400/90 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]"
+                    aria-hidden="true"
+                  />
+                </motion.div>
+                <div className="leading-tight">
+                  <span className="block font-crest text-[9px] font-bold tracking-[0.14em] uppercase text-zinc-400">
+                    GRAVE
                   </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-zinc-400 font-bold">LUK</span>
-                  <span className="text-white font-black italic">
-                    {player.character.stats.luk}
+                  <span className="block font-crest italic text-sm font-extrabold tabular-nums text-red-300">
+                    {player.graveyardCount}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Bottom Center: Player Character Card (Lunges Up y: -80, scale: 1.05 on RESOLVING) */}
+            {/* Bottom Center: Player Character Card (Time Dilation Hang + Slam + Blue Hex Shield) */}
             <motion.div
+              ref={playerCardBoxRef}
               animate={{
-                y: turn === 'RESOLVING' ? -80 : 0,
-                scale: turn === 'RESOLVING' ? 1.05 : 1,
+                y:
+                  turn === 'RESOLVING'
+                    ? isTimeDilation
+                      ? -44
+                      : -84
+                    : 0,
+                scale:
+                  turn === 'RESOLVING'
+                    ? isTimeDilation
+                      ? 1.07
+                      : 1.05
+                    : 1,
               }}
-              transition={{ type: 'spring', stiffness: 320, damping: 22 }}
+              transition={
+                isTimeDilation
+                  ? { type: 'spring', stiffness: 48, damping: 18, mass: 2.3 }
+                  : { type: 'spring', stiffness: 520, damping: 20, mass: 0.78 }
+              }
               className="relative w-[118px] sm:w-[126px] z-30"
             >
               <CharacterCard
@@ -1064,6 +1668,67 @@ export default function App() {
                 stats={player.character.stats}
                 isDefeated={playerDefeated}
               />
+
+              {/* Full Block: Glowing Blue Hexagonal Shield Overlay */}
+              <AnimatePresence>
+                {showPlayerHexShield && (
+                  <motion.svg
+                    key="player-hex-shield"
+                    viewBox="0 0 140 180"
+                    aria-hidden="true"
+                    initial={{ opacity: 0, scale: 0.76 }}
+                    animate={{
+                      opacity: shieldImpactId ? [1, 0.85, 1] : 0.92,
+                      scale: shieldImpactId ? [1.08, 0.98, 1] : 1,
+                    }}
+                    exit={{ opacity: 0, scale: 1.12 }}
+                    transition={{ duration: 0.25 }}
+                    className="pointer-events-none absolute -inset-3.5 w-[calc(100%+28px)] h-[calc(100%+28px)] z-40"
+                    style={{
+                      filter:
+                        'drop-shadow(0 0 20px rgba(56, 189, 248, 0.92)) drop-shadow(0 0 8px rgba(255, 255, 255, 0.55))',
+                    }}
+                  >
+                    <polygon
+                      points="70,8 130,44 130,136 70,172 10,136 10,44"
+                      fill="rgba(14, 165, 233, 0.22)"
+                      stroke="#38bdf8"
+                      strokeWidth="3.2"
+                    />
+                    <polygon
+                      points="70,22 118,52 118,128 70,158 22,128 22,52"
+                      fill="rgba(186, 230, 253, 0.1)"
+                      stroke="#e0f2fe"
+                      strokeWidth="1.5"
+                      strokeDasharray="6 4"
+                    />
+                    <line
+                      x1="70"
+                      y1="8"
+                      x2="70"
+                      y2="172"
+                      stroke="rgba(186, 230, 253, 0.3)"
+                      strokeWidth="1"
+                    />
+                    <line
+                      x1="10"
+                      y1="44"
+                      x2="130"
+                      y2="136"
+                      stroke="rgba(186, 230, 253, 0.25)"
+                      strokeWidth="1"
+                    />
+                    <line
+                      x1="130"
+                      y1="44"
+                      x2="10"
+                      y2="136"
+                      stroke="rgba(186, 230, 253, 0.25)"
+                      strokeWidth="1"
+                    />
+                  </motion.svg>
+                )}
+              </AnimatePresence>
 
               <AnimatePresence>
                 {playerPop && (
@@ -1077,7 +1742,7 @@ export default function App() {
                     }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 1.05, ease: 'easeOut' }}
-                    className={`pointer-events-none absolute inset-x-0 top-1/3 flex justify-center z-50 font-crest italic text-4xl font-extrabold tracking-wider drop-shadow-[0_4px_12px_rgba(0,0,0,0.98)] ${
+                    className={`pointer-events-none absolute inset-x-0 top-1/3 flex justify-center z-50 font-crest italic text-3xl font-extrabold tracking-wider whitespace-nowrap drop-shadow-[0_4px_12px_rgba(0,0,0,0.98)] ${
                       playerPop.tone === 'damage'
                         ? 'text-red-400'
                         : 'text-sky-300'
@@ -1089,68 +1754,67 @@ export default function App() {
               </AnimatePresence>
             </motion.div>
 
-            {/* Bottom Right: Player Deck (with DRAW CARD action) & Graveyard */}
-            <div className="flex flex-col items-end gap-1 pb-0.5 relative">
-              {turn === 'DRAW_PHASE' && player.deckCount > 0 && (
-                <motion.button
-                  type="button"
-                  onClick={handleDrawCard}
-                  disabled={isDrawingCard}
-                  animate={{ scale: [1, 1.06, 1] }}
-                  transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
-                  whileTap={{ scale: 0.94 }}
-                  className="mb-0.5 px-2.5 py-1 rounded-full bg-cyan-400 text-black font-crest text-[11px] font-black tracking-[0.12em] uppercase shadow-[0_0_18px_rgba(34,211,238,0.9)] cursor-pointer whitespace-nowrap"
-                >
-                  DRAW CARD
-                </motion.button>
-              )}
-
-              <button
-                type="button"
-                onClick={handleDrawCard}
-                disabled={turn !== 'DRAW_PHASE' || isDrawingCard || player.deckCount === 0}
-                className={`bg-black/75 border w-[84px] rounded-xl px-2 py-1 flex items-center justify-between shadow-lg transition-all ${
-                  turn === 'DRAW_PHASE' && player.deckCount > 0
-                    ? 'border-cyan-300 shadow-[0_0_14px_rgba(34,211,238,0.65)] cursor-pointer'
-                    : 'border-white/20 cursor-default'
-                }`}
-              >
-                <div className="flex items-center gap-1">
-                  <Layers className="w-3 h-3 text-sky-400" aria-hidden="true" />
-                  <span className="font-crest text-[10px] font-bold tracking-wider uppercase text-zinc-300">
-                    DECK
-                  </span>
-                </div>
-                <span className="font-crest italic text-xs font-extrabold tabular-nums text-white">
-                  {player.deckCount}
-                </span>
-              </button>
-
-              <motion.div
-                animate={graveyardPulse ? { scale: [1, 1.18, 1] } : { scale: 1 }}
-                transition={{ duration: 0.35 }}
-                className={`bg-black/75 border w-[84px] rounded-xl px-2 py-1 flex items-center justify-between shadow-lg transition-colors ${
-                  graveyardPulse
-                    ? 'border-red-400 shadow-[0_0_16px_rgba(248,113,113,0.8)]'
-                    : 'border-red-900/55'
-                }`}
-              >
-                <div className="flex items-center gap-1">
-                  <Skull className="w-3 h-3 text-red-400" aria-hidden="true" />
-                  <span className="font-crest text-[10px] font-bold tracking-wider uppercase text-zinc-300">
-                    GRAVE
-                  </span>
-                </div>
-                <span className="font-crest italic text-xs font-extrabold tabular-nums text-white">
-                  {player.graveyardCount}
-                </span>
-              </motion.div>
-
+            {/* Bottom Right: Flat Physical Deck Stack Lying on the Table */}
+            <div className="flex flex-col items-end justify-end gap-1.5 pb-0.5 relative">
               {playerZoneSkill && (
-                <div className="text-right font-crest text-[10px] font-extrabold uppercase tracking-wider text-cyan-300">
+                <div className="text-right font-crest text-[10px] font-extrabold uppercase tracking-wider text-cyan-300 mb-1">
                   {playerZoneSkill.effect}
                 </div>
               )}
+
+              <div
+                style={{ perspective: '500px' }}
+                aria-label={`Deck: ${player.deckCount} cards`}
+                className="flex items-center gap-2"
+              >
+                <div className="text-right leading-tight">
+                  <span className="block font-crest text-[9px] font-bold tracking-[0.14em] uppercase text-zinc-400">
+                    DECK
+                  </span>
+                  <span className="block font-crest italic text-sm font-extrabold tabular-nums text-sky-300">
+                    {player.deckCount}
+                  </span>
+                </div>
+
+                {/* Tilted 3D Deck Stack Lying Flat on the Ground */}
+                <div
+                  style={{
+                    transform: 'rotateX(60deg)',
+                    transformStyle: 'preserve-3d',
+                    filter: 'drop-shadow(0 18px 22px rgba(0, 0, 0, 0.96))',
+                  }}
+                  className="relative w-12 h-16"
+                >
+                  {player.deckCount > 2 && (
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 translate-y-[4px] rounded-md bg-zinc-900 border border-white/15"
+                    />
+                  )}
+                  {player.deckCount > 1 && (
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 translate-y-[2px] rounded-md bg-zinc-800 border border-white/20"
+                    />
+                  )}
+                  <div
+                    className={`relative w-full h-full rounded-md border overflow-hidden transition-all ${
+                      turn === 'DRAW_PHASE' && player.deckCount > 0
+                        ? 'border-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.75)]'
+                        : 'border-white/30'
+                    }`}
+                    style={
+                      player.deckCount > 0
+                        ? {
+                            backgroundImage: `url(${DARK_CARD_BACK_URL})`,
+                            backgroundSize: 'cover',
+                            backgroundPosition: 'center',
+                          }
+                        : { backgroundColor: 'rgba(10, 10, 12, 0.9)' }
+                    }
+                  />
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1202,16 +1866,70 @@ export default function App() {
           </div>
         </section>
 
-        {/* FLYING CARD ANIMATIONS: DECK -> HAND & DROP ZONE -> GRAVEYARD */}
+        {/* FLYING CARD ANIMATIONS: ENERGY PULL DRAW TRAIL & ASH DISINTEGRATION GRAVEYARD */}
         <AnimatePresence>
+          {isDrawingCard && (
+            <motion.svg
+              key="draw-energy-pull-trail"
+              viewBox="0 0 404 844"
+              aria-hidden="true"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: [0, 1, 0.85, 0] }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.44, ease: 'easeOut' }}
+              className="pointer-events-none absolute inset-0 w-full h-full z-[86]"
+            >
+              <motion.path
+                d="M 332 560 Q 274 645 202 708"
+                fill="none"
+                stroke="#22d3ee"
+                strokeWidth="10"
+                strokeLinecap="round"
+                initial={{ pathLength: 0, opacity: 0.45 }}
+                animate={{ pathLength: 1, opacity: [0.45, 0.65, 0] }}
+                transition={{ duration: 0.42, ease: 'easeOut' }}
+                style={{ filter: 'blur(6px)' }}
+              />
+              <motion.path
+                d="M 332 560 Q 274 645 202 708"
+                fill="none"
+                stroke="#e0f2fe"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                initial={{ pathLength: 0 }}
+                animate={{ pathLength: 1 }}
+                transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+                style={{
+                  filter: 'drop-shadow(0 0 12px rgba(34, 211, 238, 0.95))',
+                }}
+              />
+            </motion.svg>
+          )}
+
           {isDrawingCard && (
             <motion.div
               key="flying-draw-card"
-              initial={{ x: 120, y: 125, scale: 0.42, rotate: 14, opacity: 0.9 }}
-              animate={{ x: 0, y: 245, scale: 0.95, rotate: 0, opacity: 1 }}
+              initial={{
+                x: 122,
+                y: 124,
+                scaleX: 0.36,
+                scaleY: 0.36,
+                skewX: 0,
+                rotate: 16,
+                opacity: 0.95,
+              }}
+              animate={{
+                x: 0,
+                y: 248,
+                scaleX: [0.36, 0.56, 0.95],
+                scaleY: [0.36, 1.28, 0.95],
+                skewX: [0, -12, 0],
+                rotate: [16, 8, 0],
+                opacity: 1,
+              }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[90] w-[108px] h-[152px] rounded-xl border-2 border-cyan-300 shadow-[0_0_24px_rgba(34,211,238,0.85)] overflow-hidden"
+              transition={{ duration: 0.44, ease: [0.22, 1, 0.36, 1] }}
+              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[90] w-[108px] h-[152px] rounded-xl border-2 border-cyan-300 shadow-[0_0_26px_rgba(34,211,238,0.9)] overflow-hidden"
               style={{
                 backgroundImage: `url(${DARK_CARD_BACK_URL})`,
                 backgroundSize: 'cover',
@@ -1224,17 +1942,19 @@ export default function App() {
             <motion.div
               key={`grave-fly-${graveyardFlyingSkill.id}`}
               initial={{ x: 0, y: -10, scale: 0.44, rotate: 0, opacity: 1 }}
-              animate={{ x: 122, y: 120, scale: 0.16, rotate: 24, opacity: 0.12 }}
+              animate={{ x: -124, y: 124, scale: 0.18, rotate: -26, opacity: 0.2 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.46, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.54, ease: [0.22, 1, 0.36, 1] }}
               className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[90]"
             >
-              <SkillCard skill={graveyardFlyingSkill} interactiveMode="showcase" />
+              <div className="animate-graveyard-ash">
+                <SkillCard skill={graveyardFlyingSkill} interactiveMode="showcase" />
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* 4. PLAYER'S HAND */}
+        {/* 4. PLAYER'S HAND (Tap-to-Equip or Drag-to-Slot) */}
         <section
           aria-label="Player Hand"
           className="relative z-50 pt-1 pb-0.5 min-h-[172px] flex justify-center items-end pointer-events-none"
@@ -1249,6 +1969,7 @@ export default function App() {
                   skill={skill}
                   disabled={turn !== 'PLAYER_TURN' || Boolean(matchResult)}
                   isPopped={isPopped}
+                  onCardClick={() => equipSkillCard(skill)}
                   onPop={() => setPoppedSkillId(skill.id)}
                   onUnpop={() =>
                     setPoppedSkillId((prev) =>

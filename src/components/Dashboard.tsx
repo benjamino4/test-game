@@ -30,6 +30,9 @@ import {
   SkillCardData,
 } from '../types';
 
+const DECK_BG_URL =
+  '/assets/aistudio/A_vibrant_abstract_background_for_a_mobile_card_game_UI_smoo_c0cb7a0c.jpg';
+
 type DashboardTab = 'home' | 'deck' | 'market' | 'spectate';
 
 interface DashboardProps {
@@ -325,7 +328,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {/* Pure Black #000000 Mobile Shell with Liquid Glass Controls */}
       <div className="w-full max-w-[404px] min-h-screen sm:min-h-[844px] sm:rounded-[34px] sm:border sm:border-white/15 bg-black flex flex-col justify-between px-4 pt-4 pb-4 relative overflow-hidden">
         {/* TOP LIQUID GLASS PILL HEADER */}
-        <header className="relative z-30 flex items-center justify-between gap-2 px-3 py-2 bg-white/10 backdrop-blur-xl border border-white/20 rounded-full shadow-lg">
+        <header
+          style={{
+            boxShadow:
+              'inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 8px 32px rgba(0, 0, 0, 0.5)',
+          }}
+          className="relative z-30 flex items-center justify-between gap-2 px-3 py-2 bg-white/10 backdrop-blur-2xl border border-white/30 rounded-full shadow-[0_8px_32px_rgba(0,0,0,0.5)]"
+        >
           {/* Left: Interactive Profile Avatar & Username */}
           <motion.div
             role="button"
@@ -584,18 +593,29 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   coins={coins}
                 />
 
-                {/* 3. FIND MATCH BUTTON (HEAVY SHADOW + PHYSICAL PRESS) */}
+                {/* 3. FIND MATCH BUTTON (iOS 27 LIQUID GLASS) */}
                 <motion.button
                   type="button"
-                  whileHover={{
-                    boxShadow: '0 16px 36px rgba(0,0,0,0.95), 0 0 28px rgba(255,255,255,0.35)',
+                  style={{
+                    boxShadow:
+                      'inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 20px rgba(255, 255, 255, 0.2)',
                   }}
-                  whileTap={{ y: 5, scale: 0.98 }}
+                  whileHover={{
+                    scale: 1.02,
+                    boxShadow:
+                      'inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 0 28px rgba(255, 255, 255, 0.35)',
+                  }}
+                  whileTap={{ scale: 0.95 }}
+                  transition={{ duration: 0.16, ease: 'easeOut' }}
                   onClick={onFindMatch}
-                  className="w-full rounded-full bg-gradient-to-r from-white/15 via-white/10 to-white/5 bg-white/10 backdrop-blur-md border border-white/35 py-4 text-white text-sm font-black tracking-[0.22em] uppercase inline-flex items-center justify-center gap-2.5 shadow-[0_14px_34px_rgba(0,0,0,0.95),0_0_20px_rgba(255,255,255,0.18)] transition-colors hover:bg-white/15 cursor-pointer"
+                  className="group relative overflow-hidden w-full rounded-full bg-white/20 backdrop-blur-lg border border-white/40 py-4 text-white text-sm font-bold tracking-wider uppercase inline-flex items-center justify-center gap-2.5 shadow-[0_0_20px_rgba(255,255,255,0.2)] transition-colors hover:bg-white/25 cursor-pointer"
                 >
-                  <Swords className="w-4 h-4 shrink-0 text-white" aria-hidden="true" />
-                  FIND MATCH
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 -left-full w-1/2 bg-gradient-to-r from-transparent via-white/30 to-transparent skew-x-[-20deg] group-hover:translate-x-[320%] transition-transform duration-700 ease-out"
+                  />
+                  <Swords className="relative z-10 w-4 h-4 shrink-0 text-white" aria-hidden="true" />
+                  <span className="relative z-10">FIND MATCH</span>
                 </motion.button>
               </motion.div>
             )}
@@ -729,7 +749,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <div className="relative z-30 flex justify-center pt-1">
           <nav
             aria-label="Primary Navigation"
-            className="bg-white/10 backdrop-blur-xl border border-white/20 rounded-full px-3 py-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.85)]"
+            style={{
+              boxShadow:
+                'inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 12px 36px rgba(0, 0, 0, 0.85)',
+            }}
+            className="bg-white/10 backdrop-blur-2xl border border-white/20 rounded-full px-3 py-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.85)]"
           >
             <ul className="flex items-center justify-center gap-2">
               {(
@@ -758,7 +782,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             stiffness: 420,
                             damping: 30,
                           }}
-                          className="absolute inset-0 rounded-full bg-white/25 border border-white/40 shadow-[0_0_16px_rgba(255,255,255,0.5)]"
+                          style={{
+                            boxShadow:
+                              'inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 16px rgba(255, 255, 255, 0.35)',
+                          }}
+                          className="absolute inset-0 rounded-full bg-white/20 backdrop-blur-md border border-white/35"
                         />
                       )}
 
@@ -1137,7 +1165,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
               style={{ perspective: '1200px' }}
-              className="fixed inset-0 z-[95] bg-black/90 backdrop-blur-xl flex items-center justify-center p-3 sm:p-5"
+              className="fixed inset-0 z-[95] bg-black/50 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-5"
             >
               <motion.div
                 initial={{ rotateX: -78, scale: 0.72, opacity: 0, y: 48 }}
@@ -1147,19 +1175,32 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 style={{
                   transformOrigin: 'bottom center',
                   transformStyle: 'preserve-3d',
+                  backgroundImage: `url("${DECK_BG_URL}")`,
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center',
                 }}
-                className="w-full max-w-[404px] h-[90vh] max-h-[780px] rounded-[28px] bg-gradient-to-b from-zinc-900/95 via-black to-zinc-950 border-2 border-white/30 shadow-[0_30px_90px_rgba(0,0,0,0.95),0_0_40px_rgba(255,255,255,0.12)] flex flex-col overflow-hidden"
+                className="relative w-full max-w-[436px] h-[90vh] max-h-[780px] rounded-[28px] border-2 border-white/30 shadow-[0_30px_90px_rgba(0,0,0,0.95),0_0_40px_rgba(217,70,239,0.22)] flex flex-col overflow-hidden"
               >
+                {/* Dark Edge Vignette & Blur Overlay so Floating Cards Pop */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 50% 45%, rgba(0, 0, 0, 0.14) 28%, rgba(0, 0, 0, 0.78) 100%)',
+                  }}
+                />
+
                 {/* Card Box Lid Lip & Header */}
-                <div className="px-4 pt-4 pb-3 border-b border-white/15 bg-white/[0.04] flex items-center justify-between gap-2 shrink-0">
+                <div className="relative z-10 px-4 pt-4 pb-3 border-b border-white/15 bg-black/50 backdrop-blur-md flex items-center justify-between gap-2 shrink-0">
                   <div>
                     <div className="flex items-center gap-1.5">
-                      <Layers className="w-4 h-4 text-cyan-300" aria-hidden="true" />
+                      <Layers className="w-4 h-4 text-fuchsia-300" aria-hidden="true" />
                       <h2 className="text-xs font-black uppercase tracking-[0.22em] text-white">
                         SKILL CARD VAULT
                       </h2>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-white/60 tabular-nums">
+                    <p className="mt-0.5 text-[11px] text-white/70 tabular-nums">
                       Equipped in Deck: <span className="text-white font-bold">{activeDeckIds.length}</span> · Total Owned: <span className="text-white font-bold">{inventoryCards.length}</span>
                     </p>
                   </div>
@@ -1179,9 +1220,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </button>
                 </div>
 
-                {/* Card Inventory Grid */}
-                <div className="flex-1 overflow-y-auto px-3 py-4 no-scrollbar">
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-2 gap-y-4 justify-items-center">
+                {/* 3-Column Floating Card Inventory Grid */}
+                <div className="relative z-10 flex-1 overflow-y-auto px-2.5 sm:px-3.5 py-5 no-scrollbar">
+                  <div className="grid grid-cols-3 gap-x-2 sm:gap-x-3 gap-y-7 justify-items-center">
                     {inventoryCards.map((skill, idx) => {
                       const inDeck = activeDeckIds.includes(skill.id);
                       return (
@@ -1195,22 +1236,27 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           }}
                           className="relative flex flex-col items-center"
                         >
-                          <SkillCard
-                            skill={skill}
-                            interactiveMode="showcase"
-                            onCardClick={() => {
-                              setDeckActionNotice(null);
-                              setSelectedDeckCard(skill);
-                            }}
-                          />
-                          <div className="mt-1.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider">
+                          <div className="w-[106px] min-[420px]:w-28 sm:w-32 h-[146px] min-[420px]:h-[154px] sm:h-44 flex items-center justify-center shadow-[0_15px_30px_rgba(0,0,0,0.7)] rounded-xl">
+                            <div className="scale-[0.83] min-[420px]:scale-[0.88] sm:scale-100 origin-center">
+                              <SkillCard
+                                skill={skill}
+                                interactiveMode="showcase"
+                                showReflection={true}
+                                onCardClick={() => {
+                                  setDeckActionNotice(null);
+                                  setSelectedDeckCard(skill);
+                                }}
+                              />
+                            </div>
+                          </div>
+                          <div className="mt-5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]">
                             {inDeck ? (
                               <span className="inline-flex items-center gap-1 text-emerald-300">
                                 <Check className="w-3 h-3" aria-hidden="true" />
                                 In Deck
                               </span>
                             ) : (
-                              <span className="text-white/45">Reserve</span>
+                              <span className="text-white/60">Reserve</span>
                             )}
                           </div>
                         </motion.div>
@@ -1219,8 +1265,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </div>
                 </div>
 
-                <div className="px-4 py-2.5 border-t border-white/15 bg-black/80 text-center shrink-0">
-                  <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/55">
+                <div className="relative z-10 px-4 py-2.5 border-t border-white/15 bg-black/55 backdrop-blur-md text-center shrink-0">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/70">
                     Tap any Skill Card to inspect lore &amp; combat math
                   </span>
                 </div>
@@ -1268,7 +1314,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </div>
 
                 {/* Enlarged Full Card Art */}
-                <div className="scale-110 my-2">
+                <div className="scale-110 mt-3 mb-7">
                   <SkillCard skill={selectedDeckCard} interactiveMode="showcase" />
                 </div>
 

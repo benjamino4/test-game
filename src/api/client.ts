@@ -58,12 +58,25 @@ async function apiRequest<T>(
     headers,
   });
 
-  const payload = await response.json().catch(() => ({}));
+  const contentType = response.headers.get('content-type') || '';
+  const isJson = contentType.includes('application/json');
+  const payload = isJson
+    ? await response.json().catch(() => null)
+    : null;
+
   if (!response.ok) {
     throw new ApiError(
       payload?.error || `Request failed (${response.status})`,
       response.status,
       payload?.code
+    );
+  }
+
+  if (!payload || typeof payload !== 'object') {
+    throw new ApiError(
+      'Backend API returned a non-JSON response',
+      502,
+      'INVALID_API_RESPONSE'
     );
   }
 
@@ -83,8 +96,19 @@ export async function loginPlayer(
     method: 'POST',
     body: JSON.stringify({ initData }),
   });
+  if (!data?.token || !data?.player || typeof data.player.id !== 'string') {
+    throw new ApiError(
+      'Invalid authentication payload from server',
+      502,
+      'INVALID_LOGIN_PAYLOAD'
+    );
+  }
   sessionToken = data.token;
-  return data;
+  return {
+    token: data.token,
+    player: data.player,
+    cards: Array.isArray(data.cards) ? data.cards : [],
+  };
 }
 
 export async function reportBattleResult(params: {
@@ -100,10 +124,10 @@ export async function reportBattleResult(params: {
 }
 
 export async function getMarketListings(): Promise<MarketListing[]> {
-  const data = await apiRequest<{ listings: MarketListing[] }>(
+  const data = await apiRequest<{ listings?: MarketListing[] }>(
     '/api/market/listings'
   );
-  return data.listings;
+  return Array.isArray(data.listings) ? data.listings : [];
 }
 
 export async function buyMarketListing(
