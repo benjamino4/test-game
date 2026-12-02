@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Layers,
   Lock,
@@ -9,17 +10,29 @@ import {
   Skull,
   Sparkles,
   Sword,
+  Wind,
 } from 'lucide-react';
 import { ArenaBackdropLayer } from './components/ArenaBackdropLayer';
 import { ArenaVfxCanvas, ArenaVfxCanvasHandle } from './components/ArenaVfxCanvas';
 import { CharacterCard } from './components/CharacterCard';
 import { Dashboard } from './components/Dashboard';
 import { PvmEncounterModal } from './components/PvmEncounterModal';
+import { PvpMatchmakingModal } from './components/PvpMatchmakingModal';
 import { SkillCard } from './components/SkillCard';
 import { OrvSystemWindow } from './components/OrvSystemWindow';
 import { pullPackCards, STARTER_INVENTORY } from './data/skills';
-import { CHARACTER_CATALOG, STARTER_CHARACTER_ID } from './data/characters';
-import { DEFAULT_PVP_ARENA } from './data/arenas';
+import {
+  CHARACTER_CATALOG,
+  DEFAULT_REGULAR_STATS,
+  STARTER_CHARACTER_ID,
+} from './data/characters';
+import {
+  DEFAULT_PVP_ARENA,
+  getArenaBackdropById,
+  HIDDEN_SCENARIO_ARENAS,
+  PVM_BAD_OMEN_ARENAS,
+} from './data/arenas';
+import { MONSTER_ROSTER } from './data/monsters';
 import {
   createMonsterFighterCharacter,
   evaluateHiddenScenarioTrigger,
@@ -31,13 +44,42 @@ import {
   shouldHideMonsterInfo,
 } from './utils/pvmEngine';
 import {
+  allocateCharacterStatPoint,
+  applyCharacterXpGain,
   createCustomCharacterCard,
+  createInitialCharacterProgress,
   CustomCharacterInput,
   getAllOwnedCharacters,
   pickArenaOpponent,
   purchaseCatalogCharacter,
   resolveActiveCharacter,
 } from './utils/characterStore';
+import {
+  computeCombatStatsPreview,
+  computeFleeSuccessChance,
+  computeMaxHp,
+  computePvmRetreatPenalty,
+  DEFAULT_ENGINE_CONFIG,
+  DEFAULT_UI_CONFIG,
+  mergeEngineConfig,
+  resolveCombatTurn,
+} from './utils/battleEngine';
+import {
+  applySkillBattleProgress,
+  canToggleDeckCard,
+  getSkillProgressKey,
+  resolveSkillCardWithProgress,
+} from './utils/skillProgression';
+import {
+  acceptPlayerListingOffer,
+  buyListingDirect,
+  calculateMarketFee,
+  generateIncomingBuyerOffer,
+  giftSkillCardToAlly,
+  listSkillCardForSale,
+  SEED_MARKET_LISTINGS,
+  submitBuyerNegotiation,
+} from './utils/marketEconomy';
 import {
   ApiError,
   buyMarketListing,
@@ -55,11 +97,16 @@ import {
   BattleMode,
   BattleResultResponse,
   Character,
+  CharacterProgress,
   CombatAction,
+  GameConfigPayload,
+  GiftRecord,
   MarketListing,
   MonsterDefinition,
   PlayerProfile,
+  PlayerStats,
   SkillCardData,
+  SkillCardProgress,
   TurnPhase,
 } from './types';
 
@@ -70,22 +117,34 @@ const KNIGHT_PORTRAIT_URL =
 const NINJA_PORTRAIT_URL =
   '/src/assets/images/tide_phantom_cyan_1795949967159.jpg';
 
+const DEFAULT_GAME_CONFIG_PAYLOAD: GameConfigPayload = {
+  version: 1,
+  ui: { ...DEFAULT_UI_CONFIG },
+  engine: { ...DEFAULT_ENGINE_CONFIG },
+  customScenarios: [],
+  customCategories: [],
+  customSkillCards: [],
+  pendingForcedScenarioId: null,
+  forcedMonsterId: null,
+  recentBroadcasts: [],
+};
+
 const INITIAL_OPPONENT: ArenaFighterState = {
   character: {
-    id: 'opp-sera-02',
+    id: 'char-shadow-shinobi',
     name: 'Shadow Shinobi',
-    level: 94,
+    level: 1,
     primaryType: 'AGI',
     stats: {
-      str: 74,
-      agi: 99,
-      wis: 86,
-      vit: 78,
-      cha: 85,
-      luk: 92,
+      str: 11,
+      agi: 17,
+      wis: 11,
+      vit: 10,
+      cha: 10,
+      luk: 14,
     },
-    currentVit: 78,
-    maxVit: 78,
+    currentVit: computeMaxHp(10),
+    maxVit: computeMaxHp(10),
     imageUrl: NINJA_PORTRAIT_URL,
   },
   handCount: 3,
@@ -95,20 +154,13 @@ const INITIAL_OPPONENT: ArenaFighterState = {
 
 const INITIAL_PLAYER: ArenaFighterState = {
   character: {
-    id: 'ply-kaelen-01',
+    id: STARTER_CHARACTER_ID,
     name: 'Abyssal Knight',
-    level: 96,
+    level: 1,
     primaryType: 'STR',
-    stats: {
-      str: 98,
-      agi: 76,
-      wis: 62,
-      vit: 91,
-      cha: 74,
-      luk: 79,
-    },
-    currentVit: 91,
-    maxVit: 91,
+    stats: { ...DEFAULT_REGULAR_STATS },
+    currentVit: computeMaxHp(DEFAULT_REGULAR_STATS.vit),
+    maxVit: computeMaxHp(DEFAULT_REGULAR_STATS.vit),
     imageUrl: KNIGHT_PORTRAIT_URL,
   },
   handCount: 3,
@@ -141,9 +193,9 @@ const DEFAULT_PLAYER_PROFILE: PlayerProfile = {
   id: 'ply-kaelen-01',
   telegram_id: 'tg-preview-kaelen',
   username: 'Abyssal_Kaelen',
-  level: 4,
+  level: 1,
   coins: 1200,
-  xp: 420,
+  xp: 0,
   wins: 0,
   losses: 0,
 };
@@ -176,9 +228,11 @@ function normalizePlayerProfile(
 const CHARACTER_STORAGE_KEY = 'the_tide_character_store_v1';
 
 interface PersistedCharacterState {
+  statSystemVersion?: number;
   ownedCharacterIds: string[];
   customCharacters: Character[];
   activeCharacterId: string;
+  progressByCharacter?: Record<string, CharacterProgress>;
   coins?: number;
   xp?: number;
   level?: number;
@@ -186,30 +240,49 @@ interface PersistedCharacterState {
   losses?: number;
   pvmVictories?: number;
   unlockedMonsterSkills?: SkillCardData[];
+  inventoryCards?: SkillCardData[];
+  activeDeckIds?: string[];
+  marketListings?: MarketListing[];
+  recentGifts?: GiftRecord[];
+  skillProgressById?: Record<string, SkillCardProgress>;
+}
+
+function ensureStarterCursedInInventory(cards?: SkillCardData[]): SkillCardData[] | undefined {
+  if (!cards) return undefined;
+  if (cards.some((c) => c.isCursed)) return cards;
+  const starterCursed = STARTER_INVENTORY.filter((c) => c.isCursed);
+  return [...cards, ...starterCursed];
 }
 
 function loadPersistedCharacterState(): PersistedCharacterState {
   if (typeof window === 'undefined') {
     return {
+      statSystemVersion: 2,
       ownedCharacterIds: [STARTER_CHARACTER_ID],
       customCharacters: [],
       activeCharacterId: STARTER_CHARACTER_ID,
+      progressByCharacter: {},
       pvmVictories: 0,
       unlockedMonsterSkills: [],
+      skillProgressById: {},
     };
   }
   try {
     const raw = window.localStorage.getItem(CHARACTER_STORAGE_KEY);
     if (!raw) {
       return {
+        statSystemVersion: 2,
         ownedCharacterIds: [STARTER_CHARACTER_ID],
         customCharacters: [],
         activeCharacterId: STARTER_CHARACTER_ID,
+        progressByCharacter: {},
         pvmVictories: 0,
         unlockedMonsterSkills: [],
+        skillProgressById: {},
       };
     }
     const parsed = JSON.parse(raw) as Partial<PersistedCharacterState>;
+    const isV2 = parsed.statSystemVersion === 2;
     const ownedIds = Array.isArray(parsed.ownedCharacterIds)
       ? parsed.ownedCharacterIds.filter((id): id is string => typeof id === 'string')
       : [STARTER_CHARACTER_ID];
@@ -229,14 +302,12 @@ function loadPersistedCharacterState(): PersistedCharacterState {
       typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) && parsed.coins >= 0
         ? parsed.coins
         : undefined;
-    const xp =
-      typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) && parsed.xp >= 0
-        ? parsed.xp
-        : undefined;
-    const level =
-      typeof parsed.level === 'number' && Number.isFinite(parsed.level) && parsed.level >= 1
-        ? parsed.level
-        : undefined;
+    const xp = isV2 && typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) && parsed.xp >= 0
+      ? parsed.xp
+      : 0;
+    const level = isV2 && typeof parsed.level === 'number' && Number.isFinite(parsed.level) && parsed.level >= 1
+      ? parsed.level
+      : 1;
     const wins =
       typeof parsed.wins === 'number' && Number.isFinite(parsed.wins) && parsed.wins >= 0
         ? parsed.wins
@@ -254,10 +325,36 @@ function loadPersistedCharacterState(): PersistedCharacterState {
           (c): c is SkillCardData => Boolean(c && typeof c.id === 'string' && typeof c.name === 'string')
         )
       : [];
+    const progressByCharacter =
+      isV2 && parsed.progressByCharacter && typeof parsed.progressByCharacter === 'object'
+        ? parsed.progressByCharacter
+        : {};
+    const inventoryCards =
+      isV2 && Array.isArray(parsed.inventoryCards) && parsed.inventoryCards.length >= 3
+        ? ensureStarterCursedInInventory(parsed.inventoryCards)
+        : undefined;
+    const activeDeckIds =
+      isV2 && Array.isArray(parsed.activeDeckIds) && parsed.activeDeckIds.length >= 3
+        ? parsed.activeDeckIds
+        : undefined;
+    const marketListings =
+      isV2 && Array.isArray(parsed.marketListings)
+        ? parsed.marketListings
+        : undefined;
+    const recentGifts =
+      isV2 && Array.isArray(parsed.recentGifts)
+        ? parsed.recentGifts
+        : [];
+    const skillProgressById =
+      parsed.skillProgressById && typeof parsed.skillProgressById === 'object'
+        ? parsed.skillProgressById
+        : {};
     return {
+      statSystemVersion: 2,
       ownedCharacterIds: ownedIds,
       customCharacters: customChars,
       activeCharacterId: activeId,
+      progressByCharacter,
       coins,
       xp,
       level,
@@ -265,14 +362,22 @@ function loadPersistedCharacterState(): PersistedCharacterState {
       losses,
       pvmVictories,
       unlockedMonsterSkills,
+      inventoryCards,
+      activeDeckIds,
+      marketListings,
+      recentGifts,
+      skillProgressById,
     };
   } catch {
     return {
+      statSystemVersion: 2,
       ownedCharacterIds: [STARTER_CHARACTER_ID],
       customCharacters: [],
       activeCharacterId: STARTER_CHARACTER_ID,
+      progressByCharacter: {},
       pvmVictories: 0,
       unlockedMonsterSkills: [],
+      skillProgressById: {},
     };
   }
 }
@@ -283,6 +388,11 @@ export default function App() {
   );
   const [screen, setScreen] = useState<'dashboard' | 'arena'>('dashboard');
   const [showSystemWindow, setShowSystemWindow] = useState(false);
+  const [showPvpRadar, setShowPvpRadar] = useState(false);
+  const [pvpMatchedOpponent, setPvpMatchedOpponent] = useState<Character | null>(null);
+  const [pvmEncounterLocked, setPvmEncounterLocked] = useState(false);
+  const [showArenaForfeitConfirm, setShowArenaForfeitConfirm] = useState(false);
+  const [pvmPenaltyNotice, setPvmPenaltyNotice] = useState<string | null>(null);
 
   // Authenticated Player Profile & Backend Sync State
   const [playerProfile, setPlayerProfile] = useState<PlayerProfile>(() => ({
@@ -296,7 +406,7 @@ export default function App() {
   const [isAuthenticating, setIsAuthenticating] = useState(true);
   const [backendNotice, setBackendNotice] = useState<string | null>(null);
 
-  // Character Store & Custom Character Roster State
+  // Character Store, Custom Roster & Per-Character Progression State
   const [ownedCharacterIds, setOwnedCharacterIds] = useState<string[]>(
     initialCharState.ownedCharacterIds
   );
@@ -306,12 +416,34 @@ export default function App() {
   const [activeCharacterId, setActiveCharacterId] = useState<string>(
     initialCharState.activeCharacterId
   );
+  const [progressByCharacter, setProgressByCharacter] = useState<
+    Record<string, CharacterProgress>
+  >(initialCharState.progressByCharacter ?? {});
 
-  // Market State
-  const [marketListings, setMarketListings] = useState<MarketListing[]>([]);
+  // Market & Gifting State
+  const [marketListings, setMarketListings] = useState<MarketListing[]>(
+    initialCharState.marketListings ?? SEED_MARKET_LISTINGS
+  );
+  const [recentGifts, setRecentGifts] = useState<GiftRecord[]>(
+    initialCharState.recentGifts ?? []
+  );
   const [isLoadingListings, setIsLoadingListings] = useState(false);
   const [buyingListingId, setBuyingListingId] = useState<string | null>(null);
   const [marketNotice, setMarketNotice] = useState<string | null>(null);
+
+  // Live Admin Bot Config State (Controlled Externally at /admin or Telegram Bot)
+  const [gameConfig, setGameConfig] = useState<GameConfigPayload>(
+    DEFAULT_GAME_CONFIG_PAYLOAD
+  );
+  const gameConfigRef = useRef<GameConfigPayload>(gameConfig);
+  useEffect(() => {
+    gameConfigRef.current = gameConfig;
+  }, [gameConfig]);
+
+  // Persistent Skill Card Auto-Leveling Progress
+  const [skillProgressById, setSkillProgressById] = useState<
+    Record<string, SkillCardProgress>
+  >(initialCharState.skillProgressById ?? {});
 
   // Persistent Player Skill Inventory, Monster Drops & Active Arena Deck
   const [unlockedMonsterSkills, setUnlockedMonsterSkills] = useState<SkillCardData[]>(
@@ -320,14 +452,31 @@ export default function App() {
   const [pvmVictories, setPvmVictories] = useState<number>(
     initialCharState.pvmVictories ?? 0
   );
-  const [inventoryCards, setInventoryCards] = useState<SkillCardData[]>(() => [
-    ...(initialCharState.unlockedMonsterSkills ?? []),
-    ...STARTER_INVENTORY,
-  ]);
-  const [activeDeckIds, setActiveDeckIds] = useState<string[]>(() => [
-    ...(initialCharState.unlockedMonsterSkills ?? []).map((c) => c.id),
-    ...STARTER_INVENTORY.map((c) => c.id),
-  ]);
+  const [inventoryCards, setInventoryCards] = useState<SkillCardData[]>(
+    () =>
+      initialCharState.inventoryCards ?? [
+        ...(initialCharState.unlockedMonsterSkills ?? []),
+        ...STARTER_INVENTORY,
+      ]
+  );
+  const [activeDeckIds, setActiveDeckIds] = useState<string[]>(
+    () =>
+      initialCharState.activeDeckIds ?? [
+        ...(initialCharState.unlockedMonsterSkills ?? []).map((c) => c.id),
+        ...STARTER_INVENTORY.filter((c) => !c.isCursed).map((c) => c.id),
+      ]
+  );
+
+  const resolvedInventoryCards = useMemo(
+    () =>
+      inventoryCards.map((card) =>
+        resolveSkillCardWithProgress(
+          card,
+          skillProgressById[getSkillProgressKey(card)]
+        )
+      ),
+    [inventoryCards, skillProgressById]
+  );
 
   // PVM & Dynamic 10-Arena Scenario State
   const [battleMode, setBattleMode] = useState<BattleMode>('pvp');
@@ -342,6 +491,8 @@ export default function App() {
   const [scenarioTriggerBanner, setScenarioTriggerBanner] =
     useState<ArenaBackdropConfig | null>(null);
   const [monsterDropCard, setMonsterDropCard] = useState<SkillCardData | null>(null);
+  const [arenaStatusNote, setArenaStatusNote] = useState<string | null>(null);
+  const [skillLevelUpCount, setSkillLevelUpCount] = useState(0);
 
   const [opponent, setOpponent] = useState<ArenaFighterState>(INITIAL_OPPONENT);
   const [player, setPlayer] = useState<ArenaFighterState>(INITIAL_PLAYER);
@@ -379,7 +530,9 @@ export default function App() {
 
   const [playerPop, setPlayerPop] = useState<FloatingPop | null>(null);
   const [opponentPop, setOpponentPop] = useState<FloatingPop | null>(null);
-  const [matchResult, setMatchResult] = useState<'VICTORY' | 'DEFEAT' | null>(null);
+  const [matchResult, setMatchResult] = useState<
+    'VICTORY' | 'DEFEAT' | 'ESCAPED' | null
+  >(null);
   const [battleRewards, setBattleRewards] = useState<BattleResultResponse | null>(null);
 
   const {
@@ -398,6 +551,9 @@ export default function App() {
   const timersRef = useRef<number[]>([]);
   const oppSkillCounterRef = useRef(0);
   const playerDeckRef = useRef<SkillCardData[]>(playerDeck);
+  const usedCardsInBattleRef = useRef<SkillCardData[]>([]);
+  const banishedCursedIdsRef = useRef<Set<string>>(new Set());
+  const ackInFlightScenarioRef = useRef<string | null>(null);
 
   useEffect(() => {
     playerDeckRef.current = playerDeck;
@@ -422,10 +578,15 @@ export default function App() {
     setIsLoadingListings(true);
     try {
       const listings = await getMarketListings();
-      setMarketListings(listings);
+      setMarketListings((prev) => {
+        const playerOwn = prev.filter((l) => l.isPlayerListing);
+        return listings.length > 0 ? [...playerOwn, ...listings] : prev;
+      });
     } catch (err) {
       if (err instanceof ApiError && err.code === 'SUPABASE_NOT_CONFIGURED') {
-        setMarketListings([]);
+        setMarketListings((prev) =>
+          prev.length > 0 ? prev : SEED_MARKET_LISTINGS
+        );
       }
     } finally {
       setIsLoadingListings(false);
@@ -463,7 +624,7 @@ export default function App() {
       } catch (err) {
         if (!active) return;
         if (err instanceof ApiError && err.code === 'SUPABASE_NOT_CONFIGURED') {
-          setBackendNotice('Connect Supabase keys in .env to enable live DB persistence.');
+          setBackendNotice(null);
         } else {
           setBackendNotice('Running in offline preview mode until backend API is reachable.');
         }
@@ -477,12 +638,121 @@ export default function App() {
     };
   }, [initialCharState.unlockedMonsterSkills]);
 
+  // Live Polling of Admin Bot Game Config (UI, Engine, Custom Scenarios, Forced Scenario Trigger)
+  useEffect(() => {
+    let active = true;
+    async function pollGameConfig() {
+      try {
+        const res = await fetch('/api/game-config', { cache: 'no-store' });
+        if (!res.ok || !active) return;
+        const data = (await res.json()) as Partial<GameConfigPayload>;
+        if (!active || !data) return;
+        setGameConfig((prev) => ({
+          version: typeof data.version === 'number' ? data.version : prev.version,
+          ui: { ...DEFAULT_UI_CONFIG, ...(data.ui ?? {}) },
+          engine: mergeEngineConfig(data.engine),
+          customScenarios: Array.isArray(data.customScenarios)
+            ? data.customScenarios
+            : prev.customScenarios,
+          customCategories: Array.isArray(data.customCategories)
+            ? data.customCategories
+            : prev.customCategories,
+          customSkillCards: Array.isArray(data.customSkillCards)
+            ? data.customSkillCards
+            : prev.customSkillCards,
+          pendingForcedScenarioId:
+            typeof data.pendingForcedScenarioId === 'string'
+              ? data.pendingForcedScenarioId
+              : null,
+          forcedMonsterId:
+            typeof data.forcedMonsterId === 'string' ? data.forcedMonsterId : null,
+          recentBroadcasts: Array.isArray(data.recentBroadcasts)
+            ? data.recentBroadcasts
+            : prev.recentBroadcasts,
+        }));
+      } catch {
+        // Offline / preview fallback gracefully preserves local defaults
+      }
+    }
+    pollGameConfig();
+    const intervalId = window.setInterval(pollGameConfig, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, []);
+
+  // Auto-sync Admin-forged Skill Cards into the player's Skill Vault
+  useEffect(() => {
+    const grantedTemplates = gameConfig.customSkillCards.filter(
+      (tpl) => tpl.autoGrantToPlayers !== false
+    );
+    if (grantedTemplates.length === 0) return;
+    setInventoryCards((prev) => {
+      const existingKeys = new Set(prev.map((c) => c.baseCardId || c.id));
+      const missing = grantedTemplates
+        .filter((tpl) => !existingKeys.has(tpl.id))
+        .map((tpl) => ({
+          ...tpl,
+          id: tpl.id,
+          baseCardId: tpl.id,
+        }));
+      if (missing.length === 0) return prev;
+      return [...missing, ...prev];
+    });
+  }, [gameConfig.customSkillCards]);
+
+  // Apply Admin Force-Triggered Scenario Mid-Battle Automatically
+  useEffect(() => {
+    const forcedId = gameConfig.pendingForcedScenarioId;
+    if (
+      screen !== 'arena' ||
+      matchResult ||
+      !forcedId ||
+      ackInFlightScenarioRef.current === forcedId
+    ) {
+      return;
+    }
+
+    const pool = [...HIDDEN_SCENARIO_ARENAS, ...gameConfig.customScenarios];
+    const targetScenario = pool.find((s) => s.id === forcedId);
+    if (!targetScenario) return;
+
+    ackInFlightScenarioRef.current = forcedId;
+    setActiveArena(targetScenario);
+    setTriggeredScenarioIds((prev) =>
+      prev.includes(targetScenario.id) ? prev : [...prev, targetScenario.id]
+    );
+    setScenarioTriggerBanner(targetScenario);
+    setIsClashFlash(true);
+    scheduleTimeout(() => setIsClashFlash(false), 320);
+    scheduleTimeout(() => setScenarioTriggerBanner(null), 3200);
+
+    fetch('/api/game-config/ack-scenario', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scenarioId: forcedId }),
+    })
+      .catch(() => {})
+      .finally(() => {
+        setGameConfig((prev) => ({ ...prev, pendingForcedScenarioId: null }));
+        ackInFlightScenarioRef.current = null;
+      });
+  }, [
+    screen,
+    matchResult,
+    gameConfig.pendingForcedScenarioId,
+    gameConfig.customScenarios,
+  ]);
+
   useEffect(() => {
     try {
       const payload: PersistedCharacterState = {
+        statSystemVersion: 2,
         ownedCharacterIds,
         customCharacters,
         activeCharacterId,
+        progressByCharacter,
         coins: playerProfile.coins,
         xp: playerProfile.xp,
         level: playerProfile.level,
@@ -490,6 +760,11 @@ export default function App() {
         losses: playerProfile.losses,
         pvmVictories,
         unlockedMonsterSkills,
+        inventoryCards,
+        activeDeckIds,
+        marketListings,
+        recentGifts,
+        skillProgressById,
       };
       window.localStorage.setItem(CHARACTER_STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -499,6 +774,7 @@ export default function App() {
     ownedCharacterIds,
     customCharacters,
     activeCharacterId,
+    progressByCharacter,
     playerProfile.coins,
     playerProfile.xp,
     playerProfile.level,
@@ -506,6 +782,11 @@ export default function App() {
     playerProfile.losses,
     pvmVictories,
     unlockedMonsterSkills,
+    inventoryCards,
+    activeDeckIds,
+    marketListings,
+    recentGifts,
+    skillProgressById,
   ]);
 
   const handlePurchaseCharacter = (characterId: string) => {
@@ -525,10 +806,15 @@ export default function App() {
       coins: result.nextCoins,
     }));
     setOwnedCharacterIds(result.nextOwnedIds);
+    setProgressByCharacter((prev) => ({
+      ...prev,
+      [result.character.id]:
+        prev[result.character.id] ?? createInitialCharacterProgress(1),
+    }));
     setActiveCharacterId(result.character.id);
     return {
       ok: true,
-      message: `Purchased and equipped ${result.character.name} for 10 coins!`,
+      message: `Purchased and equipped ${result.character.name} (Lv. 1) for 10 coins!`,
     };
   };
 
@@ -540,7 +826,8 @@ export default function App() {
     const result = createCustomCharacterCard({
       input,
       coins: playerProfile.coins,
-      level: playerProfile.level,
+      level: 1,
+      engineConfig: gameConfig.engine,
     });
 
     if (!result.ok) {
@@ -552,18 +839,51 @@ export default function App() {
       coins: result.nextCoins,
     }));
     setCustomCharacters((prev) => [result.character, ...prev]);
+    setProgressByCharacter((prev) => ({
+      ...prev,
+      [result.character.id]: {
+        ...createInitialCharacterProgress(1),
+        unspentStatPoints: result.unspentCustomPoints,
+      },
+    }));
     setActiveCharacterId(result.character.id);
     return {
       ok: true,
-      message: `Created & equipped custom card "${result.character.name}" for 10 coins!`,
+      message: `Created & equipped custom card "${result.character.name}" (Lv. 1) for 10 coins!`,
     };
   };
 
-  const handleToggleDeckCard = async (cardId: string) => {
-    const currentlyInDeck = activeDeckIds.includes(cardId);
-    if (currentlyInDeck && activeDeckIds.length <= 3) return;
+  const handleUpgradeCharacterStat = (
+    characterId: string,
+    statKey: keyof PlayerStats
+  ) => {
+    setProgressByCharacter((prev) => {
+      const current = prev[characterId] ?? createInitialCharacterProgress(1);
+      const upgraded = allocateCharacterStatPoint({
+        progress: current,
+        statKey,
+        amount: 1,
+      });
+      if (!upgraded.ok) return prev;
+      return {
+        ...prev,
+        [characterId]: upgraded.nextProgress,
+      };
+    });
+  };
 
-    const nextInDeck = !currentlyInDeck;
+  const handleToggleDeckCard = async (cardId: string) => {
+    const targetCard = resolvedInventoryCards.find((c) => c.id === cardId);
+    if (!targetCard) return;
+
+    const check = canToggleDeckCard({
+      card: targetCard,
+      inventoryCards: resolvedInventoryCards,
+      activeDeckIds,
+    });
+    if (!check.ok) return;
+
+    const nextInDeck = check.nextAction === 'add';
     setActiveDeckIds((prev) =>
       nextInDeck ? [...prev, cardId] : prev.filter((id) => id !== cardId)
     );
@@ -587,36 +907,176 @@ export default function App() {
         console.error('Server pack open failed, using local fallback:', err);
       }
     }
-    const pulled = pullPackCards(3);
+    const pulled = pullPackCards(3, gameConfig.customSkillCards);
     setInventoryCards((prev) => [...pulled, ...prev]);
     return pulled;
   };
 
   const handleBuyListing = async (listingId: string) => {
-    if (!hasSessionToken()) {
-      setMarketNotice('Authenticate with Supabase backend to purchase listings.');
+    const targetListing = marketListings.find((l) => l.id === listingId);
+    if (!targetListing) return;
+
+    if (hasSessionToken() && !listingId.startsWith('mkt-')) {
+      setBuyingListingId(listingId);
+      setMarketNotice(null);
+      try {
+        const result = await buyMarketListing(listingId);
+        if (result?.player) {
+          setPlayerProfile((prev) => normalizePlayerProfile(result.player, prev));
+        }
+        if (result?.card) {
+          setInventoryCards((prev) => [result.card!, ...prev]);
+        }
+        setMarketListings((prev) => prev.filter((item) => item.id !== listingId));
+        setMarketNotice(
+          `Purchased card for ${result.purchase.price.toLocaleString()} coins (${result.purchase.taxDeducted} Dokkaebi Fee).`
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Purchase failed';
+        setMarketNotice(msg);
+      } finally {
+        setBuyingListingId(null);
+      }
       return;
     }
-    setBuyingListingId(listingId);
-    setMarketNotice(null);
-    try {
-      const result = await buyMarketListing(listingId);
-      if (result?.player) {
-        setPlayerProfile((prev) => normalizePlayerProfile(result.player, prev));
-      }
-      if (result?.card) {
-        setInventoryCards((prev) => [result.card!, ...prev]);
-      }
-      setMarketListings((prev) => prev.filter((item) => item.id !== listingId));
-      setMarketNotice(
-        `Purchased card for ${result.purchase.price.toLocaleString()} coins (${result.purchase.taxDeducted} Dokkaebi Tax).`
-      );
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Purchase failed';
-      setMarketNotice(msg);
-    } finally {
-      setBuyingListingId(null);
+
+    const res = buyListingDirect({
+      listing: targetListing,
+      buyerCoins: playerProfile.coins,
+    });
+    if (!res.ok) {
+      setMarketNotice(res.error);
+      return;
     }
+    setPlayerProfile((prev) => ({ ...prev, coins: res.nextBuyerCoins }));
+    setInventoryCards((prev) => [res.acquiredCard, ...prev]);
+    setMarketListings((prev) => prev.filter((l) => l.id !== listingId));
+    setMarketNotice(
+      `Bought ${res.acquiredCard.name} for ${targetListing.price} coins (${targetListing.seller} received ${res.sellerPayout} coins after ${res.feeAmount} fee).`
+    );
+  };
+
+  const handleNegotiateListing = (listingId: string, offerPrice: number) => {
+    const targetListing = marketListings.find((l) => l.id === listingId);
+    if (!targetListing) return;
+
+    const res = submitBuyerNegotiation({
+      listing: targetListing,
+      buyerId: playerProfile.id,
+      buyerName: playerProfile.username,
+      offerPrice,
+      buyerCoins: playerProfile.coins,
+    });
+
+    if (!res.ok) {
+      setMarketNotice(res.error);
+      return;
+    }
+
+    if (res.accepted && res.acquiredCard) {
+      setPlayerProfile((prev) => ({ ...prev, coins: res.nextBuyerCoins }));
+      setInventoryCards((prev) => [res.acquiredCard!, ...prev]);
+      setMarketListings((prev) => prev.filter((l) => l.id !== listingId));
+    }
+    setMarketNotice(res.message);
+  };
+
+  const handleSellCardToMarket = (cardId: string, askingPrice: number) => {
+    const res = listSkillCardForSale({
+      cardId,
+      askingPrice,
+      sellerId: playerProfile.id,
+      sellerName: playerProfile.username,
+      inventoryCards,
+      activeDeckIds,
+    });
+
+    if (!res.ok) {
+      return { ok: false, message: res.error };
+    }
+
+    const incomingOffer = generateIncomingBuyerOffer(res.listing);
+    const listingWithOffer: MarketListing = {
+      ...res.listing,
+      offers: [incomingOffer],
+    };
+
+    setInventoryCards(res.nextInventory);
+    setActiveDeckIds(res.nextActiveDeckIds);
+    setMarketListings((prev) => [listingWithOffer, ...prev]);
+    setMarketNotice(
+      `Listed ${res.listing.card.name} for ${res.listing.price} coins. ${incomingOffer.buyerName} sent an offer of ${incomingOffer.offerPrice} coins!`
+    );
+    return {
+      ok: true,
+      message: `${res.listing.card.name} listed on P2P Market for ${res.listing.price} coins!`,
+    };
+  };
+
+  const handleAcceptIncomingOffer = (listingId: string, offerId: string) => {
+    const targetListing = marketListings.find((l) => l.id === listingId);
+    if (!targetListing) return;
+
+    const res = acceptPlayerListingOffer({
+      listing: targetListing,
+      offerId,
+      sellerCoins: playerProfile.coins,
+    });
+    if (!res.ok) {
+      setMarketNotice(res.error);
+      return;
+    }
+
+    setPlayerProfile((prev) => ({ ...prev, coins: res.nextSellerCoins }));
+    setMarketListings((prev) => prev.filter((l) => l.id !== listingId));
+    setMarketNotice(
+      `Accepted ${res.acceptedOffer.buyerName}'s offer of ${res.acceptedOffer.offerPrice} coins! Debited buyer, credited +${res.sellerPayout} coins (-${res.feeAmount} market fee).`
+    );
+  };
+
+  const handleDeclineIncomingOffer = (listingId: string, offerId: string) => {
+    setMarketListings((prev) =>
+      prev.map((l) =>
+        l.id === listingId
+          ? {
+              ...l,
+              offers: (l.offers ?? []).map((o) =>
+                o.id === offerId ? { ...o, status: 'declined' } : o
+              ),
+            }
+          : l
+      )
+    );
+    setMarketNotice('Declined buyer offer.');
+  };
+
+  const handleCancelPlayerListing = (listingId: string) => {
+    const target = marketListings.find(
+      (l) => l.id === listingId && l.isPlayerListing
+    );
+    if (!target) return;
+    setMarketListings((prev) => prev.filter((l) => l.id !== listingId));
+    setInventoryCards((prev) => [target.card, ...prev]);
+    setMarketNotice(`Returned ${target.card.name} from Market to your Vault.`);
+  };
+
+  const handleGiftCardToAlly = (cardId: string, recipientName: string) => {
+    const res = giftSkillCardToAlly({
+      cardId,
+      recipientName,
+      inventoryCards,
+      activeDeckIds,
+    });
+    if (!res.ok) {
+      return { ok: false, message: res.error };
+    }
+    setInventoryCards(res.nextInventory);
+    setActiveDeckIds(res.nextActiveDeckIds);
+    setRecentGifts((prev) => [res.giftRecord, ...prev].slice(0, 10));
+    return {
+      ok: true,
+      message: `Gifted ${res.giftedCard.name} to ${res.giftRecord.recipientName}!`,
+    };
   };
 
   // Auto-Draw Phase at the start of the player's turn
@@ -641,9 +1101,14 @@ export default function App() {
 
       const landTimer = window.setTimeout(() => {
         setIsDrawingCard(false);
+        const baseKey = getSkillProgressKey(drawnCard);
         setHand((prev) => [
           ...prev,
-          { ...drawnCard, id: `${drawnCard.id}-match-${Date.now()}` },
+          {
+            ...drawnCard,
+            baseCardId: baseKey,
+            id: `${baseKey}-match-${Date.now()}`,
+          },
         ]);
         setTurn('PLAYER_TURN');
       }, 460);
@@ -714,6 +1179,7 @@ export default function App() {
     const currentPlayerVit = player.character.currentVit;
     let resolvedOppVit = currentOppVit;
     let resolvedPlayerVit = currentPlayerVit;
+    let didFleeBattle = false;
 
     // PHASE 2: OPPONENT_THINKING
     setTurn('OPPONENT_THINKING');
@@ -721,7 +1187,8 @@ export default function App() {
 
     // After 1.5s thinking delay, AI picks action & plays a Skill Card into OPPONENT SKILL ZONE
     scheduleTimeout(() => {
-      const aiChoice: CombatAction = Math.random() < 0.5 ? 'ATTACK' : 'GUARD';
+      const aiChoice: 'ATTACK' | 'GUARD' =
+        Math.random() < 0.54 ? 'ATTACK' : 'GUARD';
       oppSkillCounterRef.current += 1;
       const roundOppSkill: SkillCardData =
         battleMode === 'pvm' && activeMonster
@@ -771,67 +1238,49 @@ export default function App() {
           scheduleTimeout(() => setIsShaking(false), 380);
           scheduleTimeout(() => setIsClashFlash(false), 260);
 
-          const pAtkBonus =
-            roundPlayerSkill?.type === 'attack'
-              ? (roundPlayerSkill.bonusDamage ?? 5)
-              : roundPlayerSkill?.type === 'utility'
-                ? (roundPlayerSkill.bonusDamage ?? 4)
-                : 0;
-          const pGuardBonus =
-            roundPlayerSkill?.type === 'guard'
-              ? (roundPlayerSkill.bonusBlock ?? 6)
-              : 0;
+          const liveEngine = gameConfigRef.current.engine;
+          const turnResult = resolveCombatTurn({
+            playerAction,
+            opponentAction: aiChoice,
+            playerStats: player.character.stats,
+            opponentStats: opponent.character.stats,
+            playerSkill: roundPlayerSkill,
+            opponentSkill: roundOppSkill,
+            playerCurrentHp: currentPlayerVit,
+            playerMaxHp: player.character.maxVit,
+            opponentCurrentHp: currentOppVit,
+            opponentMaxHp: opponent.character.maxVit,
+            engineConfig: liveEngine,
+            scenarioDamageMultiplier: activeArena.damageMultiplier ?? 1,
+          });
 
-          const oAtkBonus =
-            roundOppSkill.type === 'attack'
-              ? (roundOppSkill.bonusDamage ?? 5)
-              : roundOppSkill.type === 'utility'
-                ? (roundOppSkill.bonusDamage ?? 4)
-                : 0;
-          const oGuardBonus =
-            roundOppSkill.type === 'guard'
-              ? (roundOppSkill.bonusBlock ?? 6)
-              : 0;
+          didFleeBattle = turnResult.fled;
+          resolvedOppVit = turnResult.nextOpponentHp;
+          resolvedPlayerVit = turnResult.nextPlayerHp;
 
-          const basePlayerDmg = Math.max(
-            8,
-            Math.round(
-              player.character.stats.str * 0.24 -
-                opponent.character.stats.vit * 0.06
-            ) + pAtkBonus
-          );
-          const baseOpponentDmg = Math.max(
-            8,
-            Math.round(
-              opponent.character.stats.agi * 0.24 -
-                player.character.stats.vit * 0.06
-            ) + oAtkBonus
-          );
+          if (roundPlayerSkill) {
+            usedCardsInBattleRef.current.push(roundPlayerSkill);
+            if (roundPlayerSkill.isCursed) {
+              const cursedKey = getSkillProgressKey(roundPlayerSkill);
+              banishedCursedIdsRef.current.add(cursedKey);
+              const nextDeck = playerDeckRef.current.filter(
+                (c) => getSkillProgressKey(c) !== cursedKey
+              );
+              playerDeckRef.current = nextDeck;
+              setPlayerDeck(nextDeck);
+              setHand((prev) =>
+                prev.filter((c) => getSkillProgressKey(c) !== cursedKey)
+              );
+            }
+          }
 
-          let dmgToOpponent = 0;
-          let dmgToPlayer = 0;
-          let isCritHit = false;
-
-          if (playerAction === 'ATTACK' && aiChoice === 'ATTACK') {
-            const critRoll =
-              roundPlayerSkill?.type === 'attack'
-                ? Math.random() < 0.65
-                : Math.random() < 0.42;
-            isCritHit = critRoll;
-            dmgToOpponent = critRoll
-              ? Math.round(basePlayerDmg * 1.5)
-              : basePlayerDmg;
-            dmgToPlayer = baseOpponentDmg;
-          } else if (playerAction === 'ATTACK' && aiChoice === 'GUARD') {
-            dmgToOpponent = Math.max(
-              0,
-              Math.floor(basePlayerDmg / 2) - (oGuardBonus + 4)
+          if (turnResult.cursedSummary) {
+            setArenaStatusNote(
+              roundPlayerSkill?.isCursed
+                ? `${turnResult.cursedSummary} · Cursed Card Banished (1X)`
+                : turnResult.cursedSummary
             );
-          } else if (playerAction === 'GUARD' && aiChoice === 'ATTACK') {
-            dmgToPlayer = Math.max(
-              0,
-              Math.floor(baseOpponentDmg / 2) - (pGuardBonus + 5)
-            );
+            scheduleTimeout(() => setArenaStatusNote(null), 2600);
           }
 
           const oppCenter = getArenaRelativeCenter(
@@ -846,7 +1295,7 @@ export default function App() {
           );
 
           // Critical Hit VFX: SVG Shockwave + Canvas Red Shards + 1-Frame Crimson Flash
-          if (isCritHit && dmgToOpponent > 0) {
+          if (turnResult.playerCrit && turnResult.dmgToOpponent > 0) {
             const shockId = Date.now();
             setCritShockwaveId(shockId);
             scheduleTimeout(() => setCritShockwaveId(null), 620);
@@ -857,8 +1306,8 @@ export default function App() {
             vfxCanvasRef.current?.spawnCritDebris(oppCenter.x, oppCenter.y);
           }
 
-          // Full Block VFX: Hexagonal Shield Flare + Bouncing White & Cyan Sparks
-          if (playerAction === 'GUARD' && aiChoice === 'ATTACK') {
+          // Full Block / Guard VFX
+          if (playerAction === 'GUARD' && aiChoice === 'ATTACK' && !turnResult.playerDodged) {
             setShieldImpactId(Date.now());
             scheduleTimeout(() => setShieldImpactId(null), 500);
             vfxCanvasRef.current?.spawnShieldSparks(
@@ -867,14 +1316,16 @@ export default function App() {
               60
             );
           }
-          if (aiChoice === 'GUARD' && playerAction === 'ATTACK') {
+          if (
+            aiChoice === 'GUARD' &&
+            playerAction === 'ATTACK' &&
+            !turnResult.opponentDodged &&
+            !roundPlayerSkill?.isCursed
+          ) {
             setShieldImpactId(Date.now() + 1);
             scheduleTimeout(() => setShieldImpactId(null), 500);
             vfxCanvasRef.current?.spawnShieldSparks(oppCenter.x, oppCenter.y, 60);
           }
-
-          resolvedOppVit = Math.max(0, currentOppVit - dmgToOpponent);
-          resolvedPlayerVit = Math.max(0, currentPlayerVit - dmgToPlayer);
 
           setOpponent((prev) => ({
             ...prev,
@@ -888,18 +1339,13 @@ export default function App() {
           const stamp = Date.now();
           setOpponentPop({
             id: stamp + 1,
-            text:
-              dmgToOpponent > 0
-                ? isCritHit
-                  ? `CRIT -${dmgToOpponent}`
-                  : `-${dmgToOpponent}`
-                : 'FULL BLOCK',
-            tone: dmgToOpponent > 0 ? 'damage' : 'block',
+            text: turnResult.opponentPopText,
+            tone: turnResult.opponentPopTone,
           });
           setPlayerPop({
             id: stamp + 2,
-            text: dmgToPlayer > 0 ? `-${dmgToPlayer}` : 'FULL BLOCK',
-            tone: dmgToPlayer > 0 ? 'damage' : 'block',
+            text: turnResult.playerPopText,
+            tone: turnResult.playerPopTone,
           });
 
           scheduleTimeout(() => {
@@ -943,21 +1389,88 @@ export default function App() {
             setPlayerAction(null);
             setOpponentAction(null);
 
+            if (didFleeBattle) {
+              setTurn('PLAYER_TURN');
+              const escapeXp = 15;
+              const liveEngine = gameConfigRef.current.engine;
+              const fleeToll =
+                battleMode === 'pvm' && activeMonster
+                  ? computePvmRetreatPenalty(
+                      playerProfile.coins,
+                      activeMonster.tier,
+                      'flee'
+                    )
+                  : { coinPenalty: 0, xpPenalty: 0, hpPenaltyPct: 0 };
+
+              if (battleMode === 'pvm') {
+                setPvmEncounterLocked(false);
+                if (fleeToll.coinPenalty > 0) {
+                  setPlayerProfile((prev) => ({
+                    ...prev,
+                    coins: Math.max(0, prev.coins - fleeToll.coinPenalty),
+                  }));
+                }
+              }
+
+              const activeCharProgress =
+                progressByCharacter[player.character.id] ??
+                createInitialCharacterProgress(1);
+              const { nextProgress, levelsGained } = applyCharacterXpGain(
+                activeCharProgress,
+                escapeXp,
+                liveEngine
+              );
+              setProgressByCharacter((prev) => ({
+                ...prev,
+                [player.character.id]: nextProgress,
+              }));
+              const skillProgRes = applySkillBattleProgress({
+                progressMap: skillProgressById,
+                usedCards: usedCardsInBattleRef.current,
+                deckCardIds: activeDeckIds,
+                didWin: false,
+                engineConfig: liveEngine,
+              });
+              setSkillProgressById(skillProgRes.nextProgressMap);
+              setSkillLevelUpCount(skillProgRes.leveledUpKeys.length);
+              setBattleRewards({
+                player: playerProfile,
+                grossCoins: -fleeToll.coinPenalty,
+                taxDeducted: 0,
+                netCoins: -fleeToll.coinPenalty,
+                xpAwarded: escapeXp,
+                leveledUp: levelsGained > 0,
+              });
+              scheduleTimeout(() => {
+                setMatchResult('ESCAPED');
+              }, 550);
+              return;
+            }
+
             if (resolvedOppVit <= 0 || resolvedPlayerVit <= 0) {
               const didWin = resolvedOppVit <= 0;
               setTurn('PLAYER_TURN');
               const hadScenarioTrigger = triggeredScenarioIds.length > 0;
+              const liveEngine = gameConfigRef.current.engine;
 
-              let xpEarned = didWin ? 120 : 40;
-              let coinsEarned = didWin ? 300 : 80;
-              let taxDeducted = Math.floor(coinsEarned * 0.05);
-              let netCoins = coinsEarned - taxDeducted;
+              let xpEarned = Math.round(
+                (didWin ? 120 : 40) * (liveEngine.xpRewardMultiplier || 1)
+              );
+              let coinsEarned = Math.round(
+                (didWin ? 300 : 80) * (liveEngine.coinRewardMultiplier || 1)
+              );
+              let taxDeducted = calculateMarketFee(
+                coinsEarned,
+                liveEngine.marketFeeRate
+              );
+              let netCoins = Math.max(0, coinsEarned - taxDeducted);
 
               if (battleMode === 'pvm' && activeMonster) {
                 const pvmReward = getMonsterVictoryRewards(
                   activeMonster,
                   didWin,
-                  hadScenarioTrigger
+                  hadScenarioTrigger,
+                  liveEngine
                 );
                 coinsEarned = pvmReward.grossCoins;
                 taxDeducted = pvmReward.taxDeducted;
@@ -982,13 +1495,37 @@ export default function App() {
                 }
               }
 
+              const activeCharProgress =
+                progressByCharacter[player.character.id] ??
+                createInitialCharacterProgress(1);
+              const { nextProgress, levelsGained } = applyCharacterXpGain(
+                activeCharProgress,
+                xpEarned,
+                liveEngine
+              );
+
+              setProgressByCharacter((prev) => ({
+                ...prev,
+                [player.character.id]: nextProgress,
+              }));
+
+              const skillProgRes = applySkillBattleProgress({
+                progressMap: skillProgressById,
+                usedCards: usedCardsInBattleRef.current,
+                deckCardIds: activeDeckIds,
+                didWin,
+                engineConfig: liveEngine,
+              });
+              setSkillProgressById(skillProgRes.nextProgressMap);
+              setSkillLevelUpCount(skillProgRes.leveledUpKeys.length);
+
               setBattleRewards({
                 player: playerProfile,
                 grossCoins: coinsEarned,
                 taxDeducted,
                 netCoins,
                 xpAwarded: xpEarned,
-                leveledUp: false,
+                leveledUp: levelsGained > 0,
               });
 
               if (hasSessionToken() && battleMode === 'pvp') {
@@ -1012,16 +1549,19 @@ export default function App() {
               } else {
                 setPlayerProfile((prev) => {
                   const safePrev = normalizePlayerProfile(prev);
-                  const totalXp = safePrev.xp + xpEarned;
                   return {
                     ...safePrev,
                     coins: safePrev.coins + netCoins,
-                    xp: totalXp % 500,
-                    level: safePrev.level + Math.floor(totalXp / 500),
+                    xp: nextProgress.xp,
+                    level: nextProgress.level,
                     wins: safePrev.wins + (didWin ? 1 : 0),
                     losses: safePrev.losses + (didWin ? 0 : 1),
                   };
                 });
+              }
+
+              if (battleMode === 'pvm') {
+                setPvmEncounterLocked(false);
               }
 
               scheduleTimeout(() => {
@@ -1031,6 +1571,10 @@ export default function App() {
               const nextTurnNumber = turnNumber + 1;
               setTurnNumber(nextTurnNumber);
 
+              const scenarioPool = [
+                ...HIDDEN_SCENARIO_ARENAS,
+                ...gameConfigRef.current.customScenarios,
+              ];
               const nextScenario = evaluateHiddenScenarioTrigger({
                 turnNumber: nextTurnNumber,
                 playerHpPct: Math.round(
@@ -1041,6 +1585,7 @@ export default function App() {
                 ),
                 triggeredScenarioIds,
                 isMonsterBattle: battleMode === 'pvm',
+                scenarios: scenarioPool,
               });
 
               if (nextScenario) {
@@ -1061,43 +1606,102 @@ export default function App() {
     }, 1500);
   };
 
+  const resolveMonsterWithAdminOverride = () => {
+    const forcedId = gameConfig.forcedMonsterId;
+    if (forcedId) {
+      const found = MONSTER_ROSTER.find((m) => m.id === forcedId);
+      if (found) return found;
+    }
+    return rollMonsterEncounter();
+  };
+
+  const resolvePvpArenaWithAdminOverride = (): ArenaBackdropConfig => {
+    const overrideId = gameConfig.ui.globalArenaOverrideId;
+    if (!overrideId) return DEFAULT_PVP_ARENA;
+    const allArenas = [
+      DEFAULT_PVP_ARENA,
+      ...HIDDEN_SCENARIO_ARENAS,
+      ...PVM_BAD_OMEN_ARENAS,
+      ...gameConfig.customScenarios,
+    ];
+    return allArenas.find((a) => a.id === overrideId) ?? getArenaBackdropById(overrideId);
+  };
+
   const startArenaBattle = (
     mode: BattleMode,
-    monsterOverride?: MonsterDefinition | null
+    monsterOverride?: MonsterDefinition | null,
+    pvpOpponentOverride?: Character | null
   ) => {
     clearAllTimers();
     oppSkillCounterRef.current = 0;
+    usedCardsInBattleRef.current = [];
+    banishedCursedIdsRef.current = new Set();
+    setShowArenaForfeitConfirm(false);
 
-    const equipped = inventoryCards.filter((c) => activeDeckIds.includes(c.id));
-    const basePool = equipped.length >= 6 ? equipped : [...equipped, ...STARTER_INVENTORY];
+    const equipped = resolvedInventoryCards.filter((c) =>
+      activeDeckIds.includes(c.id)
+    );
+    // Enforce max 1 Cursed Card in combat pool even if state migrated
+    let cursedIncluded = false;
+    const sanitizedEquipped = equipped.filter((c) => {
+      if (!c.isCursed) return true;
+      if (cursedIncluded) return false;
+      cursedIncluded = true;
+      return true;
+    });
+    const basePool =
+      sanitizedEquipped.length >= 6
+        ? sanitizedEquipped
+        : [
+            ...sanitizedEquipped,
+            ...STARTER_INVENTORY.filter((c) => !c.isCursed).map((c) =>
+              resolveSkillCardWithProgress(
+                c,
+                skillProgressById[getSkillProgressKey(c)]
+              )
+            ),
+          ];
     const shuffled = shuffleCards(basePool);
-    const openingHand = shuffled.slice(0, 2);
+    const openingHand = shuffled.slice(0, 2).map((c, idx) => ({
+      ...c,
+      baseCardId: getSkillProgressKey(c),
+      id: `${getSkillProgressKey(c)}-match-init-${idx}-${Date.now()}`,
+    }));
     const remainingDeck = shuffled.slice(2);
 
+    const liveEngine = gameConfig.engine;
     const activeContender = resolveActiveCharacter({
       activeCharacterId,
       ownedIds: ownedCharacterIds,
       customCharacters,
+      progressByCharacter,
       profileLevel: playerProfile.level,
+      engineConfig: liveEngine,
     });
 
     const chosenMonster =
-      mode === 'pvm' ? (monsterOverride ?? rollMonsterEncounter()) : null;
+      mode === 'pvm'
+        ? (monsterOverride ?? resolveMonsterWithAdminOverride())
+        : null;
     const matchedOpponent = chosenMonster
-      ? createMonsterFighterCharacter(chosenMonster)
-      : pickArenaOpponent(activeContender);
+      ? createMonsterFighterCharacter(chosenMonster, liveEngine)
+      : (pvpOpponentOverride ??
+        pickArenaOpponent(activeContender, CHARACTER_CATALOG, liveEngine));
     const initialBackdrop = chosenMonster
       ? getMonsterBadOmenArena(chosenMonster)
-      : DEFAULT_PVP_ARENA;
+      : resolvePvpArenaWithAdminOverride();
 
     playerDeckRef.current = remainingDeck;
     setBattleMode(mode);
     setActiveMonster(chosenMonster);
+    setPvmEncounterLocked(mode === 'pvm');
     setActiveArena(initialBackdrop);
     setTurnNumber(1);
     setTriggeredScenarioIds([]);
     setScenarioTriggerBanner(null);
     setMonsterDropCard(null);
+    setArenaStatusNote(null);
+    setSkillLevelUpCount(0);
 
     setPlayerDeck(remainingDeck);
     setPlayerGraveyard([]);
@@ -1139,7 +1743,7 @@ export default function App() {
 
   const handlePlayAgain = () => {
     if (battleMode === 'pvm') {
-      const nextMonster = activeMonster ?? rollMonsterEncounter();
+      const nextMonster = resolveMonsterWithAdminOverride();
       startArenaBattle('pvm', nextMonster);
     } else {
       startArenaBattle('pvp', null);
@@ -1153,6 +1757,17 @@ export default function App() {
   );
   const playerHpPct = Math.round(
     (player.character.currentVit / player.character.maxVit) * 100
+  );
+  const arenaPreview = computeCombatStatsPreview(
+    player.character.stats,
+    gameConfig.engine
+  );
+  const liveFleeChancePct = Math.round(
+    computeFleeSuccessChance(
+      player.character.stats,
+      opponent.character.stats,
+      gameConfig.engine
+    ) * 100
   );
 
   const oppDefeated = opponent.character.currentVit <= 0;
@@ -1182,22 +1797,66 @@ export default function App() {
             : 'RESET';
 
   const handleFindMatch = () => {
-    setShowSystemWindow(true);
+    const activeContender = resolveActiveCharacter({
+      activeCharacterId,
+      ownedIds: ownedCharacterIds,
+      customCharacters,
+      progressByCharacter,
+      profileLevel: playerProfile.level,
+      engineConfig: gameConfig.engine,
+    });
+    const matched = pickArenaOpponent(
+      activeContender,
+      CHARACTER_CATALOG,
+      gameConfig.engine
+    );
+    setPvpMatchedOpponent(matched);
+    setShowPvpRadar(true);
   };
 
   const handleOpenPvmHunt = () => {
-    setPvmOmenMonster(rollMonsterEncounter());
+    if (!pvmEncounterLocked) {
+      setPvmOmenMonster(resolveMonsterWithAdminOverride());
+      setPvmEncounterLocked(true);
+    }
     setShowPvmModal(true);
   };
 
-  const handleRerollPvmOmen = () => {
-    setPvmOmenMonster((prev) => {
-      let candidate = rollMonsterEncounter();
-      for (let i = 0; i < 4 && candidate.id === prev.id; i += 1) {
-        candidate = rollMonsterEncounter();
-      }
-      return candidate;
+  const applyPvmPenaltyAndReset = (monster: MonsterDefinition) => {
+    const pen = computePvmRetreatPenalty(
+      playerProfile.coins,
+      monster.tier,
+      'abandon'
+    );
+    setPlayerProfile((prev) => ({
+      ...prev,
+      coins: Math.max(0, prev.coins - pen.coinPenalty),
+      xp: Math.max(0, prev.xp - pen.xpPenalty),
+      losses: prev.losses + 1,
+    }));
+    setProgressByCharacter((prev) => {
+      const curr = prev[activeCharacterId];
+      if (!curr) return prev;
+      return {
+        ...prev,
+        [activeCharacterId]: {
+          ...curr,
+          xp: Math.max(0, curr.xp - pen.xpPenalty),
+        },
+      };
     });
+    setPvmEncounterLocked(false);
+    setPvmOmenMonster(resolveMonsterWithAdminOverride());
+    const msg = `PVM Retreat Penalty: -${pen.coinPenalty} Coins, -${pen.xpPenalty} XP, +1 Loss`;
+    setPvmPenaltyNotice(msg);
+    window.setTimeout(() => {
+      setPvmPenaltyNotice((curr) => (curr === msg ? null : curr));
+    }, 4500);
+  };
+
+  const handleAbandonPvmEncounter = () => {
+    setShowPvmModal(false);
+    applyPvmPenaltyAndReset(pvmOmenMonster);
   };
 
   const handleStartPvmBattle = (monster: MonsterDefinition) => {
@@ -1208,13 +1867,16 @@ export default function App() {
 
   const handleAcceptScenario = () => {
     setShowSystemWindow(false);
-    startArenaBattle('pvp', null);
+    startArenaBattle('pvp', null, pvpMatchedOpponent);
+    setPvpMatchedOpponent(null);
     setScreen('arena');
   };
 
   const handleReturnToDashboard = () => {
     clearAllTimers();
     setShowSystemWindow(false);
+    setShowPvpRadar(false);
+    setShowArenaForfeitConfirm(false);
     setIsDrawingCard(false);
     setGraveyardFlyingSkill(null);
     setIsTimeDilation(false);
@@ -1224,6 +1886,23 @@ export default function App() {
     setShieldImpactId(null);
     setIsSkillWarpActive(false);
     setScreen('dashboard');
+  };
+
+  const handleArenaHubButtonClick = () => {
+    if (battleMode === 'pvm' && !matchResult) {
+      setShowArenaForfeitConfirm(true);
+      return;
+    }
+    handleReturnToDashboard();
+  };
+
+  const handleConfirmArenaPvmForfeit = () => {
+    if (activeMonster) {
+      applyPvmPenaltyAndReset(activeMonster);
+    } else {
+      setPvmEncounterLocked(false);
+    }
+    handleReturnToDashboard();
   };
 
   if (screen === 'dashboard') {
@@ -1238,8 +1917,13 @@ export default function App() {
       activeCharacterId,
       ownedIds: ownedCharacterIds,
       customCharacters,
+      progressByCharacter,
       profileLevel: safeProfile.level,
+      engineConfig: gameConfig.engine,
     });
+    const activeCharProgress =
+      progressByCharacter[contenderCharacter.id] ??
+      createInitialCharacterProgress(contenderCharacter.level);
     const allOwnedCharacters = getAllOwnedCharacters({
       ownedIds: ownedCharacterIds,
       customCharacters,
@@ -1247,28 +1931,50 @@ export default function App() {
 
     return (
       <>
+        {pvmPenaltyNotice && (
+          <div
+            role="status"
+            className="fixed top-3 left-1/2 -translate-x-1/2 z-[150] max-w-[380px] w-[92%] rounded-2xl bg-rose-950/95 border border-rose-400/70 px-3.5 py-2 text-center text-[11px] font-bold text-rose-100 shadow-2xl"
+          >
+            {pvmPenaltyNotice}
+          </div>
+        )}
+
         <Dashboard
           character={contenderCharacter}
           ownedCharacterIds={ownedCharacterIds}
           customCharacters={customCharacters}
           allOwnedCharacters={allOwnedCharacters}
+          progressByCharacter={progressByCharacter}
+          activeUnspentStatPoints={activeCharProgress.unspentStatPoints}
           username={safeProfile.username}
           coins={safeProfile.coins}
-          xp={safeProfile.xp}
+          xp={activeCharProgress.xp}
           wins={safeProfile.wins}
           losses={safeProfile.losses}
           winRate={computedWinRate}
-          inventoryCards={inventoryCards}
+          inventoryCards={resolvedInventoryCards}
           activeDeckIds={activeDeckIds}
           marketListings={marketListings}
+          recentGifts={recentGifts}
           isLoadingListings={isLoadingListings}
           buyingListingId={buyingListingId}
           marketNotice={marketNotice}
           isAuthenticating={isAuthenticating}
           backendNotice={backendNotice}
+          uiConfig={gameConfig.ui}
+          engineConfig={gameConfig.engine}
+          customCategories={gameConfig.customCategories}
           onRefreshListings={refreshMarketListings}
           onBuyListing={handleBuyListing}
+          onNegotiateListing={handleNegotiateListing}
+          onAcceptIncomingOffer={handleAcceptIncomingOffer}
+          onDeclineIncomingOffer={handleDeclineIncomingOffer}
+          onCancelPlayerListing={handleCancelPlayerListing}
           onToggleDeckCard={handleToggleDeckCard}
+          onSellCardToMarket={handleSellCardToMarket}
+          onGiftCardToAlly={handleGiftCardToAlly}
+          onUpgradeCharacterStat={handleUpgradeCharacterStat}
           onOpenPack={handleOpenPack}
           onPurchaseCharacter={handlePurchaseCharacter}
           onEquipCharacter={handleEquipCharacter}
@@ -1278,8 +1984,36 @@ export default function App() {
         />
 
         <AnimatePresence>
+          {showPvpRadar && pvpMatchedOpponent && (
+            <PvpMatchmakingModal
+              playerCharacter={contenderCharacter}
+              matchedOpponent={pvpMatchedOpponent}
+              onMatchReady={() => {
+                setShowPvpRadar(false);
+                setShowSystemWindow(true);
+              }}
+              onCancel={() => {
+                setShowPvpRadar(false);
+                setPvpMatchedOpponent(null);
+              }}
+            />
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
           {showSystemWindow && (
             <OrvSystemWindow
+              lines={[
+                { label: 'CATEGORY', value: 'Main PVP Duel' },
+                {
+                  label: 'OPPONENT',
+                  value: pvpMatchedOpponent
+                    ? `${pvpMatchedOpponent.name} (${pvpMatchedOpponent.stats.vit} HP)`
+                    : 'Online Contender',
+                },
+                { label: 'CLEAR CONDITION', value: 'Defeat the opponent' },
+                { label: 'FAILURE', value: 'Defeat' },
+              ]}
               onAccept={handleAcceptScenario}
               onClose={() => setShowSystemWindow(false)}
             />
@@ -1291,9 +2025,9 @@ export default function App() {
             <PvmEncounterModal
               encounterMonster={pvmOmenMonster}
               pvmVictories={pvmVictories}
-              onRerollOmen={handleRerollPvmOmen}
+              playerCoins={safeProfile.coins}
               onStartPvmBattle={handleStartPvmBattle}
-              onClose={() => setShowPvmModal(false)}
+              onAbandonWithPenalty={handleAbandonPvmEncounter}
             />
           )}
         </AnimatePresence>
@@ -1312,7 +2046,7 @@ export default function App() {
   return (
     <div
       style={{ perspective: '1200px' }}
-      className="font-ios min-h-screen bg-black text-white flex items-center justify-center sm:py-3 overflow-hidden"
+      className="font-ios h-[100dvh] max-h-[100dvh] bg-black text-white flex items-center justify-center sm:py-2 overflow-hidden"
     >
       {/* Hidden SVG Chromatic Aberration Filter (feColorMatrix + feOffset RGB Split) */}
       <svg className="absolute w-0 h-0 pointer-events-none" aria-hidden="true">
@@ -1367,7 +2101,7 @@ export default function App() {
           x: { duration: 0.36, ease: 'easeOut' },
           y: { duration: 0.36, ease: 'easeOut' },
         }}
-        className="w-full max-w-[404px] min-h-screen sm:min-h-[844px] sm:rounded-[32px] sm:border sm:border-white/15 bg-black flex flex-col justify-between px-3.5 pt-2.5 pb-2 relative overflow-hidden will-change-transform"
+        className="w-full max-w-[404px] h-[100dvh] max-h-[100dvh] sm:h-[min(844px,95dvh)] sm:max-h-[844px] sm:rounded-[32px] sm:border sm:border-white/15 bg-black flex flex-col justify-between px-3 pt-1.5 pb-1.5 relative overflow-hidden will-change-transform"
         style={{
           transformStyle: 'preserve-3d',
           filter: isChromaticAberration
@@ -1379,6 +2113,21 @@ export default function App() {
       >
         {/* Dynamic 10-Stage Arena Backdrop (Default, 5 PVM Bad Omens, 5 Hidden Scenario Auto-Shifts) */}
         <ArenaBackdropLayer arena={activeArena} />
+
+        {/* Arena Status / Cursed Backlash Toast */}
+        <AnimatePresence>
+          {arenaStatusNote && (
+            <motion.div
+              key="arena-status-note"
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="pointer-events-none absolute top-2 inset-x-4 z-[93] rounded-full bg-rose-950/90 border border-rose-400/70 px-3 py-1 text-center font-mono text-[10px] font-bold text-rose-100 shadow-xl"
+            >
+              {arenaStatusNote}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Dynamic Mid-Battle Scenario Trigger / Arena Environment Alert */}
         <AnimatePresence>
@@ -1486,10 +2235,10 @@ export default function App() {
         {/* 1. OPPONENT AREA (TOP) */}
         <section
           aria-label="Opponent Area"
-          className="relative z-10 flex flex-col items-center"
+          className="relative z-10 flex flex-col items-center shrink-0"
         >
           {/* Opponent Name, Active Arena Stage & HP Bar */}
-          <div className="w-full px-1 mb-1.5">
+          <div className="w-full px-1 mb-1">
             <div className="flex items-center justify-between gap-2 mb-0.5">
               <span className="font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-white/65 truncate">
                 {activeArena.name}
@@ -1500,18 +2249,18 @@ export default function App() {
                 </span>
               )}
             </div>
-            <div className="flex items-baseline justify-between gap-2 mb-1">
-              <span className="font-crest text-sm font-extrabold uppercase tracking-[0.08em] text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] truncate">
+            <div className="flex items-baseline justify-between gap-2 mb-0.5">
+              <span className="font-crest text-xs min-[390px]:text-sm font-extrabold uppercase tracking-[0.08em] text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] truncate">
                 {opponent.character.name}
               </span>
-              <span className="font-crest italic text-xs font-extrabold tabular-nums text-sky-300 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] shrink-0">
+              <span className="font-crest italic text-[11px] min-[390px]:text-xs font-extrabold tabular-nums text-sky-300 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] shrink-0">
                 {oppHpHidden
                   ? '?? / ?? HP'
                   : `${opponent.character.currentVit}/${opponent.character.maxVit} HP`}
               </span>
             </div>
 
-            <div className="w-full h-2.5 bg-black/80 border border-white/25 rounded-full overflow-hidden shadow-md">
+            <div className="w-full h-2 bg-black/80 border border-white/25 rounded-full overflow-hidden shadow-md">
               {oppHpHidden ? (
                 <motion.div
                   animate={{ opacity: [0.55, 1, 0.55] }}
@@ -1529,24 +2278,24 @@ export default function App() {
 
           <div className="w-full grid grid-cols-[1fr_auto_1fr] items-start gap-2">
             {/* Turn Phase Indicator & Back to Dashboard */}
-            <div className="pt-1 flex flex-col items-start gap-1.5">
+            <div className="pt-0.5 flex flex-col items-start gap-1">
               <button
                 type="button"
-                onClick={handleReturnToDashboard}
-                className="bg-white/10 backdrop-blur-md border border-white/25 hover:border-white/50 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white inline-flex items-center gap-1 shadow-lg transition-colors cursor-pointer"
+                onClick={handleArenaHubButtonClick}
+                className="bg-white/10 backdrop-blur-md border border-white/25 hover:border-white/50 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white inline-flex items-center gap-1 shadow-lg transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-3 h-3" aria-hidden="true" />
-                Hub
+                {battleMode === 'pvm' && !matchResult ? 'Forfeit' : 'Hub'}
               </button>
-              <div className="bg-black/75 backdrop-blur-md border border-white/20 rounded-xl px-2.5 py-1.5 shadow-lg">
-                <span className="block font-crest text-[9px] font-bold tracking-[0.14em] uppercase text-zinc-400 leading-none">
+              <div className="bg-black/75 backdrop-blur-md border border-white/20 rounded-xl px-2 py-1 shadow-lg">
+                <span className="block font-crest text-[8px] font-bold tracking-[0.14em] uppercase text-zinc-400 leading-none">
                   PHASE
                 </span>
-                <span className="mt-0.5 block font-crest text-xs font-extrabold tracking-wider uppercase text-white leading-none">
+                <span className="mt-0.5 block font-crest text-[11px] font-extrabold tracking-wider uppercase text-white leading-none">
                   {turnBadgeText}
                 </span>
                 {opponentAction && (
-                  <span className="mt-1 block font-crest text-[11px] font-extrabold uppercase tracking-wider text-red-400 leading-none">
+                  <span className="mt-0.5 block font-crest text-[10px] font-extrabold uppercase tracking-wider text-red-400 leading-none">
                     AI: {opponentAction}
                   </span>
                 )}
@@ -1560,8 +2309,8 @@ export default function App() {
                 y:
                   turn === 'RESOLVING'
                     ? isTimeDilation
-                      ? 44
-                      : 84
+                      ? 36
+                      : 70
                     : 0,
                 scale:
                   turn === 'RESOLVING'
@@ -1575,7 +2324,7 @@ export default function App() {
                   ? { type: 'spring', stiffness: 48, damping: 18, mass: 2.3 }
                   : { type: 'spring', stiffness: 520, damping: 20, mass: 0.78 }
               }
-              className={`relative w-[124px] sm:w-[132px] z-30 rounded-xl transition-shadow duration-150 ${
+              className={`relative w-[84px] min-[390px]:w-[96px] sm:w-[104px] z-30 rounded-xl transition-shadow duration-150 ${
                 opponentLockedIn
                   ? 'ring-2 ring-red-500 shadow-[0_0_32px_rgba(239,68,68,0.95)]'
                   : ''
@@ -1713,7 +2462,7 @@ export default function App() {
         </section>
 
         {/* Inline Turn Status Indicator (Auto Draw Phase Floating Text) */}
-        <div className="relative z-40 h-6 flex items-center justify-center my-0.5">
+        <div className="relative z-40 h-5 flex items-center justify-center shrink-0">
           <AnimatePresence mode="wait">
             {turn === 'DRAW_PHASE' && (
               <motion.div
@@ -1722,7 +2471,7 @@ export default function App() {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -6, scale: 0.95 }}
                 transition={{ duration: 0.2 }}
-                className="pointer-events-none inline-flex items-center gap-1.5 font-crest text-sm font-extrabold tracking-[0.26em] uppercase text-cyan-200 drop-shadow-[0_0_16px_rgba(34,211,238,0.9)]"
+                className="pointer-events-none inline-flex items-center gap-1.5 font-crest text-xs font-extrabold tracking-[0.24em] uppercase text-cyan-200 drop-shadow-[0_0_16px_rgba(34,211,238,0.9)]"
               >
                 <Sparkles className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
                 DRAW PHASE
@@ -1734,7 +2483,7 @@ export default function App() {
                 initial={{ opacity: 0, y: -4 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 4 }}
-                className="bg-black/80 border border-red-600/70 px-3 py-0.5 rounded-md font-crest text-xs font-extrabold tracking-[0.16em] uppercase text-red-300"
+                className="bg-black/80 border border-red-600/70 px-3 py-0.5 rounded-md font-crest text-[11px] font-extrabold tracking-[0.16em] uppercase text-red-300"
               >
                 OPPONENT IS THINKING...
               </motion.div>
@@ -1745,7 +2494,7 @@ export default function App() {
                 initial={{ opacity: 0, scale: 0.9 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 1.05 }}
-                className="bg-red-700 border border-red-300 px-3 py-0.5 rounded-md font-crest text-xs font-extrabold tracking-[0.18em] uppercase text-white shadow-[0_0_20px_rgba(239,68,68,0.85)]"
+                className="bg-red-700 border border-red-300 px-3 py-0.5 rounded-md font-crest text-[11px] font-extrabold tracking-[0.18em] uppercase text-white shadow-[0_0_20px_rgba(239,68,68,0.85)]"
               >
                 OPPONENT LOCKED IN
               </motion.div>
@@ -1756,11 +2505,11 @@ export default function App() {
         {/* 2. TWO CARVED METALLIC SKILL SLOTS WITH GLOWING RUNE TEXTURE */}
         <section
           aria-label="Center Skill Drop Zones"
-          className="relative z-20 flex flex-col items-center justify-center gap-2.5 my-1"
+          className="relative z-20 flex flex-col items-center justify-center gap-1.5 my-0.5 shrink-0"
         >
           {/* TOP SLOT: OPPONENT CARVED SKILL SLOT */}
           <div
-            className={`relative w-[184px] h-[78px] rounded-xl border-2 flex items-center justify-center text-center overflow-hidden transition-all duration-150 ${
+            className={`relative w-[166px] h-[58px] min-[390px]:h-[64px] rounded-xl border-2 flex items-center justify-center text-center overflow-hidden transition-all duration-150 ${
               opponentZoneSkill
                 ? 'border-red-400/90 bg-gradient-to-b from-red-950/75 via-black/95 to-zinc-950'
                 : 'border-red-900/75 bg-gradient-to-b from-zinc-900/80 via-black/95 to-zinc-950'
@@ -1811,7 +2560,7 @@ export default function App() {
                 <motion.div
                   key={opponentZoneSkill.id}
                   initial={{ scale: 0.72, opacity: 0, y: -22 }}
-                  animate={{ scale: 0.41, opacity: 1, y: 0 }}
+                  animate={{ scale: 0.34, opacity: 1, y: 0 }}
                   exit={{ scale: 0.25, opacity: 0 }}
                   transition={{ type: 'spring', stiffness: 420, damping: 24 }}
                   style={{
@@ -1829,7 +2578,7 @@ export default function App() {
                   exit={{ opacity: 0 }}
                   className="relative z-10 px-2 pointer-events-none"
                 >
-                  <span className="block font-crest text-[11px] font-extrabold tracking-[0.16em] uppercase text-red-300/90 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]">
+                  <span className="block font-crest text-[10px] font-extrabold tracking-[0.16em] uppercase text-red-300/90 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]">
                     OPPONENT SKILL SLOT
                   </span>
                 </motion.div>
@@ -1863,7 +2612,7 @@ export default function App() {
                 handleUnequipSkillToHand();
               }
             }}
-            className={`relative w-[184px] h-[78px] rounded-xl border-2 flex items-center justify-center text-center overflow-hidden transition-all duration-150 ${
+            className={`relative w-[166px] h-[58px] min-[390px]:h-[64px] rounded-xl border-2 flex items-center justify-center text-center overflow-hidden transition-all duration-150 ${
               isHoveringPlayerZone
                 ? 'border-cyan-300 bg-gradient-to-b from-cyan-950/75 via-black/95 to-zinc-950 scale-105'
                 : isDraggingSkill
@@ -1979,7 +2728,7 @@ export default function App() {
                 <motion.div
                   key={playerZoneSkill.id}
                   initial={{ scale: 0.78, opacity: 0.6, y: 18 }}
-                  animate={{ scale: 0.41, opacity: 1, y: 0 }}
+                  animate={{ scale: 0.34, opacity: 1, y: 0 }}
                   exit={{ scale: 0.25, opacity: 0 }}
                   transition={{ type: 'spring', stiffness: 460, damping: 24 }}
                   style={{
@@ -1997,10 +2746,10 @@ export default function App() {
                   exit={{ opacity: 0 }}
                   className="relative z-10 px-2 pointer-events-none"
                 >
-                  <span className="block font-crest text-[11px] font-extrabold tracking-[0.16em] uppercase text-cyan-300 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]">
+                  <span className="block font-crest text-[10px] font-extrabold tracking-[0.16em] uppercase text-cyan-300 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]">
                     YOUR SKILL SLOT
                   </span>
-                  <span className="block text-[9px] font-medium text-cyan-100/75 leading-tight mt-0.5">
+                  <span className="block text-[8px] font-medium text-cyan-100/75 leading-tight mt-0.5">
                     Tap or drag a Skill Card
                   </span>
                 </motion.div>
@@ -2012,21 +2761,21 @@ export default function App() {
         {/* 3. PLAYER AREA (BOTTOM) */}
         <section
           aria-label="Player Area"
-          className="relative z-20 flex flex-col items-center"
+          className="relative z-20 flex flex-col items-center shrink-0"
         >
           <div className="w-full grid grid-cols-[1fr_auto_1fr] items-end gap-2">
             {/* Bottom Left: Player HP/Stats + Flat Graveyard Pile on the Table */}
-            <div className="flex flex-col gap-1.5 pb-0.5 items-start">
-              <div className="w-full bg-black/75 border border-red-900/60 rounded-xl p-1.5 shadow-lg">
-                <div className="flex items-baseline justify-between gap-1 mb-1">
-                  <span className="font-crest text-[10px] font-bold tracking-[0.12em] uppercase text-red-300">
+            <div className="flex flex-col gap-1 pb-0.5 items-start">
+              <div className="w-full bg-black/75 border border-red-900/60 rounded-xl p-1 shadow-lg">
+                <div className="flex items-baseline justify-between gap-1 mb-0.5">
+                  <span className="font-crest text-[9px] font-bold tracking-[0.12em] uppercase text-red-300">
                     HP
                   </span>
-                  <span className="font-crest italic text-[11px] font-extrabold tabular-nums text-white">
+                  <span className="font-crest italic text-[10px] font-extrabold tabular-nums text-white">
                     {player.character.currentVit}/{player.character.maxVit}
                   </span>
                 </div>
-                <div className="w-full h-2 bg-zinc-900 border border-white/20 rounded-full overflow-hidden">
+                <div className="w-full h-1.5 bg-zinc-900 border border-white/20 rounded-full overflow-hidden">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-red-700 to-red-500 shadow-[0_0_10px_rgba(220,38,38,0.7)] transition-all duration-300"
                     style={{ width: `${playerHpPct}%` }}
@@ -2034,26 +2783,32 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="w-full bg-black/75 border border-white/20 rounded-xl grid grid-cols-2 gap-1 px-1.5 py-1 text-[10px] tabular-nums shadow-lg">
-                <div className="flex justify-between">
-                  <span className="text-zinc-400 font-bold">STR</span>
-                  <span className="text-white font-black italic">
-                    {player.character.stats.str}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-zinc-400 font-bold">AGI</span>
-                  <span className="text-white font-black italic">
-                    {player.character.stats.agi}
-                  </span>
-                </div>
+              <div className="w-full bg-black/75 border border-white/20 rounded-xl grid grid-cols-3 gap-x-1 gap-y-0.5 px-1.5 py-0.5 text-[8px] tabular-nums shadow-lg">
+                <span className="text-zinc-400">
+                  STR <strong className="text-white">{player.character.stats.str}</strong>
+                </span>
+                <span className="text-zinc-400">
+                  AGI <strong className="text-white">{player.character.stats.agi}</strong>
+                </span>
+                <span className="text-zinc-400">
+                  WIS <strong className="text-white">{player.character.stats.wis}</strong>
+                </span>
+                <span className="text-zinc-400">
+                  VIT <strong className="text-white">{player.character.stats.vit}</strong>
+                </span>
+                <span className="text-zinc-400">
+                  CHA <strong className="text-white">{player.character.stats.cha}</strong>
+                </span>
+                <span className="text-zinc-400">
+                  LUK <strong className="text-white">{player.character.stats.luk}</strong>
+                </span>
               </div>
 
               {/* Flat Graveyard Pile Lying on Bottom-Left of Arena Table */}
               <div
                 style={{ perspective: '500px' }}
                 aria-label={`Graveyard: ${player.graveyardCount} cards`}
-                className="flex items-center gap-2 pt-0.5"
+                className="flex items-center gap-1.5 pt-0.5"
               >
                 <motion.div
                   animate={graveyardPulse ? { scale: [1, 1.18, 1] } : { scale: 1 }}
@@ -2065,7 +2820,7 @@ export default function App() {
                       ? '0 14px 24px rgba(239, 68, 68, 0.7), inset 0 0 14px rgba(239, 68, 68, 0.55)'
                       : '0 16px 24px rgba(0, 0, 0, 0.95), inset 0 0 12px rgba(0, 0, 0, 0.9)',
                   }}
-                  className={`relative w-11 h-16 rounded-md border flex items-center justify-center overflow-hidden ${
+                  className={`relative w-9 h-12 rounded-md border flex items-center justify-center overflow-hidden ${
                     graveyardPulse
                       ? 'border-red-400 bg-red-950/80'
                       : 'border-red-900/70 bg-zinc-950/90'
@@ -2082,15 +2837,15 @@ export default function App() {
                     />
                   ) : null}
                   <Skull
-                    className="relative z-10 w-4 h-4 text-red-400/90 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]"
+                    className="relative z-10 w-3.5 h-3.5 text-red-400/90 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]"
                     aria-hidden="true"
                   />
                 </motion.div>
                 <div className="leading-tight">
-                  <span className="block font-crest text-[9px] font-bold tracking-[0.14em] uppercase text-zinc-400">
+                  <span className="block font-crest text-[8px] font-bold tracking-[0.14em] uppercase text-zinc-400">
                     GRAVE
                   </span>
-                  <span className="block font-crest italic text-sm font-extrabold tabular-nums text-red-300">
+                  <span className="block font-crest italic text-xs font-extrabold tabular-nums text-red-300">
                     {player.graveyardCount}
                   </span>
                 </div>
@@ -2104,8 +2859,8 @@ export default function App() {
                 y:
                   turn === 'RESOLVING'
                     ? isTimeDilation
-                      ? -44
-                      : -84
+                      ? -36
+                      : -70
                     : 0,
                 scale:
                   turn === 'RESOLVING'
@@ -2119,7 +2874,7 @@ export default function App() {
                   ? { type: 'spring', stiffness: 48, damping: 18, mass: 2.3 }
                   : { type: 'spring', stiffness: 520, damping: 20, mass: 0.78 }
               }
-              className="relative w-[118px] sm:w-[126px] z-30"
+              className="relative w-[84px] min-[390px]:w-[96px] sm:w-[104px] z-30"
             >
               <CharacterCard
                 character={player.character}
@@ -2241,7 +2996,7 @@ export default function App() {
                     transformStyle: 'preserve-3d',
                     filter: 'drop-shadow(0 18px 22px rgba(0, 0, 0, 0.96))',
                   }}
-                  className="relative w-12 h-16"
+                  className="relative w-10 h-12"
                 >
                   {player.deckCount > 2 && (
                     <div
@@ -2276,19 +3031,20 @@ export default function App() {
             </div>
           </div>
 
-          {/* Action Buttons Below Player's Card: ATTACK, GUARD, LOCK IN */}
-          <div className="w-full grid grid-cols-3 gap-2 mt-2 px-0.5">
+          {/* Action Buttons Below Player's Card: ATTACK, GUARD, FLEE, LOCK IN (Single Compact Row) */}
+          <div className="w-full grid grid-cols-4 gap-1 mt-1 px-0.5">
             <button
               type="button"
               disabled={turn !== 'PLAYER_TURN' || Boolean(matchResult)}
               onClick={() => setPlayerAction('ATTACK')}
-              className={`min-h-[38px] px-3 py-1.5 rounded-xl border-2 font-crest text-sm font-extrabold tracking-[0.1em] uppercase text-white inline-flex items-center justify-center gap-1.5 shadow-xl transition-all whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+              title={`Base ATK ${arenaPreview.baseAttack} · Crit ${Math.round(arenaPreview.critChance * 100)}%`}
+              className={`min-h-[34px] px-1 py-1 rounded-xl border-2 font-crest text-[10px] min-[390px]:text-[11px] font-extrabold tracking-[0.06em] uppercase text-white inline-flex items-center justify-center gap-1 shadow-xl transition-all whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                 playerAction === 'ATTACK'
                   ? 'bg-red-700 border-red-300 shadow-[0_0_20px_rgba(220,38,38,0.75)]'
                   : 'bg-black/80 border-red-700/80 hover:border-red-500'
               }`}
             >
-              <Sword className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <Sword className="w-3 h-3 shrink-0" aria-hidden="true" />
               ATTACK
             </button>
 
@@ -2296,14 +3052,30 @@ export default function App() {
               type="button"
               disabled={turn !== 'PLAYER_TURN' || Boolean(matchResult)}
               onClick={() => setPlayerAction('GUARD')}
-              className={`min-h-[38px] px-3 py-1.5 rounded-xl border-2 font-crest text-sm font-extrabold tracking-[0.1em] uppercase text-white inline-flex items-center justify-center gap-1.5 shadow-xl transition-all whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+              title={`Guard DEF ${arenaPreview.guardArmor} · Reflect ${arenaPreview.guardCounter}`}
+              className={`min-h-[34px] px-1 py-1 rounded-xl border-2 font-crest text-[10px] min-[390px]:text-[11px] font-extrabold tracking-[0.06em] uppercase text-white inline-flex items-center justify-center gap-1 shadow-xl transition-all whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                 playerAction === 'GUARD'
                   ? 'bg-sky-700 border-sky-300 shadow-[0_0_20px_rgba(56,189,248,0.65)]'
                   : 'bg-black/80 border-sky-600/80 hover:border-sky-400'
               }`}
             >
-              <Shield className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <Shield className="w-3 h-3 shrink-0" aria-hidden="true" />
               GUARD
+            </button>
+
+            <button
+              type="button"
+              disabled={turn !== 'PLAYER_TURN' || Boolean(matchResult)}
+              onClick={() => setPlayerAction('FLEE')}
+              title={`Escape chance ${liveFleeChancePct}% (AGI / LUK / CHA)`}
+              className={`min-h-[34px] px-1 py-1 rounded-xl border-2 font-crest text-[10px] min-[390px]:text-[11px] font-extrabold tracking-[0.06em] uppercase text-white inline-flex items-center justify-center gap-1 shadow-xl transition-all whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                playerAction === 'FLEE'
+                  ? 'bg-fuchsia-700 border-fuchsia-300 shadow-[0_0_20px_rgba(217,70,239,0.65)]'
+                  : 'bg-black/80 border-fuchsia-600/75 hover:border-fuchsia-400'
+              }`}
+            >
+              <Wind className="w-3 h-3 shrink-0" aria-hidden="true" />
+              FLEE {liveFleeChancePct}%
             </button>
 
             <button
@@ -2312,13 +3084,13 @@ export default function App() {
                 turn !== 'PLAYER_TURN' || !playerAction || Boolean(matchResult)
               }
               onClick={handleLockIn}
-              className={`min-h-[38px] px-3 py-1.5 rounded-xl border-2 font-crest text-sm font-extrabold tracking-[0.1em] uppercase text-white inline-flex items-center justify-center gap-1.5 shadow-xl transition-all whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+              className={`min-h-[34px] px-1 py-1 rounded-xl border-2 font-crest text-[10px] min-[390px]:text-[11px] font-extrabold tracking-[0.06em] uppercase text-white inline-flex items-center justify-center gap-1 shadow-xl transition-all whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                 turn === 'PLAYER_TURN' && playerAction
                   ? 'bg-amber-600 border-amber-200 shadow-[0_0_20px_rgba(245,158,11,0.65)] hover:bg-amber-500'
                   : 'bg-black/75 border-white/25 text-zinc-400'
               }`}
             >
-              <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
               LOCK IN
             </button>
           </div>
@@ -2412,12 +3184,12 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* 4. PLAYER'S HAND (Tap-to-Equip or Drag-to-Slot) */}
+        {/* 4. PLAYER'S HAND (Tap-to-Equip or Drag-to-Slot — Scaled to Fit 1 Screen) */}
         <section
           aria-label="Player Hand"
-          className="relative z-50 pt-1 pb-0.5 min-h-[172px] flex justify-center items-end pointer-events-none"
+          className="relative z-50 h-[112px] min-[390px]:h-[130px] pt-0.5 pb-0 flex justify-center items-end pointer-events-none shrink-0"
         >
-          <div className="flex items-end justify-center -space-x-6 pointer-events-auto">
+          <div className="flex items-end justify-center -space-x-6 pointer-events-auto scale-[0.67] min-[390px]:scale-[0.77] origin-bottom">
             {hand.map((skill, idx) => {
               const fan = getFanLayout(idx, hand.length);
               const isPopped = poppedSkillId === skill.id;
@@ -2448,7 +3220,7 @@ export default function App() {
           </div>
         </section>
 
-        {/* 5. MASSIVE GLOWING VICTORY / DEFEAT OVERLAY */}
+        {/* 5. MASSIVE GLOWING VICTORY / DEFEAT / ESCAPED OVERLAY */}
         <AnimatePresence>
           {matchResult && (
             <motion.div
@@ -2464,14 +3236,18 @@ export default function App() {
                 className={`w-full max-w-[320px] rounded-2xl border-2 bg-[#0c070d] p-7 text-center shadow-2xl ${
                   matchResult === 'VICTORY'
                     ? 'border-sky-400 shadow-[0_0_60px_rgba(56,189,248,0.45)]'
-                    : 'border-red-600 shadow-[0_0_60px_rgba(220,38,38,0.5)]'
+                    : matchResult === 'ESCAPED'
+                      ? 'border-fuchsia-400 shadow-[0_0_60px_rgba(217,70,239,0.45)]'
+                      : 'border-red-600 shadow-[0_0_60px_rgba(220,38,38,0.5)]'
                 }`}
               >
                 <h2
-                  className={`font-crest italic text-6xl font-extrabold uppercase tracking-[0.16em] leading-none ${
+                  className={`font-crest italic text-5xl font-extrabold uppercase tracking-[0.14em] leading-none ${
                     matchResult === 'VICTORY'
                       ? 'text-sky-300 drop-shadow-[0_0_24px_rgba(56,189,248,0.9)]'
-                      : 'text-red-500 drop-shadow-[0_0_24px_rgba(239,68,68,0.9)]'
+                      : matchResult === 'ESCAPED'
+                        ? 'text-fuchsia-300 drop-shadow-[0_0_24px_rgba(217,70,239,0.9)]'
+                        : 'text-red-500 drop-shadow-[0_0_24px_rgba(239,68,68,0.9)]'
                   }`}
                 >
                   {matchResult}
@@ -2479,15 +3255,25 @@ export default function App() {
                 <p className="mt-3 text-xs text-zinc-300 tabular-nums">
                   {matchResult === 'VICTORY'
                     ? `${opponent.character.name} shattered · ${player.character.currentVit}/${player.character.maxVit} HP remaining`
-                    : `${player.character.name} shattered · Opponent ${
-                        oppHpHidden
-                          ? '??/??'
-                          : `${opponent.character.currentVit}/${opponent.character.maxVit}`
-                      } HP`}
+                    : matchResult === 'ESCAPED'
+                      ? `Safely disengaged from ${opponent.character.name} (${player.character.currentVit}/${player.character.maxVit} HP)`
+                      : `${player.character.name} shattered · Opponent ${
+                          oppHpHidden
+                            ? '??/??'
+                            : `${opponent.character.currentVit}/${opponent.character.maxVit}`
+                        } HP`}
                 </p>
                 {battleRewards && (
                   <p className="mt-2 text-[11px] font-mono text-amber-300 tabular-nums">
-                    +{battleRewards.netCoins} Coins (-{battleRewards.taxDeducted} Dokkaebi Tax) · +{battleRewards.xpAwarded} XP
+                    {battleRewards.netCoins >= 0
+                      ? `+${battleRewards.netCoins} Coins (-${battleRewards.taxDeducted} Tax)`
+                      : `${battleRewards.netCoins} Coins (Escape Toll)`}{' '}
+                    · +{battleRewards.xpAwarded} XP
+                  </p>
+                )}
+                {skillLevelUpCount > 0 && (
+                  <p className="mt-1.5 text-[11px] font-bold text-emerald-300">
+                    {skillLevelUpCount} Skill Card{skillLevelUpCount > 1 ? 's' : ''} Auto-Leveled Up!
                   </p>
                 )}
                 {monsterDropCard && matchResult === 'VICTORY' && (
@@ -2522,6 +3308,61 @@ export default function App() {
                   </button>
                 </div>
               </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* PVM NO-FREE-EXIT ARENA FORFEIT PENALTY CONFIRMATION */}
+        <AnimatePresence>
+          {showArenaForfeitConfirm && !matchResult && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 z-[110] bg-black/88 backdrop-blur-md flex items-center justify-center p-5"
+              role="dialog"
+              aria-modal="true"
+              aria-label="PVM Arena Forfeit Penalty"
+            >
+              {(() => {
+                const arenaPen = computePvmRetreatPenalty(
+                  playerProfile.coins,
+                  activeMonster?.tier ?? 'Common',
+                  'abandon'
+                );
+                return (
+                  <div className="w-full max-w-[320px] rounded-2xl border-2 border-rose-500/75 bg-zinc-950 p-5 text-center shadow-[0_0_50px_rgba(244,63,94,0.45)]">
+                    <div className="w-10 h-10 rounded-full bg-rose-500/20 border border-rose-400/50 mx-auto flex items-center justify-center mb-2.5">
+                      <AlertTriangle className="w-5 h-5 text-amber-300" aria-hidden="true" />
+                    </div>
+                    <h3 className="font-crest text-lg font-extrabold uppercase tracking-wider text-white">
+                      Forfeit PVM Battle?
+                    </h3>
+                    <p className="mt-2 text-xs text-rose-100/90 leading-relaxed">
+                      You cannot flee PVM for free. Surrendering now costs{' '}
+                      <strong className="text-amber-300">-{arenaPen.coinPenalty} Coins</strong>,{' '}
+                      <strong className="text-rose-300">-{arenaPen.xpPenalty} XP</strong>, and{' '}
+                      <strong className="text-white">+1 Loss</strong>.
+                    </p>
+                    <div className="mt-4 flex flex-col gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowArenaForfeitConfirm(false)}
+                        className="w-full min-h-[40px] rounded-full bg-white text-black font-black text-xs uppercase tracking-widest cursor-pointer"
+                      >
+                        Resume Battle
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleConfirmArenaPvmForfeit}
+                        className="w-full min-h-[40px] rounded-full bg-rose-600 hover:bg-rose-500 border border-rose-300/60 text-white font-black text-xs uppercase tracking-widest cursor-pointer"
+                      >
+                        Pay Penalty &amp; Exit
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </motion.div>
           )}
         </AnimatePresence>

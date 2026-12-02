@@ -4,14 +4,15 @@ import {
   AlertTriangle,
   BookOpen,
   Coins,
-  RefreshCw,
+  Lock,
+  Shuffle,
   Skull,
   Sparkles,
   Swords,
-  X,
 } from 'lucide-react';
 import { MONSTER_ROSTER, MONSTER_TIER_STYLES } from '../data/monsters';
 import { MonsterDefinition } from '../types';
+import { computePvmRetreatPenalty } from '../utils/battleEngine';
 import {
   getMonsterBadOmenArena,
   shouldHideMonsterInfo,
@@ -22,19 +23,20 @@ import { CharacterCard } from './CharacterCard';
 interface PvmEncounterModalProps {
   encounterMonster: MonsterDefinition;
   pvmVictories: number;
-  onRerollOmen: () => void;
+  playerCoins: number;
   onStartPvmBattle: (monster: MonsterDefinition) => void;
-  onClose: () => void;
+  onAbandonWithPenalty: () => void;
 }
 
 export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
   encounterMonster,
   pvmVictories,
-  onRerollOmen,
+  playerCoins,
   onStartPvmBattle,
-  onClose,
+  onAbandonWithPenalty,
 }) => {
   const [activeView, setActiveView] = useState<'omen' | 'bestiary'>('omen');
+  const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [selectedBestiaryId, setSelectedBestiaryId] = useState<string>(
     encounterMonster.id
   );
@@ -42,6 +44,11 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
   const omenArena = getMonsterBadOmenArena(encounterMonster);
   const tierStyle = MONSTER_TIER_STYLES[encounterMonster.tier];
   const isHidden = shouldHideMonsterInfo(encounterMonster.character);
+  const penalty = computePvmRetreatPenalty(
+    playerCoins,
+    encounterMonster.tier,
+    'abandon'
+  );
 
   const inspectedMonster =
     MONSTER_ROSTER.find((m) => m.id === selectedBestiaryId) ??
@@ -55,11 +62,10 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-md flex items-center justify-center px-3.5 py-4"
-      onClick={onClose}
+      className="fixed inset-0 z-[120] bg-black/88 backdrop-blur-md flex items-center justify-center px-3.5 py-4"
       role="dialog"
       aria-modal="true"
-      aria-label="PVM Monster Hunt & Bad Omen"
+      aria-label="Random PVM Matchmaking & Bad Omen"
     >
       <motion.div
         initial={{ scale: 0.92, opacity: 0, y: 14 }}
@@ -67,30 +73,70 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
         exit={{ scale: 0.94, opacity: 0, y: 10 }}
         transition={{ type: 'spring', stiffness: 320, damping: 25 }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[392px] max-h-[90vh] rounded-3xl bg-zinc-950/95 border border-white/25 overflow-hidden flex flex-col shadow-[0_28px_70px_rgba(0,0,0,0.98)]"
+        className="w-full max-w-[392px] max-h-[90vh] rounded-3xl bg-zinc-950/95 border border-rose-500/40 overflow-hidden flex flex-col shadow-[0_28px_70px_rgba(0,0,0,0.98)]"
       >
-        {/* Header */}
-        <div className="px-4 py-3 border-b border-white/15 bg-black/60 flex items-center justify-between gap-2 shrink-0">
-          <div>
+        {/* Header (No Free Exit Once Monster Is Encountered) */}
+        <div className="px-4 py-3 border-b border-white/15 bg-black/70 flex items-center justify-between gap-2 shrink-0">
+          <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <Skull className="w-4 h-4 text-rose-400" aria-hidden="true" />
-              <h2 className="text-xs font-black uppercase tracking-[0.2em] text-white">
-                PVM HUNT · BAD OMEN
+              <Skull className="w-4 h-4 text-rose-400 shrink-0" aria-hidden="true" />
+              <h2 className="text-xs font-black uppercase tracking-[0.16em] text-white truncate">
+                PVM ENCOUNTER LOCKED
               </h2>
             </div>
-            <p className="mt-0.5 text-[11px] text-white/55 tabular-nums">
-              Monsters Slain: <span className="text-white font-bold">{pvmVictories}</span>
+            <p className="mt-0.5 text-[11px] text-white/60 tabular-nums flex items-center gap-1.5">
+              <Shuffle className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
+              <span>No Free Exit · Slain: <strong className="text-white">{pvmVictories}</strong></span>
             </p>
           </div>
           <button
             type="button"
-            onClick={onClose}
-            aria-label="Close PVM Hunt"
-            className="w-8 h-8 rounded-full bg-white/10 border border-white/20 flex items-center justify-center text-white hover:bg-white/20 cursor-pointer"
+            onClick={() => setConfirmAbandon((prev) => !prev)}
+            className="shrink-0 px-2.5 py-1.5 rounded-full bg-rose-950/80 hover:bg-rose-900 border border-rose-400/50 text-[10px] font-black uppercase tracking-wider text-rose-200 inline-flex items-center gap-1 cursor-pointer"
           >
-            <X className="w-4 h-4" aria-hidden="true" />
+            <Lock className="w-3 h-3" aria-hidden="true" />
+            Retreat
           </button>
         </div>
+
+        {/* Retreat Penalty Confirmation Banner */}
+        {confirmAbandon && (
+          <div
+            role="alert"
+            className="px-4 py-3 bg-rose-950/90 border-b border-rose-400/55 space-y-2 shrink-0"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="text-[11px] leading-snug text-rose-100">
+                <p className="font-black uppercase tracking-wider text-amber-200">
+                  PVM Retreat Penalty
+                </p>
+                <p className="mt-0.5">
+                  Abandoning <strong>{encounterMonster.character.name}</strong> forfeits{' '}
+                  <strong className="text-amber-300">-{penalty.coinPenalty} Coins</strong>,{' '}
+                  <strong className="text-rose-300">-{penalty.xpPenalty} XP</strong>, and{' '}
+                  <strong className="text-rose-200">+1 Loss</strong>.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmAbandon(false)}
+                className="flex-1 py-2 rounded-xl bg-white/10 border border-white/25 text-[10px] font-bold uppercase tracking-wider text-white hover:bg-white/20 cursor-pointer"
+              >
+                Stay &amp; Fight
+              </button>
+              <button
+                type="button"
+                onClick={onAbandonWithPenalty}
+                className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 border border-rose-300/60 text-[10px] font-black uppercase tracking-wider text-white cursor-pointer"
+              >
+                Pay Penalty &amp; Exit
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Sub-view Switcher */}
         <div className="px-4 pt-2.5 shrink-0">
@@ -105,7 +151,7 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
               }`}
             >
               <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-              Omen Sighting
+              Assigned Omen
             </button>
             <button
               type="button"
@@ -117,7 +163,7 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
               }`}
             >
               <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-              Bestiary (5)
+              Omen Guide (5)
             </button>
           </div>
         </div>
@@ -126,7 +172,6 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 no-scrollbar">
           {activeView === 'omen' ? (
             <>
-              {/* Bad Omen Arena Foreshadowing Preview + Monster Card */}
               <div
                 className={`relative rounded-2xl border ${tierStyle.borderClass} overflow-hidden p-3.5`}
                 style={{
@@ -147,7 +192,7 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
                 </div>
 
                 <div className="relative z-10 flex items-center gap-3">
-                  <div className="w-[116px] shrink-0">
+                  <div className="w-[112px] shrink-0">
                     <CharacterCard
                       character={encounterMonster.character}
                       stats={encounterMonster.character.stats}
@@ -214,29 +259,26 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
                 </div>
               </div>
 
-              {/* Action Buttons */}
-              <div className="grid grid-cols-[auto_1fr] gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={onRerollOmen}
-                  className="min-h-[42px] px-3.5 rounded-xl bg-white/10 border border-white/25 text-xs font-bold uppercase tracking-wider text-white inline-flex items-center justify-center gap-1.5 hover:bg-white/15 transition-colors cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                  New Omen
-                </button>
+              <div className="pt-1 space-y-2">
                 <button
                   type="button"
                   onClick={() => onStartPvmBattle(encounterMonster)}
-                  className="min-h-[42px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 border border-rose-300/60 text-xs font-black uppercase tracking-[0.16em] text-white inline-flex items-center justify-center gap-2 shadow-[0_0_24px_rgba(244,63,94,0.45)] transition-colors cursor-pointer"
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 border border-rose-300/60 text-xs font-black uppercase tracking-[0.16em] text-white inline-flex items-center justify-center gap-2 shadow-[0_0_24px_rgba(244,63,94,0.45)] transition-colors cursor-pointer"
                 >
                   <Swords className="w-4 h-4" aria-hidden="true" />
                   Confront Monster
                 </button>
+                <p className="text-center text-[10px] text-rose-200/70">
+                  Once encountered, retreating costs -{penalty.coinPenalty} Coins &amp; -{penalty.xpPenalty} XP.
+                </p>
               </div>
             </>
           ) : (
             <>
-              {/* Bestiary Category Chips */}
+              <p className="text-[11px] text-white/60 leading-snug px-0.5">
+                PVM matchmaking locks a random opponent upon entry. Study each Bad Omen below to anticipate who awaits inside the arena.
+              </p>
+
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
                 {MONSTER_ROSTER.map((monster) => {
                   const selected = monster.id === inspectedMonster.id;
@@ -257,13 +299,12 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
                 })}
               </div>
 
-              {/* Bestiary Selected Monster View */}
               <div
                 className={`relative rounded-2xl border ${inspectedStyle.borderClass} overflow-hidden p-3.5`}
               >
                 <ArenaBackdropLayer arena={inspectedArena} compact />
                 <div className="relative z-10 flex items-center gap-3">
-                  <div className="w-[112px] shrink-0">
+                  <div className="w-[108px] shrink-0">
                     <CharacterCard
                       character={inspectedMonster.character}
                       stats={inspectedMonster.character.stats}
@@ -285,7 +326,7 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
                       Omen: {inspectedArena.name}
                     </p>
                     <p className="text-[10px] font-mono text-cyan-200 tabular-nums">
-                      Rate: {inspectedMonster.encounterWeight}% · Life:{' '}
+                      Encounter Rate: {inspectedMonster.encounterWeight}% · Life:{' '}
                       {inspectedHidden ? '??' : `${inspectedMonster.character.maxVit} HP`}
                     </p>
                   </div>
@@ -315,11 +356,14 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
 
               <button
                 type="button"
-                onClick={() => onStartPvmBattle(inspectedMonster)}
-                className="w-full min-h-[42px] px-4 rounded-xl bg-white text-black text-xs font-black uppercase tracking-[0.18em] inline-flex items-center justify-center gap-2 hover:bg-zinc-200 transition-colors cursor-pointer"
+                onClick={() => {
+                  setActiveView('omen');
+                  onStartPvmBattle(encounterMonster);
+                }}
+                className="w-full min-h-[42px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 border border-rose-300/60 text-xs font-black uppercase tracking-[0.16em] text-white inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <Swords className="w-4 h-4" aria-hidden="true" />
-                Challenge {inspectedMonster.character.name}
+                Enter Assigned Match ({encounterMonster.character.name})
               </button>
             </>
           )}

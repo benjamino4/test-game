@@ -7,7 +7,7 @@ import {
   useSpring,
   useTransform,
 } from 'motion/react';
-import { Flame, Shield, Zap } from 'lucide-react';
+import { Flame, Shield, Skull, Sparkles, Zap } from 'lucide-react';
 import { SkillCardData, SkillType } from '../types';
 import { getTcgSkillMetadata } from '../utils/skillCardVisuals';
 
@@ -35,7 +35,7 @@ const TCG_THEMES: Record<SkillType, TcgCardTheme> = {
     orbBg:
       'radial-gradient(circle at 32% 28%, #fde047 0%, #ef4444 52%, #7f1d1d 100%)',
     stageTagBg: 'linear-gradient(180deg, #f4f4f5 0%, #a1a1aa 100%)',
-    shadowTint: 'rgba(239, 68, 68, 0.45)',
+    shadowTint: 'rgba(239, 68, 68, 0.42)',
     OrbIcon: Flame,
   },
   guard: {
@@ -50,7 +50,7 @@ const TCG_THEMES: Record<SkillType, TcgCardTheme> = {
     orbBg:
       'radial-gradient(circle at 32% 28%, #bae6fd 0%, #2563eb 52%, #1e3a8a 100%)',
     stageTagBg: 'linear-gradient(180deg, #f4f4f5 0%, #a1a1aa 100%)',
-    shadowTint: 'rgba(59, 130, 246, 0.45)',
+    shadowTint: 'rgba(59, 130, 246, 0.42)',
     OrbIcon: Shield,
   },
   utility: {
@@ -65,10 +65,41 @@ const TCG_THEMES: Record<SkillType, TcgCardTheme> = {
     orbBg:
       'radial-gradient(circle at 32% 28%, #fef08a 0%, #10b981 52%, #064e3b 100%)',
     stageTagBg: 'linear-gradient(180deg, #f4f4f5 0%, #a1a1aa 100%)',
-    shadowTint: 'rgba(16, 185, 129, 0.45)',
+    shadowTint: 'rgba(16, 185, 129, 0.42)',
     OrbIcon: Zap,
   },
 };
+
+const COMMON_MATTE_THEME: Record<SkillType, { stock: string; frame: string; strip: string }> = {
+  attack: {
+    stock: 'linear-gradient(180deg, #f1e6e4 0%, #e4d4d1 100%)',
+    frame: 'linear-gradient(180deg, #71717a 0%, #52525b 100%)',
+    strip: '#d4d4d8',
+  },
+  guard: {
+    stock: 'linear-gradient(180deg, #e5ebf1 0%, #d3dde8 100%)',
+    frame: 'linear-gradient(180deg, #71717a 0%, #52525b 100%)',
+    strip: '#cbd5e1',
+  },
+  utility: {
+    stock: 'linear-gradient(180deg, #e4efe9 0%, #d1e3d9 100%)',
+    frame: 'linear-gradient(180deg, #71717a 0%, #52525b 100%)',
+    strip: '#d4e4da',
+  },
+};
+
+const BatSilhouetteSvg: React.FC<{ className?: string }> = ({ className }) => (
+  <svg
+    viewBox="0 0 64 36"
+    fill="currentColor"
+    aria-hidden="true"
+    className={className}
+  >
+    <path d="M32 14c2.5-3.2 4-5.2 4-7.5 0 2.5 1.8 4.4 3.4 4.8 4.2-4.8 11.4-6.8 20.6-3.8-4.8 3.6-6.2 7.2-5 11.8-4.5-1.2-8 .2-10.8 3.4-2.8-2-5.4-1.8-8.2.4L32 28l-4-4.9c-2.8-2.2-5.4-2.4-8.2-.4-2.8-3.2-6.3-4.6-10.8-3.4 1.2-4.6-.2-8.2-5-11.8 9.2-3 16.4-1 20.6 3.8 1.6-.4 3.4-2.3 3.4-4.8 0 2.3 1.5 4.3 4 7.5z" />
+    <circle cx="29.5" cy="14.5" r="1.2" fill="#fb7185" />
+    <circle cx="34.5" cy="14.5" r="1.2" fill="#fb7185" />
+  </svg>
+);
 
 interface SkillCardProps {
   skill: SkillCardData;
@@ -106,17 +137,25 @@ export const SkillCard: React.FC<SkillCardProps> = ({
   const tiltRef = useRef<HTMLDivElement>(null);
   const [imgFailed, setImgFailed] = useState(false);
 
+  const isCursed = Boolean(skill.isCursed);
+  const rarity = skill.rarity ?? 'Common';
+  const isCommon = !isCursed && rarity === 'Common';
+  const isRare = !isCursed && rarity === 'Rare';
+  const isEpic = !isCursed && rarity === 'Epic';
+  const isMythic = !isCursed && rarity === 'Mythic';
+
   const theme = TCG_THEMES[skill.type];
-  const OrbIcon = theme.OrbIcon;
+  const commonMatte = COMMON_MATTE_THEME[skill.type];
+  const OrbIcon = isCursed ? Skull : theme.OrbIcon;
   const meta = getTcgSkillMetadata(skill);
   const hasCost = typeof skill.cost === 'number';
   const isShowcase = interactiveMode === 'showcase';
   const canDrag = !isShowcase && !disabled;
   const renderReflection = showReflection ?? isShowcase;
-  const isMythic = skill.rarity === 'Mythic';
-  const isHoloRarity = skill.rarity === 'Epic' || skill.rarity === 'Mythic';
+  const cardLevel = Math.max(1, skill.level ?? 1);
+  const isLongName = skill.name.length > 14;
 
-  // Framer Motion 3D Tilt & Rainbow Holographic Foil Values
+  // Framer Motion 3D Tilt (Common stays static & flat; Rare/Epic/Mythic/Cursed tilt)
   const pointerX = useMotionValue(0);
   const pointerY = useMotionValue(0);
 
@@ -124,10 +163,9 @@ export const SkillCard: React.FC<SkillCardProps> = ({
   const smoothX = useSpring(pointerX, springConfig);
   const smoothY = useSpring(pointerY, springConfig);
 
-  const rotateX = useTransform(smoothY, [-0.5, 0.5], [18, -18]);
-  const rotateY = useTransform(smoothX, [-0.5, 0.5], [-18, 18]);
+  const rotateX = useTransform(smoothY, [-0.5, 0.5], isCommon ? [0, 0] : [18, -18]);
+  const rotateY = useTransform(smoothX, [-0.5, 0.5], isCommon ? [0, 0] : [-18, 18]);
 
-  // Rainbow Holographic Sheen Background Position linked to tilt X & Y
   const rainbowBackgroundPosition = useTransform(
     [smoothX, smoothY],
     ([latestX, latestY]: number[]) => {
@@ -137,23 +175,23 @@ export const SkillCard: React.FC<SkillCardProps> = ({
     }
   );
 
-  // Dynamic Drop Shadow moving opposite the tilt to simulate overhead lighting
-  const shadowOffsetX = useTransform(smoothX, [-0.5, 0.5], [16, -16]);
-  const shadowOffsetY = useTransform(smoothY, [-0.5, 0.5], [26, 8]);
-  const dynamicCardShadow = useMotionTemplate`inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -1px 0 rgba(0, 0, 0, 0.45), ${shadowOffsetX}px ${shadowOffsetY}px 28px rgba(0, 0, 0, 0.8), 0 8px 22px ${theme.shadowTint}`;
+  const shadowOffsetX = useTransform(smoothX, [-0.5, 0.5], [14, -14]);
+  const shadowOffsetY = useTransform(smoothY, [-0.5, 0.5], [22, 8]);
+  const dynamicCardShadow = useMotionTemplate`inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(0, 0, 0, 0.45), ${shadowOffsetX}px ${shadowOffsetY}px 24px rgba(0, 0, 0, 0.8), 0 8px 20px ${
+    isCursed
+      ? 'rgba(190, 18, 60, 0.65)'
+      : isMythic
+        ? 'rgba(245, 158, 11, 0.58)'
+        : theme.shadowTint
+  }`;
 
   const updateTilt = (clientX: number, clientY: number) => {
+    if (isCommon) return;
     const el = tiltRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const nx = Math.max(
-      -0.5,
-      Math.min(0.5, (clientX - rect.left) / rect.width - 0.5)
-    );
-    const ny = Math.max(
-      -0.5,
-      Math.min(0.5, (clientY - rect.top) / rect.height - 0.5)
-    );
+    const nx = Math.max(-0.5, Math.min(0.5, (clientX - rect.left) / rect.width - 0.5));
+    const ny = Math.max(-0.5, Math.min(0.5, (clientY - rect.top) / rect.height - 0.5));
     pointerX.set(nx);
     pointerY.set(ny);
   };
@@ -163,20 +201,14 @@ export const SkillCard: React.FC<SkillCardProps> = ({
     pointerY.set(0);
   };
 
-  const handleDrag = (
-    _: MouseEvent | TouchEvent | PointerEvent,
-    info: PanInfo
-  ) => {
+  const handleDrag = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     const viewportX = info.point.x - window.scrollX;
     const viewportY = info.point.y - window.scrollY;
     updateTilt(viewportX, viewportY);
     onDragMoveCard?.({ x: viewportX, y: viewportY });
   };
 
-  const handleDragEnd = (
-    _: MouseEvent | TouchEvent | PointerEvent,
-    info: PanInfo
-  ) => {
+  const handleDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     resetTilt();
     onDragEndCard?.({
       x: info.point.x - window.scrollX,
@@ -184,184 +216,381 @@ export const SkillCard: React.FC<SkillCardProps> = ({
     });
   };
 
-  // Classic Pokémon / TCG Golden Outer Border (or Prismatic Gold-Holo for Mythic)
-  const outerBorderGradient = isMythic
-    ? 'linear-gradient(135deg, #fde047 0%, #f59e0b 25%, #fef08a 48%, #f43f5e 72%, #eab308 100%)'
-    : 'linear-gradient(135deg, #facc15 0%, #eab308 35%, #fef08a 52%, #ca8a04 75%, #facc15 100%)';
-
-  const isLongName = skill.name.length > 14;
-
-  const renderCardContent = (withInteractiveOverlay: boolean) => (
+  // ============================================================================
+  // CURSED CARD: BORDERLESS DARK GOTHIC LAYOUT + SPLIT PENALTY PLAQUE
+  // ============================================================================
+  const renderCursedCardLayout = (withAnimatedEffects: boolean) => (
     <div
-      style={{ background: outerBorderGradient }}
-      className="relative w-full h-full rounded-[11px] p-[4px] overflow-hidden shadow-[inset_0_1px_1px_rgba(255,255,255,0.75)]"
+      data-card-tier="cursed"
+      style={{
+        background:
+          'radial-gradient(circle at 50% 24%, #3b0724 0%, #16051c 48%, #050208 100%)',
+      }}
+      className="relative w-full h-full rounded-[12px] flex flex-col justify-between overflow-hidden shadow-[0_10px_24px_rgba(0,0,0,0.85)]"
     >
-      {/* Inner Elemental Card Stock Surface */}
-      <div
-        style={{ background: theme.cardStockBg }}
-        className="relative w-full h-full rounded-[7.5px] border border-zinc-950/45 flex flex-col justify-between overflow-hidden"
+      {/* Subtle Gothic Corner Micro-Filigree */}
+      <svg
+        viewBox="0 0 120 168"
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 w-full h-full opacity-40"
       >
-        {/* Subtle Diagonal Card-Stock Micro-Texture */}
-        <div
-          aria-hidden="true"
-          style={{
-            backgroundImage:
-              'repeating-linear-gradient(135deg, rgba(255,255,255,0.12) 0px, rgba(255,255,255,0.12) 2px, transparent 2px, transparent 6px)',
-          }}
-          className="pointer-events-none absolute inset-0 z-0"
-        />
+        <path d="M5 14 L5 5 L14 5" stroke="#fb7185" strokeWidth="1" fill="none" />
+        <path d="M115 14 L115 5 L106 5" stroke="#fb7185" strokeWidth="1" fill="none" />
+        <path d="M5 154 L5 163 L14 163" stroke="#c084fc" strokeWidth="1" fill="none" />
+        <path d="M115 154 L115 163 L106 163" stroke="#c084fc" strokeWidth="1" fill="none" />
+        <circle cx="60" cy="48" r="38" stroke="rgba(244,63,94,0.18)" strokeWidth="0.8" fill="none" strokeDasharray="3 4" />
+      </svg>
 
-        {/* 1. TCG HEADER: Stage Plate + Name + Cost & Elemental Orb */}
-        <div className="relative z-10 flex items-center justify-between gap-[2px] px-1 pt-[3px] pb-[2px] pointer-events-none">
-          <div className="flex items-center gap-[3px] min-w-0">
-            <span
-              style={{ background: theme.stageTagBg }}
-              className="shrink-0 px-[2.5px] py-[1px] rounded-[2px] border border-zinc-800/60 text-[4.5px] font-black tracking-tight text-zinc-950 leading-none shadow-xs"
-            >
-              {meta.stageTag}
-            </span>
-            <span
-              className={`font-extrabold tracking-[-0.025em] text-zinc-950 leading-none truncate ${
-                isLongName ? 'text-[6.75px]' : 'text-[7.5px]'
-              }`}
-            >
-              {skill.name}
-            </span>
-          </div>
-
-          <div className="shrink-0 flex items-center gap-[2px]">
-            {hasCost && (
-              <span className="font-crest text-[9.5px] font-extrabold tabular-nums text-zinc-950 leading-none">
-                {skill.cost}
-              </span>
-            )}
-            <span
-              style={{ background: theme.orbBg }}
-              className="w-3 h-3 rounded-full border border-zinc-950/60 shadow-[inset_0_1px_1px_rgba(255,255,255,0.75)] flex items-center justify-center shrink-0"
-            >
-              <OrbIcon
-                className="w-[7px] h-[7px] text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]"
-                strokeWidth={2.5}
-                aria-hidden="true"
-              />
-            </span>
-          </div>
-        </div>
-
-        {/* 2. GOLD-BEVELED 4:3 ILLUSTRATION WINDOW */}
-        <div
-          style={{ background: theme.artFrameBg }}
-          className="relative z-10 mx-1 p-[2px] rounded-[4px] shadow-[0_2px_4px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.7)] pointer-events-none"
-        >
-          <div
-            style={{ background: theme.artFallbackBg }}
-            className="relative w-full aspect-[4/3] rounded-[2px] overflow-hidden border border-zinc-950/75"
+      {/* Top Cursed Relic Ribbon */}
+      <div className="relative z-10 px-1.5 pt-[4px] pb-[3px] bg-gradient-to-r from-rose-950/90 via-black/85 to-purple-950/90 flex items-center justify-between gap-1 pointer-events-none">
+        <div className="flex items-center gap-[3px] min-w-0">
+          <span className="shrink-0 px-[3px] py-[1px] rounded-[2px] bg-rose-600 text-[4.5px] font-black tracking-widest text-white leading-none">
+            HEX·1X
+          </span>
+          <span
+            className={`font-black tracking-tight text-rose-100 truncate leading-none ${
+              isLongName ? 'text-[6.5px]' : 'text-[7.3px]'
+            }`}
           >
-            {!imgFailed ? (
-              <img
-                src={meta.artworkUrl}
-                alt={skill.name}
-                referrerPolicy="no-referrer"
-                draggable={false}
-                onError={() => setImgFailed(true)}
-                className="w-full h-full object-cover object-center select-none"
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center">
-                <OrbIcon className="w-8 h-8 text-white/90" aria-hidden="true" />
-              </div>
-            )}
+            {skill.name}
+          </span>
+        </div>
+        <div className="shrink-0 flex items-center gap-[2px]">
+          {hasCost && (
+            <span className="font-crest text-[9px] font-black text-rose-300 leading-none tabular-nums">
+              {skill.cost}
+            </span>
+          )}
+          <span className="w-3 h-3 rounded-full bg-gradient-to-br from-rose-500 to-black flex items-center justify-center shadow-[0_0_6px_rgba(244,63,94,0.7)]">
+            <Skull className="w-[7px] h-[7px] text-rose-100" aria-hidden="true" />
+          </span>
+        </div>
+      </div>
 
-            {/* Subtle Gloss Vignette & Holo Artwork Glaze */}
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-tr from-black/25 via-transparent to-white/15"
+      {/* Borderless Arched Cathedral Portrait Window */}
+      <div className="relative z-10 mx-1.5 mt-[2px] rounded-t-[26px] rounded-b-[4px] overflow-hidden bg-black shadow-[0_4px_12px_rgba(225,29,72,0.35)] pointer-events-none">
+        <div className="relative w-full aspect-[4/3] overflow-hidden bg-black">
+          {!imgFailed ? (
+            <img
+              src={meta.artworkUrl}
+              alt={skill.name}
+              referrerPolicy="no-referrer"
+              draggable={false}
+              onError={() => setImgFailed(true)}
+              className={`w-full h-full object-cover object-center select-none ${
+                withAnimatedEffects ? 'scale-105 transition-transform duration-500' : ''
+              }`}
             />
-            {withInteractiveOverlay && isHoloRarity && (
-              <motion.div
-                aria-hidden="true"
-                className="absolute inset-0"
-                style={{
-                  backgroundImage:
-                    'linear-gradient(120deg, transparent 15%, rgba(255, 255, 255, 0.45) 30%, rgba(56, 189, 248, 0.35) 42%, rgba(250, 204, 21, 0.35) 54%, transparent 68%)',
-                  backgroundSize: '240% 240%',
-                  backgroundPosition: rainbowBackgroundPosition,
-                  mixBlendMode: 'overlay',
-                }}
-              />
-            )}
-          </div>
-        </div>
-
-        {/* 3. CLASSIC POKÉMON TCG METALLIC SPEC RIBBON */}
-        <div
-          style={{ background: theme.specStripBg }}
-          className="relative z-10 mx-1.5 mt-[2px] px-1 py-[1px] rounded-[2px] border border-zinc-900/25 shadow-xs pointer-events-none"
-        >
-          <p className="text-[5px] font-bold uppercase tracking-[0.02em] text-zinc-900 text-center leading-none truncate">
-            NO. {meta.collectorNumber} · {meta.typeLabel} · {meta.rarityLabel}
-          </p>
-        </div>
-
-        {/* 4. MOVE / ATTACK RULES SECTION */}
-        <div className="relative z-10 flex-1 mx-1 my-[3px] px-1.5 py-[3px] rounded-[4px] bg-white/55 border border-zinc-950/15 flex flex-col justify-center gap-[2px] pointer-events-none">
-          <div className="flex items-center justify-between gap-1">
-            <div className="flex items-center gap-[2px] min-w-0">
-              <div className="flex items-center gap-[1.5px] shrink-0">
-                {Array.from({ length: meta.energyOrbCount }).map((_, idx) => (
-                  <span
-                    key={idx}
-                    style={{ background: theme.orbBg }}
-                    className="w-[9px] h-[9px] rounded-full border border-zinc-950/60 flex items-center justify-center"
-                  >
-                    <OrbIcon
-                      className="w-[5.5px] h-[5.5px] text-white"
-                      strokeWidth={2.5}
-                      aria-hidden="true"
-                    />
-                  </span>
-                ))}
-              </div>
-              <span className="text-[7.5px] font-black tracking-tight text-zinc-950 leading-none truncate ml-[2px]">
-                {meta.moveLabel}
-              </span>
+          ) : (
+            <div className="w-full h-full flex items-center justify-center bg-rose-950">
+              <Skull className="w-8 h-8 text-rose-200" aria-hidden="true" />
             </div>
-            <span className="font-crest text-[9.5px] font-black tabular-nums text-zinc-950 leading-none shrink-0">
+          )}
+          {/* Emitting Abyssal Bottom Fog Inside Art */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-purple-950/25"
+          />
+        </div>
+      </div>
+
+      {/* Split Buff vs Curse Penalty Plaque */}
+      <div className="relative z-10 flex-1 mx-1.5 my-[3px] flex flex-col justify-between gap-[2px] pointer-events-none">
+        <div className="rounded-[4px] bg-black/70 px-1.5 py-[2.5px]">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[5px] font-black uppercase tracking-widest text-amber-300">
+              CURSED BUFF · LV.{cardLevel}
+            </span>
+            <span className="font-crest text-[9px] font-black text-amber-200 leading-none tabular-nums">
               {meta.impactStat}
             </span>
           </div>
-          <div className="h-[1px] w-full bg-zinc-950/15" />
-          <p className="text-[7px] font-bold leading-[1.15] text-zinc-900 line-clamp-2 text-left">
+          <p className="mt-[1px] text-[6.8px] font-bold text-white leading-[1.15] line-clamp-1">
             {skill.effect}
           </p>
         </div>
 
-        {/* 5. COLLECTOR FOOTER STRIP */}
-        <div className="relative z-10 px-1.5 pb-[3px] pt-[1px] border-t border-zinc-950/20 flex items-center justify-between text-[5px] font-extrabold uppercase tracking-[0.03em] text-zinc-900/85 tabular-nums pointer-events-none">
-          <span>THE TIDE · {meta.collectorNumber}</span>
-          <span>
-            {meta.raritySymbol} {meta.rarityLabel}
+        <div className="rounded-[4px] bg-rose-950/70 px-1.5 py-[2px]">
+          <p className="text-[5.5px] font-bold text-rose-200 leading-[1.15] line-clamp-2">
+            {skill.cursePenaltyText ?? 'Penalty: Self-recoil on activation (1 use/duel).'}
+          </p>
+        </div>
+      </div>
+
+      {/* Dark Gothic Seal Footer */}
+      <div className="relative z-10 px-1.5 py-[3px] bg-black/85 flex items-center justify-between text-[4.8px] font-black uppercase tracking-wider text-rose-300 pointer-events-none">
+        <span>{meta.collectorNumber} · CURSED</span>
+        <span>☠ FORBIDDEN</span>
+      </div>
+
+      {withAnimatedEffects && (
+        <motion.div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-30"
+          style={{
+            backgroundImage:
+              'linear-gradient(120deg, transparent 18%, rgba(244,63,94,0.34) 34%, rgba(168,85,247,0.32) 48%, transparent 64%)',
+            backgroundSize: '250% 250%',
+            backgroundPosition: rainbowBackgroundPosition,
+            mixBlendMode: 'screen',
+          }}
+        />
+      )}
+    </div>
+  );
+
+  // ============================================================================
+  // STANDARD / RARE / EPIC / MYTHIC LAYOUT (Edge-to-Edge Borderless Cardstock)
+  // ============================================================================
+  const renderStandardTierLayout = (withInteractiveOverlay: boolean) => (
+    <div
+      data-card-tier={rarity.toLowerCase()}
+      style={{
+        background: isCommon ? commonMatte.stock : theme.cardStockBg,
+      }}
+      className={`relative w-full h-full rounded-[11px] flex flex-col justify-between overflow-hidden ${
+        isCommon
+          ? 'shadow-[0_6px_14px_rgba(0,0,0,0.6)]'
+          : isRare
+            ? 'shadow-[0_6px_18px_rgba(2,132,199,0.35)]'
+            : isMythic
+              ? 'shadow-[0_8px_22px_rgba(245,158,11,0.45)]'
+              : 'shadow-[0_6px_18px_rgba(0,0,0,0.65)]'
+      }`}
+    >
+      {/* Mythic Animated Iridescent Surface Sweep (No Thick Bezel) */}
+      {isMythic && withInteractiveOverlay && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-[50%] z-0 opacity-25 animate-mythic-frame"
+          style={{
+            background:
+              'conic-gradient(from 0deg, #fde047, #f43f5e, #38bdf8, #a855f7, #fef08a, #fde047)',
+            mixBlendMode: 'overlay',
+          }}
+        />
+      )}
+
+      {/* Diagonal Texture ONLY on Rare / Epic / Mythic (Common is static & basic matte) */}
+      {!isCommon && (
+        <div
+          aria-hidden="true"
+          style={{
+            backgroundImage: isRare
+              ? 'radial-gradient(circle at 20% 20%, rgba(255,255,255,0.35) 0%, transparent 45%), repeating-linear-gradient(45deg, rgba(255,255,255,0.14) 0px, rgba(255,255,255,0.14) 1px, transparent 1px, transparent 5px)'
+              : 'repeating-linear-gradient(135deg, rgba(255,255,255,0.12) 0px, rgba(255,255,255,0.12) 2px, transparent 2px, transparent 6px)',
+          }}
+          className="pointer-events-none absolute inset-0 z-0"
+        />
+      )}
+
+      {/* Rare Unique Corner Diamond Glints (Borderless) */}
+      {isRare && (
+        <>
+          <span aria-hidden="true" className="pointer-events-none absolute top-[3px] left-[3px] w-[4px] h-[4px] rotate-45 bg-sky-100/90 z-20" />
+          <span aria-hidden="true" className="pointer-events-none absolute top-[3px] right-[3px] w-[4px] h-[4px] rotate-45 bg-sky-100/90 z-20" />
+          <span aria-hidden="true" className="pointer-events-none absolute bottom-[3px] left-[3px] w-[4px] h-[4px] rotate-45 bg-sky-100/90 z-20" />
+          <span aria-hidden="true" className="pointer-events-none absolute bottom-[3px] right-[3px] w-[4px] h-[4px] rotate-45 bg-sky-100/90 z-20" />
+        </>
+      )}
+
+      {/* 1. TCG HEADER */}
+      <div className="relative z-10 flex items-center justify-between gap-[2px] px-1.5 pt-[4px] pb-[2px] pointer-events-none">
+        <div className="flex items-center gap-[3px] min-w-0">
+          <span
+            style={{
+              background: isCommon
+                ? '#e4e4e7'
+                : isRare
+                  ? 'linear-gradient(180deg, #e0f2fe 0%, #38bdf8 100%)'
+                  : isMythic
+                    ? 'linear-gradient(180deg, #fef08a 0%, #f59e0b 100%)'
+                    : theme.stageTagBg,
+            }}
+            className="shrink-0 px-[3px] py-[1px] rounded-[2px] text-[4.5px] font-black tracking-tight text-zinc-950 leading-none shadow-sm"
+          >
+            {meta.stageTag}
+          </span>
+          <span
+            className={`font-extrabold tracking-[-0.025em] leading-none truncate text-zinc-950 ${
+              isLongName ? 'text-[6.75px]' : 'text-[7.5px]'
+            }`}
+          >
+            {skill.name}
           </span>
         </div>
 
-        {/* 6. FULL-CARD HOLOGRAPHIC RAINBOW FOIL SHEEN */}
-        {withInteractiveOverlay && (
+        <div className="shrink-0 flex items-center gap-[2px]">
+          {hasCost && (
+            <span className="font-crest text-[9.5px] font-extrabold tabular-nums leading-none text-zinc-950">
+              {skill.cost}
+            </span>
+          )}
+          <span
+            style={{
+              background: isCommon ? '#52525b' : theme.orbBg,
+            }}
+            className="w-3 h-3 rounded-full flex items-center justify-center shrink-0 shadow-sm"
+          >
+            <OrbIcon
+              className="w-[7px] h-[7px] text-white"
+              strokeWidth={2.5}
+              aria-hidden="true"
+            />
+          </span>
+        </div>
+      </div>
+
+      {/* 2. ARTWORK WINDOW (Clean Borderless Edge) */}
+      <div
+        style={{ background: theme.artFallbackBg }}
+        className={`relative z-10 mx-1.5 aspect-[4/3] overflow-hidden pointer-events-none ${
+          isRare ? 'rounded-[6px] shadow-[0_2px_8px_rgba(2,132,199,0.35)]' : 'rounded-[4px]'
+        }`}
+      >
+        {!imgFailed ? (
+          <img
+            src={meta.artworkUrl}
+            alt={skill.name}
+            referrerPolicy="no-referrer"
+            draggable={false}
+            onError={() => setImgFailed(true)}
+            className={`w-full h-full object-cover object-center select-none ${
+              isMythic && withInteractiveOverlay ? 'animate-mythic-art' : ''
+            }`}
+          />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center">
+            <OrbIcon className="w-8 h-8 text-white/90" aria-hidden="true" />
+          </div>
+        )}
+
+        {/* Vignette & Animated Mythic / Epic Holo Glaze */}
+        {!isCommon && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-tr from-black/20 via-transparent to-white/15"
+          />
+        )}
+        {isMythic && withInteractiveOverlay && (
           <motion.div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-30"
+            animate={{ opacity: [0.35, 0.78, 0.35] }}
+            transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
             style={{
-              backgroundImage: isHoloRarity
-                ? 'linear-gradient(115deg, transparent 15%, rgba(255, 0, 255, 0.34) 28%, rgba(0, 255, 255, 0.36) 40%, rgba(255, 235, 59, 0.32) 50%, transparent 64%)'
-                : 'linear-gradient(115deg, transparent 22%, rgba(255, 255, 255, 0.38) 34%, rgba(255, 255, 255, 0.14) 45%, transparent 56%)',
-              backgroundSize: '260% 260%',
+              background:
+                'radial-gradient(circle at 50% 45%, rgba(253,224,71,0.38) 0%, rgba(56,189,248,0.22) 55%, transparent 80%)',
+              mixBlendMode: 'screen',
+            }}
+            className="absolute inset-0"
+          />
+        )}
+        {withInteractiveOverlay && (isEpic || isMythic) && (
+          <motion.div
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={{
+              backgroundImage:
+                'linear-gradient(120deg, transparent 15%, rgba(255, 255, 255, 0.45) 30%, rgba(56, 189, 248, 0.35) 42%, rgba(250, 204, 21, 0.35) 54%, transparent 68%)',
+              backgroundSize: '240% 240%',
               backgroundPosition: rainbowBackgroundPosition,
-              mixBlendMode: 'color-dodge',
+              mixBlendMode: 'overlay',
             }}
           />
         )}
       </div>
+
+      {/* 3. SPEC RIBBON */}
+      <div
+        style={{
+          background: isCommon
+            ? commonMatte.strip
+            : isRare
+              ? 'linear-gradient(90deg, #bae6fd 0%, #f0f9ff 50%, #7dd3fc 100%)'
+              : theme.specStripBg,
+        }}
+        className="relative z-10 mx-1.5 mt-[2px] px-1 py-[1.5px] rounded-[2px] pointer-events-none"
+      >
+        <p className="text-[5px] font-bold uppercase tracking-[0.02em] text-center leading-none truncate text-zinc-900">
+          LV.{cardLevel} · {meta.typeLabel} · {meta.rarityLabel}
+        </p>
+      </div>
+
+      {/* 4. MOVE / EFFECT RULES BOX */}
+      <div
+        className={`relative z-10 flex-1 mx-1.5 my-[3px] px-1.5 py-[3px] rounded-[5px] flex flex-col justify-center gap-[2px] pointer-events-none ${
+          isCommon
+            ? 'bg-white/75'
+            : isRare
+              ? 'bg-sky-50/85'
+              : 'bg-white/65'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-1">
+          <div className="flex items-center gap-[2px] min-w-0">
+            <div className="flex items-center gap-[1.5px] shrink-0">
+              {Array.from({ length: meta.energyOrbCount }).map((_, idx) => (
+                <span
+                  key={idx}
+                  style={{ background: isCommon ? '#52525b' : theme.orbBg }}
+                  className="w-[9px] h-[9px] rounded-full flex items-center justify-center shadow-sm"
+                >
+                  <OrbIcon
+                    className="w-[5.5px] h-[5.5px] text-white"
+                    strokeWidth={2.5}
+                    aria-hidden="true"
+                  />
+                </span>
+              ))}
+            </div>
+            <span className="text-[7.5px] font-black tracking-tight leading-none truncate ml-[2px] text-zinc-950">
+              {meta.moveLabel}
+            </span>
+          </div>
+          <span className="font-crest text-[9.5px] font-black tabular-nums leading-none shrink-0 text-zinc-950">
+            {meta.impactStat}
+          </span>
+        </div>
+        <div className="h-[1px] w-full bg-zinc-950/10" />
+        <p className="text-[7px] font-bold leading-[1.15] line-clamp-2 text-left text-zinc-900">
+          {skill.effect}
+        </p>
+      </div>
+
+      {/* 5. COLLECTOR FOOTER STRIP */}
+      <div className="relative z-10 px-1.5 pb-[3.5px] pt-[1px] flex items-center justify-between text-[5px] font-extrabold uppercase tracking-[0.03em] tabular-nums text-zinc-900/80 pointer-events-none">
+        <span>
+          {meta.collectorNumber} · LV.{cardLevel}
+        </span>
+        <span className="inline-flex items-center gap-0.5">
+          {isMythic && <Sparkles className="w-[6px] h-[6px] text-amber-700" aria-hidden="true" />}
+          {meta.raritySymbol} {meta.rarityLabel}
+        </span>
+      </div>
+
+      {/* 6. FOIL SHEEN (Omitted on static Common; Sapphire sheen on Rare; Rainbow Holo on Epic/Mythic) */}
+      {withInteractiveOverlay && !isCommon && (
+        <motion.div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-30"
+          style={{
+            backgroundImage:
+              isEpic || isMythic
+                ? 'linear-gradient(115deg, transparent 15%, rgba(255, 0, 255, 0.34) 28%, rgba(0, 255, 255, 0.36) 40%, rgba(255, 235, 59, 0.32) 50%, transparent 64%)'
+                : 'linear-gradient(115deg, transparent 24%, rgba(186, 230, 253, 0.42) 36%, rgba(255, 255, 255, 0.25) 45%, transparent 56%)',
+            backgroundSize: '260% 260%',
+            backgroundPosition: rainbowBackgroundPosition,
+            mixBlendMode: 'color-dodge',
+          }}
+        />
+      )}
     </div>
   );
+
+  const renderCardContent = (withInteractiveOverlay: boolean) =>
+    isCursed
+      ? renderCursedCardLayout(withInteractiveOverlay)
+      : renderStandardTierLayout(withInteractiveOverlay);
 
   return (
     <motion.div
@@ -427,7 +656,9 @@ export const SkillCard: React.FC<SkillCardProps> = ({
       }
       whileHover={
         isShowcase
-          ? { scale: 1.05, y: -5 }
+          ? isCommon
+            ? { y: -2 }
+            : { scale: 1.05, y: -5 }
           : {
               rotate: 0,
               y: -38,
@@ -448,7 +679,7 @@ export const SkillCard: React.FC<SkillCardProps> = ({
         transformOrigin: isShowcase ? 'center center' : 'bottom center',
         perspective: '1000px',
       }}
-      className={`relative w-32 h-44 aspect-[5/7] shrink-0 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-[11px] ${
+      className={`relative w-32 h-44 aspect-[5/7] shrink-0 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-[11px] overflow-visible ${
         isShowcase
           ? 'cursor-pointer'
           : canDrag
@@ -456,22 +687,93 @@ export const SkillCard: React.FC<SkillCardProps> = ({
             : 'cursor-default opacity-85'
       }`}
     >
-      {/* 3D Tilt Wrapper with Edge Bevel & Tilt-Reactive Dynamic Drop Shadow */}
+      {/* CURSED CARD: RADIATING FLARE BEAMS, BILLOWING SHADOW PLUMES & OUTWARD BAT SWARM */}
+      {isCursed && (
+        <div
+          aria-hidden="true"
+          data-cursed-fx="active"
+          className="pointer-events-none absolute -inset-10 z-0 overflow-visible"
+        >
+          {/* Layer 1: Starburst Crimson/Violet/Black Flare Rays (Projects Beyond Card Edges) */}
+          <div
+            className="animate-cursed-flare-rays absolute inset-0 rounded-full blur-[3px]"
+            style={{
+              background:
+                'conic-gradient(from 10deg, transparent 0deg 14deg, rgba(244,63,94,0.92) 22deg, transparent 32deg 60deg, rgba(0,0,0,0.96) 72deg, transparent 84deg 112deg, rgba(168,85,247,0.85) 122deg, transparent 132deg 168deg, rgba(244,63,94,0.9) 178deg, transparent 190deg 224deg, rgba(0,0,0,0.95) 236deg, transparent 248deg 282deg, rgba(225,29,72,0.88) 294deg, transparent 308deg 360deg)',
+              maskImage: 'radial-gradient(circle, rgba(0,0,0,1) 42%, rgba(0,0,0,0.8) 64%, transparent 94%)',
+              WebkitMaskImage:
+                'radial-gradient(circle, rgba(0,0,0,1) 42%, rgba(0,0,0,0.8) 64%, transparent 94%)',
+            }}
+          />
+
+          {/* Layer 2: Counter-Rotating Jagged Ember Flare Spikes */}
+          <div
+            className="animate-cursed-flare-rays-rev absolute inset-0 rounded-full blur-[1.5px]"
+            style={{
+              background:
+                'conic-gradient(from 45deg, transparent 0deg 26deg, rgba(251,113,133,0.88) 32deg, transparent 38deg 94deg, rgba(192,132,252,0.8) 100deg, transparent 106deg 162deg, rgba(244,63,94,0.9) 169deg, transparent 176deg 240deg, rgba(251,113,133,0.82) 247deg, transparent 254deg 310deg, rgba(168,85,247,0.84) 317deg, transparent 324deg 360deg)',
+              maskImage: 'radial-gradient(circle, rgba(0,0,0,1) 38%, rgba(0,0,0,0.75) 60%, transparent 92%)',
+              WebkitMaskImage:
+                'radial-gradient(circle, rgba(0,0,0,1) 38%, rgba(0,0,0,0.75) 60%, transparent 92%)',
+              mixBlendMode: 'screen',
+            }}
+          />
+
+          {/* Layer 3: Asymmetric Organic Smoke & Crimson Flare Plumes */}
+          <div
+            className="animate-cursed-flare-plume-a absolute top-0 left-3 w-32 h-24 rounded-full blur-xl"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(244,63,94,0.72) 0%, rgba(0,0,0,0.9) 55%, transparent 78%)',
+            }}
+          />
+          <div
+            className="animate-cursed-flare-plume-b absolute top-8 -right-2 w-28 h-28 rounded-full blur-xl"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(168,85,247,0.68) 0%, rgba(0,0,0,0.9) 52%, transparent 78%)',
+            }}
+          />
+          <div
+            className="animate-cursed-flare-plume-a absolute bottom-0 left-0 w-32 h-24 rounded-full blur-xl"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(225,29,72,0.62) 0%, rgba(0,0,0,0.88) 52%, transparent 78%)',
+            }}
+          />
+
+          {/* Layer 4: 6-Bat Outward Emitting Swarm */}
+          <BatSilhouetteSvg className="animate-cursed-bat-1 absolute left-5 top-8 w-8 h-4.5 text-[#120416] drop-shadow-[0_0_8px_rgba(244,63,94,1)]" />
+          <BatSilhouetteSvg className="animate-cursed-bat-2 absolute right-5 top-9 w-8 h-4.5 text-[#120416] drop-shadow-[0_0_8px_rgba(192,132,252,1)]" />
+          <BatSilhouetteSvg className="animate-cursed-bat-3 absolute left-1/2 -translate-x-1/2 top-6 w-7 h-4 text-[#120416] drop-shadow-[0_0_8px_rgba(244,63,94,1)]" />
+          <BatSilhouetteSvg className="animate-cursed-bat-4 absolute left-6 top-1/2 w-6 h-3.5 text-[#120416] drop-shadow-[0_0_7px_rgba(251,113,133,0.95)]" />
+          <BatSilhouetteSvg className="animate-cursed-bat-5 absolute right-6 top-1/2 w-6 h-3.5 text-[#120416] drop-shadow-[0_0_7px_rgba(192,132,252,0.95)]" />
+          <BatSilhouetteSvg className="animate-cursed-bat-6 absolute left-8 bottom-8 w-5 h-3 text-[#120416] drop-shadow-[0_0_7px_rgba(244,63,94,0.95)]" />
+        </div>
+      )}
+
+      {/* 3D Tilt Wrapper */}
       <motion.div
         ref={tiltRef}
-        style={{
-          rotateX,
-          rotateY,
-          transformStyle: 'preserve-3d',
-          boxShadow: dynamicCardShadow,
-        }}
-        className="relative w-full h-full rounded-[11px] overflow-visible will-change-transform"
+        style={
+          isCommon
+            ? {
+                boxShadow: '0 8px 18px rgba(0, 0, 0, 0.72)',
+              }
+            : {
+                rotateX,
+                rotateY,
+                transformStyle: 'preserve-3d',
+                boxShadow: dynamicCardShadow,
+              }
+        }
+        className="relative z-10 w-full h-full rounded-[11px] overflow-visible will-change-transform"
       >
         {renderCardContent(true)}
       </motion.div>
 
-      {/* Blurred Glossy Table Reflection (Showcase / Deck View) */}
-      {renderReflection && (
+      {/* Blurred Glossy Table Reflection (Omitted on static Common cards) */}
+      {renderReflection && !isCommon && (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute left-0 right-0 top-[calc(100%+4px)] h-9 overflow-hidden opacity-20 blur-[2px]"

@@ -28,6 +28,8 @@ test('arena pool defines 5 Hidden Scenario backgrounds and 5 PVM Bad Omen backgr
   assert.equal(omenIds.size, 5);
 });
 
+import { calculateMaxHpFromVit } from '../data/characters';
+
 test('Legendary and Mythic monsters hide stats and HP as ??, while lower tiers reveal stats', () => {
   const common = MONSTER_ROSTER.find((m) => m.tier === 'Common')!;
   const rare = MONSTER_ROSTER.find((m) => m.tier === 'Rare')!;
@@ -43,7 +45,11 @@ test('Legendary and Mythic monsters hide stats and HP as ??, while lower tiers r
 
   assert.equal(formatCharacterStatReadout(legendary.character.maxVit, legendary.character), '??');
   assert.equal(formatCharacterStatReadout(mythic.character.stats.str, mythic.character), '??');
-  assert.equal(formatCharacterStatReadout(epic.character.stats.str, epic.character), '94');
+  assert.equal(formatCharacterStatReadout(epic.character.stats.str, epic.character), String(epic.character.stats.str));
+
+  for (const monster of MONSTER_ROSTER) {
+    assert.equal(monster.character.maxVit, calculateMaxHpFromVit(monster.character.stats.vit));
+  }
 });
 
 test('monster encounter rates make intensive monsters rare, but not too rare', () => {

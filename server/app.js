@@ -1,10 +1,48 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import { isSupabaseConfigured, supabase } from './supabase.js';
 import {
   requireAuth,
   signSessionToken,
   verifyTelegramInitData,
 } from './auth.js';
+import {
+  acknowledgeForcedScenario,
+  addCustomCategory,
+  addCustomScenario,
+  addCustomSkillCard,
+  deleteCustomCategory,
+  deleteCustomScenario,
+  deleteCustomSkillCard,
+  getFullAdminState,
+  getPublicGameConfig,
+  resetAllGodConfig,
+  setForcedMonster,
+  triggerScenarioByIdOrName,
+  updateEngineConfig,
+  updateUiConfig,
+} from './gameConfigStore.js';
+import { executeAdminBotCommand, sendTelegramAdminReply } from './adminBot.js';
+import { renderAdminBotConsoleHtml } from './adminConsoleHtml.js';
+
+function getAdminSecret() {
+  return process.env.ADMIN_BOT_SECRET || 'tide-god-admin';
+}
+
+function safeEqualString(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function requireAdminToken(req, res, next) {
+  const supplied = req.headers['x-admin-token'] || '';
+  if (!safeEqualString(supplied, getAdminSecret())) {
+    return res.status(401).json({ error: 'Invalid Admin Bot passcode.' });
+  }
+  return next();
+}
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -210,13 +248,174 @@ function mapCardRow(row) {
 
 export function createApiApp() {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '5mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
       supabaseConfigured: isSupabaseConfigured,
     });
+  });
+
+  // Public live Game UI, Engine, and Scenario configuration polled by Mini App
+  app.get('/api/game-config', (_req, res) => {
+    res.json(getPublicGameConfig());
+  });
+
+  app.post('/api/game-config/ack-scenario', (req, res) => {
+    const scenarioId = req.body?.scenarioId;
+    res.json(acknowledgeForcedScenario(typeof scenarioId === 'string' ? scenarioId : null));
+  });
+
+  // External God-Mode Admin Bot Console (never mounted inside Mini App React UI)
+  app.get('/admin', (_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderAdminBotConsoleHtml(Boolean(process.env.ADMIN_BOT_SECRET)));
+  });
+
+  app.get('/api/admin/state', requireAdminToken, (_req, res) => {
+    res.json(getFullAdminState());
+  });
+
+  app.put('/api/admin/ui', requireAdminToken, (req, res) => {
+    updateUiConfig(req.body || {});
+    res.json({ ok: true, state: getFullAdminState() });
+  });
+
+  app.put('/api/admin/engine', requireAdminToken, (req, res) => {
+    updateEngineConfig(req.body || {});
+    res.json({ ok: true, state: getFullAdminState() });
+  });
+
+  app.post('/api/admin/scenarios', requireAdminToken, (req, res) => {
+    const out = addCustomScenario(req.body || {});
+    if (!out.ok) return res.status(400).json({ error: out.error });
+    res.json({ ok: true, scenario: out.scenario, state: getFullAdminState() });
+  });
+
+  app.delete('/api/admin/scenarios/:id', requireAdminToken, (req, res) => {
+    const removed = deleteCustomScenario(req.params.id);
+    if (!removed) return res.status(404).json({ error: 'Custom scenario not found.' });
+    res.json({ ok: true, state: getFullAdminState() });
+  });
+
+  app.post('/api/admin/trigger-scenario', requireAdminToken, (req, res) => {
+    const query = req.body?.scenarioId || req.body?.query || '';
+    const out = triggerScenarioByIdOrName(query);
+    if (!out.ok) return res.status(400).json({ error: out.error });
+    res.json({ ...out, state: getFullAdminState() });
+  });
+
+  app.post('/api/admin/force-monster', requireAdminToken, (req, res) => {
+    const out = setForcedMonster(req.body?.monsterId || 'random');
+    if (!out.ok) return res.status(400).json({ error: out.error });
+    res.json({ ...out, state: getFullAdminState() });
+  });
+
+  app.post('/api/admin/categories', requireAdminToken, (req, res) => {
+    const out = addCustomCategory(req.body || {});
+    if (!out.ok) return res.status(400).json({ error: out.error });
+    res.json({ ok: true, category: out.category, state: getFullAdminState() });
+  });
+
+  app.delete('/api/admin/categories/:id', requireAdminToken, (req, res) => {
+    const removed = deleteCustomCategory(req.params.id);
+    if (!removed) return res.status(404).json({ error: 'Category not found.' });
+    res.json({ ok: true, state: getFullAdminState() });
+  });
+
+  app.post('/api/admin/skills', requireAdminToken, (req, res) => {
+    const out = addCustomSkillCard(req.body || {});
+    if (!out.ok) return res.status(400).json({ error: out.error });
+    res.json({ ok: true, card: out.card, state: getFullAdminState() });
+  });
+
+  app.delete('/api/admin/skills/:id', requireAdminToken, (req, res) => {
+    const removed = deleteCustomSkillCard(req.params.id);
+    if (!removed) return res.status(404).json({ error: 'Custom skill card not found.' });
+    res.json({ ok: true, state: getFullAdminState() });
+  });
+
+  app.post('/api/admin/bot-command', requireAdminToken, (req, res) => {
+    const out = executeAdminBotCommand(req.body?.command || '', 'admin-console');
+    res.json(out);
+  });
+
+  app.post('/api/admin/reset', requireAdminToken, (_req, res) => {
+    resetAllGodConfig();
+    res.json({ ok: true, state: getFullAdminState() });
+  });
+
+  // Real Telegram Bot Webhook for external Admin Control (supports text + photo captions)
+  app.post('/api/telegram/admin-webhook', async (req, res) => {
+    const msg = req.body?.message;
+    const text = msg?.text;
+    const caption = msg?.caption;
+    const chatId = msg?.chat?.id ? String(msg.chat.id) : null;
+    const allowedChatId = process.env.TELEGRAM_ADMIN_CHAT_ID
+      ? String(process.env.TELEGRAM_ADMIN_CHAT_ID).trim()
+      : null;
+
+    if (allowedChatId && chatId !== allowedChatId) {
+      return res.status(403).json({ ok: false, error: 'Unauthorized Telegram Admin chat' });
+    }
+
+    // Handle photo + caption for Admin Skill Card creation via Telegram Bot
+    if ((Array.isArray(msg?.photo) && msg.photo.length > 0) || typeof msg?.photoUrl === 'string') {
+      let resolvedImageUrl = typeof msg.photoUrl === 'string' ? msg.photoUrl : '';
+      const botToken = process.env.TELEGRAM_ADMIN_BOT_TOKEN;
+      if (!resolvedImageUrl && botToken && Array.isArray(msg?.photo) && msg.photo.length > 0) {
+        try {
+          const largest = msg.photo[msg.photo.length - 1];
+          const fileInfoRes = await fetch(
+            `https://api.telegram.org/bot${botToken}/getFile?file_id=${encodeURIComponent(largest.file_id)}`
+          );
+          const fileInfo = await fileInfoRes.json();
+          if (fileInfo?.ok && fileInfo?.result?.file_path) {
+            const imgRes = await fetch(
+              `https://api.telegram.org/file/bot${botToken}/${fileInfo.result.file_path}`
+            );
+            const buf = Buffer.from(await imgRes.arrayBuffer());
+            const mime = fileInfo.result.file_path.endsWith('.png') ? 'image/png' : 'image/jpeg';
+            resolvedImageUrl = `data:${mime};base64,${buf.toString('base64')}`;
+          }
+        } catch {
+          // Graceful fallback if Telegram media download fails
+        }
+      }
+
+      const rawCap = String(caption || '').trim();
+      const stripped = rawCap.replace(/^\/add_skill\s+/i, '');
+      const parts = stripped.split('|').map((p) => p.trim());
+      if (parts[0]) {
+        const out = addCustomSkillCard({
+          name: parts[0],
+          category: parts[1] || 'Attack',
+          type: parts[2] || 'attack',
+          rarity: parts[3] || 'Rare',
+          cost: parts[4] ? Number(parts[4]) : 2,
+          bonusValue: parts[5] ? Number(parts[5]) : 5,
+          effect: parts[6],
+          buffDescription: parts[7],
+          imageUrl: resolvedImageUrl || parts[8],
+          isCursed: (parts[1] || '').toLowerCase() === 'cursed',
+        });
+        const reply = out.ok
+          ? `Forged Skill Card "${out.card.name}" with attached artwork!`
+          : out.error;
+        if (chatId) await sendTelegramAdminReply(chatId, reply);
+        return res.json({ ok: out.ok, reply, card: out.card });
+      }
+    }
+
+    if (typeof text === 'string' && text.trim()) {
+      const out = executeAdminBotCommand(text, `telegram:${chatId || 'unknown'}`);
+      if (chatId) {
+        await sendTelegramAdminReply(chatId, out.reply);
+      }
+      return res.json({ ok: true, reply: out.reply });
+    }
+    return res.json({ ok: true });
   });
 
   /**

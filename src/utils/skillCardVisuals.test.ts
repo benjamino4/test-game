@@ -5,18 +5,26 @@ import {
   resolveSkillArtwork,
   TCG_ARTWORK_BY_KEY,
 } from './skillCardVisuals';
-import { STARTER_INVENTORY, DOKKAEBI_PACK_POOL } from '../data/skills';
+import { STARTER_INVENTORY, DOKKAEBI_PACK_POOL, CURSED_SKILL_CARDS } from '../data/skills';
 
-test('resolveSkillArtwork assigns a valid generated TCG asset to every starter and pack card', () => {
-  const allCards = [...STARTER_INVENTORY, ...DOKKAEBI_PACK_POOL];
+test('resolveSkillArtwork assigns a valid generated TCG asset to every starter, pack, and cursed card', () => {
+  const allCards = [...STARTER_INVENTORY, ...DOKKAEBI_PACK_POOL, ...CURSED_SKILL_CARDS];
   for (const card of allCards) {
     const url = resolveSkillArtwork(card);
-    assert.ok(url.startsWith('/src/assets/images/tcg_art_'), `Expected generated art for ${card.name}, got ${url}`);
+    assert.ok(url.startsWith('/src/assets/images/'), `Expected generated art for ${card.name}, got ${url}`);
     assert.ok(url.endsWith('.jpg'));
   }
 });
 
-test('resolveSkillArtwork falls back cleanly by skill type for unknown card names', () => {
+test('resolveSkillArtwork respects admin custom imageUrl and falls back cleanly by type/rarity', () => {
+  assert.equal(
+    resolveSkillArtwork({
+      name: 'Admin Custom Strike',
+      type: 'attack',
+      imageUrl: 'https://example.com/custom.png',
+    }),
+    'https://example.com/custom.png'
+  );
   assert.equal(
     resolveSkillArtwork({ name: 'Unknown Slash', type: 'attack' }),
     TCG_ARTWORK_BY_KEY.crimsonCleave
@@ -28,6 +36,10 @@ test('resolveSkillArtwork falls back cleanly by skill type for unknown card name
   assert.equal(
     resolveSkillArtwork({ name: 'Unknown Boost', type: 'utility' }),
     TCG_ARTWORK_BY_KEY.tidalSurge
+  );
+  assert.equal(
+    resolveSkillArtwork({ name: 'Unknown Hex', type: 'attack', isCursed: true }),
+    TCG_ARTWORK_BY_KEY.cursedBloodPact
   );
 });
 
@@ -49,5 +61,15 @@ test('getTcgSkillMetadata produces Pokemon/TCG header, collector number, rarity 
   assert.equal(meta.raritySymbol, '✦');
   assert.equal(meta.impactStat, '+8');
   assert.equal(meta.energyOrbCount, 3);
-  assert.equal(meta.artworkUrl, TCG_ARTWORK_BY_KEY.blackFlame);
+  assert.equal(meta.artworkUrl, TCG_ARTWORK_BY_KEY.mythicAstral);
+
+  const customCatMeta = getTcgSkillMetadata({
+    id: 'test-2',
+    name: 'Crimson Fang',
+    effect: '+9 DMG',
+    type: 'attack',
+    rarity: 'Rare',
+    category: 'Blood Arts',
+  });
+  assert.equal(customCatMeta.typeLabel, 'BLOOD ARTS');
 });

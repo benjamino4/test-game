@@ -1,33 +1,51 @@
 import React, { useRef, useState } from 'react';
-import { Check, Coins, ImagePlus, Plus, Trash2, Upload } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Coins,
+  ImagePlus,
+  Minus,
+  Plus,
+  RotateCcw,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { CharacterCard } from './CharacterCard';
 import {
+  calculateMaxHpFromVit,
   CHARACTER_CATALOG,
   CHARACTER_STORE_PRICE,
   CHARACTER_VARIANT_STYLES,
   CUSTOM_CHARACTER_PRICE,
+  CUSTOM_CHARACTER_STAT_POOL,
   DEFAULT_VARIANT_BY_TYPE,
   STAT_PRESETS_BY_TYPE,
+  ZERO_CUSTOM_STATS,
 } from '../data/characters';
 import {
   Character,
   CharacterCardVariant,
+  CharacterProgress,
   PlayerStats,
   PrimaryType,
 } from '../types';
 import {
   CustomCharacterInput,
   isValidImageSource,
+  mergeCharacterStats,
+  STAT_KEYS,
+  sumPlayerStats,
 } from '../utils/characterStore';
 
 interface CharacterStoreSectionProps {
   coins: number;
-  playerLevel: number;
   ownedIds: string[];
   customCharacters: Character[];
+  progressByCharacter: Record<string, CharacterProgress>;
   activeCharacterId: string;
   showCatalog?: boolean;
   showCustomForge?: boolean;
+  customStatPool?: number;
   onPurchaseCharacter: (characterId: string) => { ok: boolean; message: string };
   onEquipCharacter: (characterId: string) => void;
   onCreateCustomCharacter: (
@@ -88,12 +106,13 @@ async function compressImageFileToDataUrl(file: File): Promise<string> {
 
 export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
   coins,
-  playerLevel,
   ownedIds,
   customCharacters,
+  progressByCharacter,
   activeCharacterId,
   showCatalog = true,
   showCustomForge = true,
+  customStatPool = CUSTOM_CHARACTER_STAT_POOL,
   onPurchaseCharacter,
   onEquipCharacter,
   onCreateCustomCharacter,
@@ -103,7 +122,7 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
   const [storeNotice, setStoreNotice] = useState<string | null>(null);
   const [inspectChar, setInspectChar] = useState<Character | null>(null);
 
-  // Custom Character Card Builder State
+  // Custom Character Card Builder State (Starts Lv. 1, All Stats = 0, Player distributes pool)
   const [customName, setCustomName] = useState('');
   const [customTitle, setCustomTitle] = useState('');
   const [customImageUrl, setCustomImageUrl] = useState('');
@@ -111,27 +130,49 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
   const [customPrimaryType, setCustomPrimaryType] = useState<PrimaryType>('STR');
   const [customVariant, setCustomVariant] =
     useState<CharacterCardVariant>('crimson');
-  const [customStats, setCustomStats] = useState<PlayerStats>(
-    STAT_PRESETS_BY_TYPE.STR
-  );
+  const [customStats, setCustomStats] = useState<PlayerStats>({
+    ...ZERO_CUSTOM_STATS,
+  });
   const [formError, setFormError] = useState<string | null>(null);
   const [isProcessingUpload, setIsProcessingUpload] = useState(false);
 
+  const allocatedPoints = sumPlayerStats(customStats);
+  const remainingPoints = Math.max(0, customStatPool - allocatedPoints);
+
   const handlePrimaryTypeSelect = (nextType: PrimaryType) => {
     setCustomPrimaryType(nextType);
-    setCustomStats(STAT_PRESETS_BY_TYPE[nextType]);
     setCustomVariant(DEFAULT_VARIANT_BY_TYPE[nextType]);
   };
 
-  const handleStatChange = (statKey: keyof PlayerStats, rawVal: string) => {
+  const adjustCustomStat = (statKey: keyof PlayerStats, delta: number) => {
+    setFormError(null);
+    setCustomStats((prev) => {
+      const current = prev[statKey];
+      const otherTotal = sumPlayerStats(prev) - current;
+      const maxForStat = Math.max(0, customStatPool - otherTotal);
+      const nextValue = Math.max(0, Math.min(maxForStat, current + delta));
+      return {
+        ...prev,
+        [statKey]: nextValue,
+      };
+    });
+  };
+
+  const handleStatInput = (statKey: keyof PlayerStats, rawVal: string) => {
+    setFormError(null);
     const parsed = Number(rawVal);
-    const safeVal = Number.isFinite(parsed)
-      ? Math.max(40, Math.min(99, Math.round(parsed)))
-      : 75;
-    setCustomStats((prev) => ({
-      ...prev,
-      [statKey]: safeVal,
-    }));
+    setCustomStats((prev) => {
+      const current = prev[statKey];
+      const otherTotal = sumPlayerStats(prev) - current;
+      const maxForStat = Math.max(0, customStatPool - otherTotal);
+      const nextValue = Number.isFinite(parsed)
+        ? Math.max(0, Math.min(maxForStat, Math.round(parsed)))
+        : 0;
+      return {
+        ...prev,
+        [statKey]: nextValue,
+      };
+    });
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -175,6 +216,12 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
       setFormError('Upload an image or paste a valid image URL first.');
       return;
     }
+    if (allocatedPoints <= 0) {
+      setFormError(
+        `Allocate at least 1 stat point from your ${customStatPool}-point pool.`
+      );
+      return;
+    }
 
     const result = onCreateCustomCharacter({
       name: customName,
@@ -195,26 +242,39 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
     setCustomTitle('');
     setCustomImageUrl('');
     setUploadedFileName(null);
+    setCustomStats({ ...ZERO_CUSTOM_STATS });
   };
 
+  const previewHp = calculateMaxHpFromVit(customStats.vit);
   const previewCharacter: Character = {
     id: 'preview-custom-card',
     name: customName.trim() || 'Your Custom Hero',
     title: customTitle.trim() || 'Custom Contender',
-    level: Math.max(1, playerLevel),
+    level: 1,
     primaryType: customPrimaryType,
     variant: customVariant,
     stats: customStats,
-    currentVit: customStats.vit,
-    maxVit: customStats.vit,
+    currentVit: previewHp,
+    maxVit: previewHp,
     imageUrl: isValidImageSource(customImageUrl) ? customImageUrl : undefined,
     isCustom: true,
   };
 
-  const allDisplayCharacters: Character[] = [
-    ...customCharacters,
-    ...CHARACTER_CATALOG,
-  ];
+  const allDisplayCharacters: Character[] = [...customCharacters, ...CHARACTER_CATALOG].map(
+    (char) => {
+      const prog = progressByCharacter[char.id];
+      if (!prog) return char;
+      const merged = mergeCharacterStats(char.stats, prog.statUpgrades);
+      const maxHp = calculateMaxHpFromVit(merged.vit);
+      return {
+        ...char,
+        level: prog.level,
+        stats: merged,
+        currentVit: maxHp,
+        maxVit: maxHp,
+      };
+    }
+  );
 
   return (
     <div className="space-y-5">
@@ -236,8 +296,7 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
                 Character Cards
               </h2>
               <p className="text-[11px] text-white/55">
-                {allDisplayCharacters.length} Contenders · {CHARACTER_STORE_PRICE}{' '}
-                Coins each
+                Lv. 1 Base · Store cards start with higher unique stats
               </p>
             </div>
             <span className="text-[11px] font-bold text-amber-300 tabular-nums whitespace-nowrap">
@@ -256,6 +315,7 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
                 CHARACTER_VARIANT_STYLES[
                   char.variant ?? DEFAULT_VARIANT_BY_TYPE[char.primaryType]
                 ].label;
+              const statTotal = sumPlayerStats(char.stats);
 
               return (
                 <div
@@ -275,8 +335,9 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
                     <p className="text-xs font-bold text-white truncate">
                       {char.name}
                     </p>
-                    <p className="text-[10px] text-white/55 truncate">
-                      {char.primaryType} · {char.isCustom ? 'Custom' : variantLabel}
+                    <p className="text-[10px] text-white/55 truncate tabular-nums">
+                      Lv.{char.level} · {char.primaryType} · {statTotal} PTS ·{' '}
+                      {char.isCustom ? 'Custom' : variantLabel}
                     </p>
                   </div>
 
@@ -323,7 +384,7 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
         </section>
       )}
 
-      {/* CUSTOM CHARACTER CARD FORGE (10 COINS) */}
+      {/* CUSTOM CHARACTER CARD FORGE (10 COINS · LV.1 · START AT 0 + 78 STAT POOL) */}
       {showCustomForge && (
         <section
           aria-label="Custom Character Card Forge"
@@ -335,7 +396,7 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
                 Custom Character Card
               </h2>
               <p className="text-[11px] text-white/60 mt-0.5">
-                Upload your own artwork, frame aura &amp; stats
+                Starts at Lv. 1 &amp; 0 stats · Distribute {CUSTOM_CHARACTER_STAT_POOL} points yourself
               </p>
             </div>
             <span className="inline-flex items-center gap-1 text-xs font-black italic text-amber-300 tabular-nums shrink-0">
@@ -350,7 +411,7 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
               <CharacterCard character={previewCharacter} />
             </div>
             <span className="mt-1.5 text-[10px] text-white/50">
-              Live Card Preview
+              Live Card Preview · Lv. 1
             </span>
           </div>
 
@@ -508,43 +569,90 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
               </div>
             </div>
 
-            {/* Custom Combat Stats */}
-            <div>
-              <span className="block text-[11px] font-semibold text-white/80 mb-1.5">
-                Custom Card Stats (40–99)
-              </span>
-              <div className="grid grid-cols-3 gap-2">
-                {(['str', 'agi', 'wis', 'vit', 'cha', 'luk'] as const).map(
-                  (statKey) => (
-                    <label
+            {/* Custom 0-Start Stat Point Pool Allocator */}
+            <div className="rounded-2xl bg-black/45 border border-white/15 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="block text-[11px] font-bold text-white">
+                    Allocate Stat Points (Start: 0)
+                  </span>
+                  <span className="block text-[10px] text-cyan-300 font-semibold tabular-nums">
+                    Remaining: {remainingPoints} / {CUSTOM_CHARACTER_STAT_POOL} pts
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormError(null);
+                      setCustomStats({ ...STAT_PRESETS_BY_TYPE[customPrimaryType] });
+                    }}
+                    className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-[10px] font-bold text-white cursor-pointer"
+                  >
+                    Recommended
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormError(null);
+                      setCustomStats({ ...ZERO_CUSTOM_STATS });
+                    }}
+                    aria-label="Reset custom stats to 0"
+                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-white/75 hover:text-white cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {STAT_KEYS.map((statKey) => {
+                  const val = customStats[statKey];
+                  return (
+                    <div
                       key={statKey}
-                      className="flex items-center justify-between gap-1.5 rounded-lg bg-black/50 border border-white/15 px-2.5 py-1.5"
+                      className="flex items-center justify-between gap-1 rounded-xl bg-black/60 border border-white/15 px-2 py-1.5"
                     >
-                      <span className="text-[10px] font-bold uppercase text-white/65">
+                      <span className="text-[10px] font-black uppercase text-white/70 w-7">
                         {statKey}
                       </span>
-                      <input
-                        type="number"
-                        min={40}
-                        max={99}
-                        value={customStats[statKey]}
-                        onChange={(e) =>
-                          handleStatChange(statKey, e.target.value)
-                        }
-                        aria-label={`Custom ${statKey.toUpperCase()} stat`}
-                        className="w-11 bg-transparent text-right text-xs font-extrabold italic tabular-nums text-white focus:outline-none"
-                      />
-                    </label>
-                  )
-                )}
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={val <= 0}
+                          onClick={() => adjustCustomStat(statKey, -1)}
+                          aria-label={`Decrease ${statKey.toUpperCase()}`}
+                          className="w-6 h-6 rounded-md bg-white/10 hover:bg-white/20 disabled:opacity-30 flex items-center justify-center text-white cursor-pointer"
+                        >
+                          <Minus className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                        <input
+                          type="number"
+                          min={0}
+                          max={CUSTOM_CHARACTER_STAT_POOL}
+                          value={val}
+                          onChange={(e) => handleStatInput(statKey, e.target.value)}
+                          aria-label={`Custom ${statKey.toUpperCase()} stat`}
+                          className="w-9 bg-transparent text-center text-xs font-extrabold italic tabular-nums text-white focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={remainingPoints <= 0}
+                          onClick={() => adjustCustomStat(statKey, 1)}
+                          aria-label={`Increase ${statKey.toUpperCase()}`}
+                          className="w-6 h-6 rounded-md bg-white/15 hover:bg-white/25 disabled:opacity-30 flex items-center justify-center text-white cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
             {formError && (
-              <p
-                role="alert"
-                className="text-xs font-semibold text-red-400"
-              >
+              <p role="alert" className="text-xs font-semibold text-red-400">
                 {formError}
               </p>
             )}
@@ -572,13 +680,27 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
       {/* Character Card Inspect Sub-Modal */}
       {inspectChar && (
         <div
-          className="fixed inset-0 z-[130] bg-black/85 backdrop-blur-md flex items-center justify-center px-4 py-6"
+          className="fixed inset-0 z-[130] bg-black/85 backdrop-blur-md flex items-center justify-center px-4 py-6 overflow-y-auto"
           onClick={() => setInspectChar(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[348px] rounded-3xl bg-zinc-950/95 border border-white/25 p-5 text-white flex flex-col items-center gap-3 shadow-2xl"
+            className="w-full max-w-[348px] max-h-[90vh] overflow-y-auto no-scrollbar rounded-3xl bg-zinc-950/95 border border-white/25 p-5 text-white flex flex-col items-center gap-3 shadow-2xl"
           >
+            <div className="w-full flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setInspectChar(null)}
+                aria-label="Back to Store"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-[11px] font-bold uppercase tracking-wider text-white cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                Back
+              </button>
+              <span className="text-[10px] font-black uppercase tracking-[0.18em] text-white/60">
+                Inspect Contender
+              </span>
+            </div>
             <div className="w-[210px]">
               <CharacterCard character={inspectChar} />
             </div>
@@ -586,8 +708,9 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
               <h3 className="font-crest text-lg font-extrabold uppercase tracking-wider text-white">
                 {inspectChar.name}
               </h3>
-              <p className="text-[11px] font-semibold text-white/60">
-                {inspectChar.title || 'Contender'} · {inspectChar.primaryType}
+              <p className="text-[11px] font-semibold text-white/60 tabular-nums">
+                Lv. {inspectChar.level} · {inspectChar.title || 'Contender'} ·{' '}
+                {inspectChar.primaryType} · {inspectChar.stats.vit} HP ({sumPlayerStats(inspectChar.stats)} Pts)
               </p>
               {inspectChar.lore && (
                 <p className="text-xs text-white/75 leading-relaxed pt-1">

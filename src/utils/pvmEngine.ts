@@ -4,9 +4,11 @@ import { DOKKAEBI_PACK_POOL } from '../data/skills';
 import {
   ArenaBackdropConfig,
   Character,
+  GameEngineConfig,
   MonsterDefinition,
   SkillCardData,
 } from '../types';
+import { computeMaxHp, DEFAULT_ENGINE_CONFIG } from './battleEngine';
 
 export function shouldHideMonsterInfo(
   character: Pick<Character, 'hideStats' | 'monsterTier'> | null | undefined
@@ -53,12 +55,15 @@ export function rollMonsterEncounter(
 }
 
 export function createMonsterFighterCharacter(
-  monster: MonsterDefinition
+  monster: MonsterDefinition,
+  engineConfig: GameEngineConfig = DEFAULT_ENGINE_CONFIG
 ): Character {
+  const maxHp = computeMaxHp(monster.character.stats.vit, engineConfig);
   return {
     ...monster.character,
     stats: { ...monster.character.stats },
-    currentVit: monster.character.maxVit,
+    currentVit: maxHp,
+    maxVit: maxHp,
   };
 }
 
@@ -78,15 +83,13 @@ export interface HiddenScenarioEvalInput {
   scenarios?: ArenaBackdropConfig[];
 }
 
-/**
- * Evaluates mid-battle whether a Hidden Scenario triggers automatically.
- * Fires during active combat (Turn 2+ or when either combatant drops below 70% HP),
- * dynamically changing the battle arena backdrop even mid-fight.
- */
 export function evaluateHiddenScenarioTrigger(
   input: HiddenScenarioEvalInput
 ): ArenaBackdropConfig | null {
-  const scenarios = input.scenarios ?? HIDDEN_SCENARIO_ARENAS;
+  const scenarios =
+    input.scenarios && input.scenarios.length > 0
+      ? input.scenarios
+      : HIDDEN_SCENARIO_ARENAS;
   if (scenarios.length === 0) return null;
 
   const available = scenarios.filter(
@@ -96,7 +99,6 @@ export function evaluateHiddenScenarioTrigger(
 
   const rng = input.rng ?? Math.random;
 
-  // Never trigger before Turn 2 unless someone is already heavily wounded (< 70% HP)
   const lowHp = input.playerHpPct <= 70 || input.opponentHpPct <= 70;
   if (input.turnNumber < 2 && !lowHp) {
     return null;
@@ -107,7 +109,6 @@ export function evaluateHiddenScenarioTrigger(
   if (lowHp) triggerChance += 0.22;
   if (input.isMonsterBattle) triggerChance += 0.1;
 
-  // Guarantee at least one Hidden Scenario shift by Turn 3 if none has triggered yet
   if (input.triggeredScenarioIds.length === 0 && input.turnNumber >= 2 && lowHp) {
     triggerChance = 1;
   }
@@ -173,21 +174,26 @@ export function rollMonsterSkillDrop(params: {
 export function getMonsterVictoryRewards(
   monster: MonsterDefinition,
   didWin: boolean,
-  scenarioTriggered: boolean
+  scenarioTriggered: boolean,
+  engineConfig: GameEngineConfig = DEFAULT_ENGINE_CONFIG
 ): {
   grossCoins: number;
   taxDeducted: number;
   netCoins: number;
   xpAwarded: number;
 } {
+  const coinMult = Math.max(0.25, engineConfig.coinRewardMultiplier || 1);
+  const xpMult = Math.max(0.25, engineConfig.xpRewardMultiplier || 1);
+  const feeRate = Math.max(0, Math.min(0.5, engineConfig.marketFeeRate ?? 0.05));
+
   if (!didWin) {
-    const grossCoins = 60;
-    const taxDeducted = Math.floor(grossCoins * 0.05);
+    const grossCoins = Math.round(60 * coinMult);
+    const taxDeducted = Math.floor(grossCoins * feeRate);
     return {
       grossCoins,
       taxDeducted,
       netCoins: grossCoins - taxDeducted,
-      xpAwarded: 45,
+      xpAwarded: Math.round(45 * xpMult),
     };
   }
 
@@ -198,14 +204,14 @@ export function getMonsterVictoryRewards(
     ? Math.round(monster.rewardXp * 0.2)
     : 0;
 
-  const grossCoins = monster.rewardCoins + scenarioCoinBonus;
-  const taxDeducted = Math.floor(grossCoins * 0.05);
+  const grossCoins = Math.round((monster.rewardCoins + scenarioCoinBonus) * coinMult);
+  const taxDeducted = Math.floor(grossCoins * feeRate);
 
   return {
     grossCoins,
     taxDeducted,
     netCoins: grossCoins - taxDeducted,
-    xpAwarded: monster.rewardXp + scenarioXpBonus,
+    xpAwarded: Math.round((monster.rewardXp + scenarioXpBonus) * xpMult),
   };
 }
 

@@ -1,49 +1,74 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  Award,
+  ArrowLeft,
+  CalendarCheck,
   Check,
+  CheckCircle2,
   Coins,
   Eye,
-  Flame,
+  Gift,
   Home,
   Layers,
   Lock,
   Plus,
   Scale,
   Shield,
+  ShoppingBag,
   Skull,
   Sparkles,
   Sword,
   Swords,
-  Trophy,
+  Tag,
   UserPlus,
   X,
 } from 'lucide-react';
 import { CharacterCard } from './CharacterCard';
 import { CharacterStoreSection } from './CharacterStoreSection';
+import { ExchangeSection } from './ExchangeSection';
 import { OrvSystemWindow } from './OrvSystemWindow';
 import { PackOpening } from './PackOpening';
+import { PlayerProfile } from './PlayerProfile';
 import { SkillCard } from './SkillCard';
+import { XP_PER_LEVEL } from '../data/characters';
 import {
+  AdminSkillCategory,
+  AlignmentState,
   Character,
+  CharacterProgress,
+  DailyScenarioState,
+  GameEngineConfig,
+  GameUiConfig,
+  GiftRecord,
   MarketListing,
+  PlayerStats,
   PrimaryType,
   SkillCardData,
+  WeeklyBiography,
 } from '../types';
-import { CustomCharacterInput } from '../utils/characterStore';
+import {
+  computeCombatStatsPreview,
+  DEFAULT_ENGINE_CONFIG,
+  DEFAULT_UI_CONFIG,
+} from '../utils/battleEngine';
+import { CustomCharacterInput, STAT_KEYS } from '../utils/characterStore';
+import { calculateMarketFee } from '../utils/marketEconomy';
+import { canToggleDeckCard } from '../utils/skillProgression';
 
 const DECK_BG_URL =
   '/assets/aistudio/A_vibrant_abstract_background_for_a_mobile_card_game_UI_smoo_c0cb7a0c.jpg';
 
-type DashboardTab = 'home' | 'deck' | 'market' | 'spectate';
+type DashboardTab = 'home' | 'deck' | 'market' | 'exchange' | 'spectate';
 type MarketFilter = 'all' | 'packs' | 'characters' | 'custom';
+type DeckCategoryFilter = string;
 
 interface DashboardProps {
   character: Character;
   ownedCharacterIds: string[];
   customCharacters: Character[];
   allOwnedCharacters: Character[];
+  progressByCharacter: Record<string, CharacterProgress>;
+  activeUnspentStatPoints: number;
   username: string;
   coins: number;
   xp: number;
@@ -53,14 +78,40 @@ interface DashboardProps {
   inventoryCards: SkillCardData[];
   activeDeckIds: string[];
   marketListings: MarketListing[];
+  recentGifts: GiftRecord[];
   isLoadingListings: boolean;
   buyingListingId: string | null;
   marketNotice: string | null;
   isAuthenticating: boolean;
   backendNotice: string | null;
+  uiConfig?: GameUiConfig;
+  engineConfig?: GameEngineConfig;
+  customCategories?: AdminSkillCategory[];
+  pvmVictories: number;
+  alignment: AlignmentState;
+  weeklyBiography: WeeklyBiography;
+  dailyScenarios: DailyScenarioState;
+  onRefreshBiography: () => void;
+  onClaimDailyScenario: (taskId: string) => void;
   onRefreshListings: () => void;
   onBuyListing: (listingId: string) => void;
+  onNegotiateListing: (listingId: string, offerPrice: number) => void;
+  onAcceptIncomingOffer: (listingId: string, offerId: string) => void;
+  onDeclineIncomingOffer: (listingId: string, offerId: string) => void;
+  onCancelPlayerListing: (listingId: string) => void;
   onToggleDeckCard: (cardId: string) => void;
+  onSellCardToMarket: (
+    cardId: string,
+    askingPrice: number
+  ) => { ok: boolean; message: string };
+  onGiftCardToAlly: (
+    cardId: string,
+    recipientName: string
+  ) => { ok: boolean; message: string };
+  onUpgradeCharacterStat: (
+    characterId: string,
+    statKey: keyof PlayerStats
+  ) => void;
   onOpenPack: () => Promise<SkillCardData[]> | SkillCardData[];
   onPurchaseCharacter: (characterId: string) => { ok: boolean; message: string };
   onEquipCharacter: (characterId: string) => void;
@@ -231,11 +282,20 @@ const AscensionProtocol: React.FC<AscensionProtocolProps> = ({
   );
 };
 
+const THEME_SHELL_BG: Record<GameUiConfig['themePreset'], string> = {
+  abyss: 'bg-black',
+  crimson: 'bg-gradient-to-b from-[#160509] via-black to-[#120408]',
+  cyber: 'bg-gradient-to-b from-[#04121b] via-black to-[#07111a]',
+  solar: 'bg-gradient-to-b from-[#171104] via-black to-[#120b03]',
+};
+
 export const Dashboard: React.FC<DashboardProps> = ({
   character,
   ownedCharacterIds,
   customCharacters,
   allOwnedCharacters,
+  progressByCharacter,
+  activeUnspentStatPoints,
   username,
   coins,
   xp,
@@ -245,14 +305,31 @@ export const Dashboard: React.FC<DashboardProps> = ({
   inventoryCards,
   activeDeckIds,
   marketListings,
+  recentGifts,
   isLoadingListings,
   buyingListingId,
   marketNotice,
   isAuthenticating,
   backendNotice,
+  uiConfig = DEFAULT_UI_CONFIG,
+  engineConfig = DEFAULT_ENGINE_CONFIG,
+  customCategories = [],
+  pvmVictories,
+  alignment,
+  weeklyBiography,
+  dailyScenarios,
+  onRefreshBiography,
+  onClaimDailyScenario,
   onRefreshListings,
   onBuyListing,
+  onNegotiateListing,
+  onAcceptIncomingOffer,
+  onDeclineIncomingOffer,
+  onCancelPlayerListing,
   onToggleDeckCard,
+  onSellCardToMarket,
+  onGiftCardToAlly,
+  onUpgradeCharacterStat,
   onOpenPack,
   onPurchaseCharacter,
   onEquipCharacter,
@@ -262,29 +339,38 @@ export const Dashboard: React.FC<DashboardProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<DashboardTab>('home');
   const [marketFilter, setMarketFilter] = useState<MarketFilter>('all');
+  const [deckCategory, setDeckCategory] = useState<DeckCategoryFilter>('all');
   const [tabBounceKey, setTabBounceKey] = useState<Record<DashboardTab, number>>({
     home: 0,
     deck: 0,
     market: 0,
+    exchange: 0,
     spectate: 0,
   });
 
   // Interactive Modal / Tooltip States
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showDailyModal, setShowDailyModal] = useState(false);
   const [showXpTooltip, setShowXpTooltip] = useState(false);
   const [showLedgerModal, setShowLedgerModal] = useState(false);
   const [showCardZoom, setShowCardZoom] = useState(false);
   const [showLockedWindow, setShowLockedWindow] = useState(false);
 
-  // Flip-Open Deck Overlay & Skill Card Detail Modal
+  // Flip-Open Deck Overlay & Skill Card Detail + Sell/Gift Modal
   const [showDeckOverlay, setShowDeckOverlay] = useState(false);
   const [selectedDeckCard, setSelectedDeckCard] = useState<SkillCardData | null>(null);
   const [deckActionNotice, setDeckActionNotice] = useState<string | null>(null);
+  const [cardInspectAction, setCardInspectAction] = useState<'none' | 'sell' | 'gift'>('none');
+  const [sellAskingPrice, setSellAskingPrice] = useState('150');
+  const [giftRecipient, setGiftRecipient] = useState('Yoo_Joonghyuk');
 
   // Nebula / Allies State
   const [allies, setAllies] = useState<Ally[]>(INITIAL_ALLIES);
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [invitePlayerId, setInvitePlayerId] = useState('');
+
+  const xpPerLevel = Math.max(20, Math.round(engineConfig.xpPerLevel || XP_PER_LEVEL));
+  const combatPreview = computeCombatStatsPreview(character.stats, engineConfig);
 
   const handleInviteSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -321,7 +407,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setShowDeckOverlay(false);
     setActiveTab(tab);
 
-    if (tab === 'market') {
+    if (tab === 'exchange') {
       onRefreshListings();
     }
 
@@ -331,23 +417,31 @@ export const Dashboard: React.FC<DashboardProps> = ({
   };
 
   const handleSetInDeck = (card: SkillCardData) => {
-    const isCurrentlyInDeck = activeDeckIds.includes(card.id);
-    if (isCurrentlyInDeck && activeDeckIds.length <= 3) {
-      setDeckActionNotice('Minimum 3 Skill Cards must stay in your Deck.');
+    const check = canToggleDeckCard({
+      card,
+      inventoryCards,
+      activeDeckIds,
+    });
+    if (!check.ok) {
+      setDeckActionNotice(check.error);
       return;
     }
     onToggleDeckCard(card.id);
     setDeckActionNotice(
-      isCurrentlyInDeck
+      check.nextAction === 'remove'
         ? `${card.name} removed from active Deck.`
         : `${card.name} set in active Deck!`
     );
   };
 
+  const shellBgClass = THEME_SHELL_BG[uiConfig.themePreset] ?? 'bg-black';
+
   return (
     <div className="font-ios min-h-screen bg-black text-white flex items-center justify-center sm:py-3">
-      {/* Pure Black #000000 Mobile Shell with Liquid Glass Controls */}
-      <div className="w-full max-w-[404px] min-h-screen sm:min-h-[844px] sm:rounded-[34px] sm:border sm:border-white/15 bg-black flex flex-col justify-between px-4 pt-4 pb-4 relative overflow-hidden">
+      {/* Mobile Shell with Liquid Glass Controls */}
+      <div
+        className={`w-full max-w-[404px] min-h-screen sm:min-h-[844px] sm:rounded-[34px] sm:border sm:border-white/15 ${shellBgClass} flex flex-col justify-between px-4 pt-4 pb-4 relative overflow-hidden`}
+      >
         {/* TOP LIQUID GLASS PILL HEADER */}
         <header
           style={{
@@ -391,7 +485,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
             <div className="min-w-0">
               <span className="block text-[9px] font-semibold uppercase tracking-[0.16em] text-white/55 leading-none">
-                Contender
+                {alignment.title || uiConfig.appTitle || 'THE TIDE'}
               </span>
               <span className="block mt-0.5 text-xs font-bold tracking-tight text-white truncate">
                 {username}
@@ -439,6 +533,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </motion.button>
         </header>
 
+        {/* ADMIN LIVE EVENT BANNER */}
+        {uiConfig.activeEventBanner?.trim() && (
+          <div
+            role="status"
+            style={{ borderColor: uiConfig.primaryAccent }}
+            className="relative z-20 mt-2 rounded-xl bg-white/10 border px-3 py-1.5 text-[11px] font-bold text-center text-white shadow-lg"
+          >
+            {uiConfig.activeEventBanner}
+          </div>
+        )}
+
         {/* LEVEL XP TOOLTIP POPOVER */}
         <AnimatePresence>
           {showXpTooltip && (
@@ -468,19 +573,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div className="flex items-baseline justify-between text-xs mb-1.5">
                 <span className="text-white/75 font-medium">Current XP</span>
                 <span className="font-black italic text-cyan-300 tabular-nums">
-                  {xp.toLocaleString()} / 500 XP
+                  {xp.toLocaleString()} / {xpPerLevel} XP
                 </span>
               </div>
               <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden mb-2">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-white transition-all duration-300"
-                  style={{ width: `${Math.min(100, Math.round((xp / 500) * 100))}%` }}
+                  style={{
+                    width: `${Math.min(100, Math.round((xp / xpPerLevel) * 100))}%`,
+                  }}
                 />
               </div>
               <p className="text-[11px] text-white/70 leading-relaxed">
-                Earn <span className="font-bold text-white">+120 XP</span> per Arena Victory and{' '}
-                <span className="font-bold text-white">+40 XP</span> per match completed. Reach{' '}
-                <span className="font-bold text-cyan-300">Level 50</span> to unlock the Ascension Protocol.
+                Every <span className="font-bold text-white">{xpPerLevel} XP</span> levels up your character and grants{' '}
+                <span className="font-bold text-cyan-300">
+                  +{engineConfig.statPointsPerLevel} Stat Points
+                </span>{' '}
+                to upgrade any stat you choose!
               </p>
             </motion.div>
           )}
@@ -547,6 +656,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <span className="relative z-10 mt-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-white/45">
                     Tap Card to Inspect
                   </span>
+                  {activeUnspentStatPoints > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowCardZoom(true)}
+                      className="relative z-10 mt-2 px-3.5 py-1.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-300/60 text-[11px] font-black uppercase tracking-wider text-amber-200 inline-flex items-center gap-1.5 shadow-[0_0_18px_rgba(245,158,11,0.35)] cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                      Upgrade Stats (+{activeUnspentStatPoints} pts)
+                    </button>
+                  )}
                 </section>
 
                 {/* NEBULA / ALLIES HORIZONTAL LIST */}
@@ -614,6 +733,44 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   coins={coins}
                 />
 
+                {/* DAILY SCENARIOS COMPACT BAR */}
+                {(() => {
+                  const claimedCount = dailyScenarios.tasks.filter((t) => t.claimed).length;
+                  const readyCount = dailyScenarios.tasks.filter(
+                    (t) => !t.claimed && t.progress >= t.target
+                  ).length;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => setShowDailyModal(true)}
+                      className="w-full rounded-2xl bg-cyan-950/35 hover:bg-cyan-950/50 border border-cyan-400/35 px-3 py-2 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <CalendarCheck className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+                        <div className="text-left min-w-0">
+                          <span className="block font-mono text-[10px] font-black uppercase tracking-[0.16em] text-cyan-200 truncate">
+                            DAILY SCENARIOS · {claimedCount}/{dailyScenarios.tasks.length}
+                          </span>
+                          <span className="block text-[10px] text-white/65 truncate">
+                            {readyCount > 0
+                              ? `${readyCount} Scenario Reward Ready to Claim!`
+                              : dailyScenarios.tasks[0]?.title ?? 'Star Stream Daily Missions'}
+                          </span>
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${
+                          readyCount > 0
+                            ? 'bg-amber-400 text-black animate-pulse'
+                            : 'bg-white/10 text-cyan-200 border border-cyan-300/30'
+                        }`}
+                      >
+                        {readyCount > 0 ? 'CLAIM' : 'VIEW'}
+                      </span>
+                    </button>
+                  );
+                })()}
+
                 {/* 3. BATTLE MODE BUTTONS: PVP DUEL & PVM MONSTER HUNT */}
                 <div className="grid grid-cols-2 gap-2.5">
                   <motion.button
@@ -637,7 +794,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       className="pointer-events-none absolute inset-y-0 -left-full w-1/2 bg-gradient-to-r from-transparent via-white/30 to-transparent skew-x-[-20deg] group-hover:translate-x-[320%] transition-transform duration-700 ease-out"
                     />
                     <Swords className="relative z-10 w-4 h-4 shrink-0 text-white" aria-hidden="true" />
-                    <span className="relative z-10">FIND MATCH</span>
+                    <span className="relative z-10 truncate">
+                      {uiConfig.findMatchLabel || 'FIND MATCH'}
+                    </span>
                   </motion.button>
 
                   <motion.button
@@ -661,7 +820,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       className="pointer-events-none absolute inset-y-0 -left-full w-1/2 bg-gradient-to-r from-transparent via-rose-200/25 to-transparent skew-x-[-20deg] group-hover:translate-x-[320%] transition-transform duration-700 ease-out"
                     />
                     <Skull className="relative z-10 w-4 h-4 shrink-0 text-rose-300" aria-hidden="true" />
-                    <span className="relative z-10">PVM HUNT</span>
+                    <span className="relative z-10 truncate">
+                      {uiConfig.pvmHuntLabel || 'PVM HUNT'}
+                    </span>
                   </motion.button>
                 </div>
               </motion.div>
@@ -676,6 +837,29 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 transition={{ duration: 0.18 }}
                 className="flex-1 flex flex-col gap-3.5 py-1 overflow-y-auto no-scrollbar pb-4"
               >
+                {/* Sticky Top Back Bar */}
+                <div className="sticky top-0 z-20 -mx-1 px-1 py-1.5 bg-black/85 backdrop-blur-md flex items-center justify-between gap-2 border-b border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTab('home')}
+                    aria-label="Back to Home"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-[11px] font-bold uppercase tracking-wider text-white cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    Back
+                  </button>
+                  <span className="text-xs font-black tracking-[0.2em] uppercase text-white">
+                    DOKKAEBI STORE
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTab('exchange')}
+                    className="px-2.5 py-1 rounded-full bg-cyan-400/15 border border-cyan-300/40 text-[10px] font-bold uppercase tracking-wider text-cyan-200 hover:bg-cyan-400/25 cursor-pointer"
+                  >
+                    Exchange
+                  </button>
+                </div>
+
                 {/* STORE CATEGORY TABS */}
                 <div
                   role="tablist"
@@ -721,16 +905,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   />
                 )}
 
-                {/* CHARACTER CARDS (10 COINS) & CUSTOM CHARACTER FORGE (10 COINS) */}
                 {(marketFilter === 'all' ||
                   marketFilter === 'characters' ||
                   marketFilter === 'custom') && (
                   <CharacterStoreSection
                     coins={coins}
-                    playerLevel={character.level}
                     ownedIds={ownedCharacterIds}
                     customCharacters={customCharacters}
+                    progressByCharacter={progressByCharacter}
                     activeCharacterId={character.id}
+                    customStatPool={engineConfig.customStatPool}
                     showCatalog={
                       marketFilter === 'all' || marketFilter === 'characters'
                     }
@@ -742,82 +926,38 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     onCreateCustomCharacter={onCreateCustomCharacter}
                   />
                 )}
+              </motion.div>
+            )}
 
-                {(marketFilter === 'all' || marketFilter === 'packs') && (
-                  <>
-                    <div className="px-1 pt-1">
-                      <h2 className="text-xs font-black tracking-[0.2em] uppercase text-white/80">
-                        P2P MARKET
-                      </h2>
-                      <p className="text-[11px] text-white/55">
-                        Star Stream exchange ·{' '}
-                        <span className="font-black italic text-white">
-                          {coins.toLocaleString()}
-                        </span>{' '}
-                        coins
-                      </p>
-                    </div>
-
-                    {marketNotice && (
-                      <div className="rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-[11px] font-medium text-cyan-200">
-                        {marketNotice}
-                      </div>
-                    )}
-
-                    <div className="space-y-2">
-                      {isLoadingListings ? (
-                        <div className="rounded-2xl bg-white/5 border border-white/15 p-4 text-center text-xs text-white/60">
-                          Loading active Star Stream listings...
-                        </div>
-                      ) : marketListings.length === 0 ? (
-                        <div className="rounded-2xl bg-white/5 border border-white/15 p-4 text-center text-xs text-white/60">
-                          No active P2P card listings found in market_listings.
-                        </div>
-                      ) : (
-                        marketListings.map((listing) => {
-                          const canAfford = coins >= listing.price;
-                          const isBuying = buyingListingId === listing.id;
-                          return (
-                            <div
-                              key={listing.id}
-                              className="w-full text-left rounded-2xl bg-white/10 backdrop-blur-xl border border-white/20 p-3 flex items-center justify-between gap-3"
-                            >
-                              <div className="min-w-0">
-                                <span className="block text-sm font-black tracking-wide uppercase text-white truncate">
-                                  {listing.card.name}
-                                </span>
-                                <span className="block text-[11px] font-medium text-cyan-300">
-                                  {listing.card.effect}
-                                </span>
-                                <span className="block text-[10px] text-white/50 mt-0.5">
-                                  Seller: {listing.seller}
-                                </span>
-                              </div>
-                              <div className="shrink-0 flex flex-col items-end gap-1.5">
-                                <span className="text-sm font-black italic text-amber-300 tabular-nums flex items-center gap-1">
-                                  <Coins className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-                                  {listing.price.toLocaleString()}
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={!canAfford || isBuying}
-                                  onClick={() => onBuyListing(listing.id)}
-                                  className={`text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                                    canAfford
-                                      ? 'bg-white text-black hover:bg-zinc-200'
-                                      : 'bg-white/10 border border-white/20 text-white/60'
-                                  }`}
-                                >
-                                  {isBuying ? 'Buying...' : 'Buy'}
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  </>
-                )}
+            {activeTab === 'exchange' && (
+              <motion.div
+                key="tab-exchange"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.18 }}
+                className="flex-1 flex flex-col min-h-0"
+              >
+                <ExchangeSection
+                  coins={coins}
+                  marketFeeRate={engineConfig.marketFeeRate}
+                  inventoryCards={inventoryCards}
+                  marketListings={marketListings}
+                  recentGifts={recentGifts}
+                  isLoadingListings={isLoadingListings}
+                  buyingListingId={buyingListingId}
+                  marketNotice={marketNotice}
+                  allyNames={allies.map((a) => a.name)}
+                  onBack={() => handleSelectTab('home')}
+                  onRefreshListings={onRefreshListings}
+                  onBuyListing={onBuyListing}
+                  onNegotiateListing={onNegotiateListing}
+                  onAcceptIncomingOffer={onAcceptIncomingOffer}
+                  onDeclineIncomingOffer={onDeclineIncomingOffer}
+                  onCancelPlayerListing={onCancelPlayerListing}
+                  onSellCardToMarket={onSellCardToMarket}
+                  onGiftCardToAlly={onGiftCardToAlly}
+                />
               </motion.div>
             )}
 
@@ -828,26 +968,44 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.18 }}
-                className="flex-1 flex flex-col justify-center items-center text-center px-2"
+                className="flex-1 flex flex-col justify-between py-1 px-1"
               >
-                <div className="w-full rounded-3xl bg-white/10 backdrop-blur-xl border border-white/20 p-6 shadow-xl">
-                  <div className="w-12 h-12 mx-auto rounded-full bg-white/10 border border-white/30 flex items-center justify-center mb-3">
-                    <Eye className="w-6 h-6 text-white" aria-hidden="true" />
-                  </div>
-                  <h2 className="text-xs font-black tracking-[0.24em] uppercase text-white">
-                    CONSTELLATION SANCTUM
-                  </h2>
-                  <p className="mt-2.5 text-xs text-white/70 leading-relaxed">
-                    Feature Locked: Requires Level 50 to observe live Constellation scenarios.
-                  </p>
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
                   <button
                     type="button"
-                    onClick={() => setShowLockedWindow(true)}
-                    className="mt-4 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/10 border border-white/30 text-[10px] font-black tracking-[0.18em] uppercase text-white hover:bg-white/20 transition-colors cursor-pointer"
+                    onClick={() => handleSelectTab('home')}
+                    aria-label="Back to Home"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-[11px] font-bold uppercase tracking-wider text-white cursor-pointer"
                   >
-                    <Lock className="w-3 h-3" aria-hidden="true" />
-                    Inspect Lock Status
+                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    Back
                   </button>
+                  <span className="text-xs font-black tracking-[0.2em] uppercase text-white/75">
+                    SPECTATE
+                  </span>
+                  <span className="w-14" aria-hidden="true" />
+                </div>
+
+                <div className="flex-1 flex flex-col justify-center items-center text-center px-1">
+                  <div className="w-full rounded-3xl bg-white/10 backdrop-blur-xl border border-white/20 p-6 shadow-xl">
+                    <div className="w-12 h-12 mx-auto rounded-full bg-white/10 border border-white/30 flex items-center justify-center mb-3">
+                      <Eye className="w-6 h-6 text-white" aria-hidden="true" />
+                    </div>
+                    <h2 className="text-xs font-black tracking-[0.24em] uppercase text-white">
+                      CONSTELLATION SANCTUM
+                    </h2>
+                    <p className="mt-2.5 text-xs text-white/70 leading-relaxed">
+                      Feature Locked: Requires Level 50 to observe live Constellation scenarios.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setShowLockedWindow(true)}
+                      className="mt-4 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/10 border border-white/30 text-[10px] font-black tracking-[0.18em] uppercase text-white hover:bg-white/20 transition-colors cursor-pointer"
+                    >
+                      <Lock className="w-3 h-3" aria-hidden="true" />
+                      Inspect Lock Status
+                    </button>
+                  </div>
                 </div>
               </motion.div>
             )}
@@ -862,14 +1020,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
               boxShadow:
                 'inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 12px 36px rgba(0, 0, 0, 0.85)',
             }}
-            className="bg-white/10 backdrop-blur-2xl border border-white/20 rounded-full px-3 py-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.85)]"
+            className="bg-white/10 backdrop-blur-2xl border border-white/20 rounded-full px-2.5 py-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.85)]"
           >
-            <ul className="flex items-center justify-center gap-2">
+            <ul className="flex items-center justify-center gap-1">
               {(
                 [
                   { id: 'home', label: 'Home', Icon: Home },
                   { id: 'deck', label: 'Deck', Icon: Layers },
-                  { id: 'market', label: 'Market', Icon: Scale },
+                  { id: 'market', label: 'Store', Icon: ShoppingBag },
+                  { id: 'exchange', label: 'Exchange', Icon: Scale },
                   { id: 'spectate', label: 'Spectate', Icon: Eye },
                 ] as const
               ).map(({ id, label, Icon }) => {
@@ -881,7 +1040,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       onClick={() => handleSelectTab(id)}
                       aria-label={label}
                       aria-current={isActive ? 'page' : undefined}
-                      className="relative px-4 py-2 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none"
+                      className="relative px-3.5 py-2 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none"
                     >
                       {isActive && (
                         <motion.span
@@ -927,94 +1086,139 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </nav>
         </div>
 
-        {/* MODAL 1: PLAYER FULL PROFILE */}
+        {/* MODAL 1: PLAYER FULL PROFILE & WEEKLY BIOGRAPHY */}
         <AnimatePresence>
           {showProfileModal && (
+            <PlayerProfile
+              username={username}
+              character={character}
+              wins={wins}
+              losses={losses}
+              winRate={winRate}
+              xp={xp}
+              xpPerLevel={xpPerLevel}
+              pvmVictories={pvmVictories}
+              activeUnspentStatPoints={activeUnspentStatPoints}
+              alignment={alignment}
+              weeklyBiography={weeklyBiography}
+              onRefreshBiography={onRefreshBiography}
+              onOpenStatUpgrade={() => {
+                setShowProfileModal(false);
+                setShowCardZoom(true);
+              }}
+              onClose={() => setShowProfileModal(false)}
+            />
+          )}
+        </AnimatePresence>
+
+        {/* MODAL 1B: DAILY SCENARIOS PANEL */}
+        <AnimatePresence>
+          {showDailyModal && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[115] bg-black/80 backdrop-blur-md flex items-center justify-center px-4"
-              onClick={() => setShowProfileModal(false)}
+              className="fixed inset-0 z-[115] bg-black/82 backdrop-blur-md flex items-center justify-center px-3.5"
+              onClick={() => setShowDailyModal(false)}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Daily Scenarios"
             >
               <motion.div
-                initial={{ scale: 0.9, opacity: 0, y: 12 }}
+                initial={{ scale: 0.92, opacity: 0, y: 10 }}
                 animate={{ scale: 1, opacity: 1, y: 0 }}
-                exit={{ scale: 0.9, opacity: 0, y: 12 }}
+                exit={{ scale: 0.92, opacity: 0, y: 10 }}
                 transition={{ type: 'spring', stiffness: 360, damping: 26 }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-[352px] rounded-3xl bg-zinc-950/95 border border-white/25 p-5 text-white shadow-[0_24px_60px_rgba(0,0,0,0.95)]"
+                className="w-full max-w-[366px] rounded-3xl bg-slate-950/95 border border-cyan-400/45 p-4 text-white shadow-[0_24px_60px_rgba(0,0,0,0.95),0_0_32px_rgba(34,211,238,0.2)]"
               >
-                <div className="flex items-center justify-between gap-3 mb-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-full overflow-hidden border-2 border-white/60 bg-zinc-900">
-                      {character.imageUrl && (
-                        <img
-                          src={character.imageUrl}
-                          alt={username}
-                          className="w-full h-full object-cover object-top"
-                        />
-                      )}
-                    </div>
-                    <div>
-                      <h3 className="text-base font-black tracking-tight text-white">
-                        {username}
-                      </h3>
-                      <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-cyan-300">
-                        Lv. {character.level} · Contender Class
-                      </span>
-                    </div>
-                  </div>
+                <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/15">
                   <button
                     type="button"
-                    onClick={() => setShowProfileModal(false)}
-                    aria-label="Close profile modal"
-                    className="w-8 h-8 rounded-full bg-white/10 border border-white/20 flex items-center justify-center text-white hover:bg-white/20 cursor-pointer"
+                    onClick={() => setShowDailyModal(false)}
+                    aria-label="Back from Daily Scenarios"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 border border-white/20 text-[11px] font-bold uppercase tracking-wider text-white hover:bg-white/20 cursor-pointer"
                   >
-                    <X className="w-4 h-4" aria-hidden="true" />
+                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    Back
                   </button>
+                  <div className="text-right">
+                    <h3 className="font-mono text-xs font-black uppercase tracking-[0.18em] text-cyan-200">
+                      DAILY SCENARIOS
+                    </h3>
+                    <p className="font-mono text-[9px] text-white/50">
+                      Cycle: {dailyScenarios.dateKey} · Cleared Total: {dailyScenarios.completedTotal}
+                    </p>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="rounded-2xl bg-white/5 border border-white/15 p-3">
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-white/55">
-                      <Trophy className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-                      Win Rate
-                    </div>
-                    <p className="mt-1 text-xl font-black italic text-white tabular-nums">
-                      {winRate}%
-                    </p>
-                  </div>
+                <div className="mt-3 space-y-2.5">
+                  {dailyScenarios.tasks.map((task) => {
+                    const pct = Math.min(100, Math.round((task.progress / task.target) * 100));
+                    const isReady = !task.claimed && task.progress >= task.target;
+                    return (
+                      <div
+                        key={task.id}
+                        className={`rounded-2xl p-3 border ${
+                          task.claimed
+                            ? 'bg-emerald-950/25 border-emerald-400/35'
+                            : isReady
+                              ? 'bg-amber-950/25 border-amber-400/55'
+                              : 'bg-white/[0.04] border-white/15'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-mono text-[9px] font-black uppercase tracking-[0.14em] text-cyan-300">
+                              {task.code}
+                            </span>
+                            <h4 className="text-xs font-black text-white leading-tight">
+                              {task.title}
+                            </h4>
+                            <p className="mt-0.5 text-[11px] text-white/70">
+                              {task.description}
+                            </p>
+                          </div>
+                          {task.claimed ? (
+                            <span className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black uppercase">
+                              <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                              Cleared
+                            </span>
+                          ) : isReady ? (
+                            <button
+                              type="button"
+                              onClick={() => onClaimDailyScenario(task.id)}
+                              className="shrink-0 px-3 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-black text-[10px] font-black uppercase tracking-wider cursor-pointer"
+                            >
+                              Claim
+                            </button>
+                          ) : (
+                            <span className="shrink-0 font-mono text-[10px] font-bold text-white/65 tabular-nums">
+                              {task.progress}/{task.target}
+                            </span>
+                          )}
+                        </div>
 
-                  <div className="rounded-2xl bg-white/5 border border-white/15 p-3">
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-white/55">
-                      <Swords className="w-3.5 h-3.5 text-red-400" aria-hidden="true" />
-                      Total Matches
-                    </div>
-                    <p className="mt-1 text-xl font-black italic text-white tabular-nums">
-                      {wins + losses}
-                    </p>
-                  </div>
-
-                  <div className="rounded-2xl bg-white/5 border border-white/15 p-3">
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-white/55">
-                      <Award className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
-                      Record
-                    </div>
-                    <p className="mt-1 text-base font-black italic text-white tabular-nums">
-                      {wins}W - {losses}L
-                    </p>
-                  </div>
-
-                  <div className="rounded-2xl bg-white/5 border border-white/15 p-3">
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-white/55">
-                      <Flame className="w-3.5 h-3.5 text-orange-400" aria-hidden="true" />
-                      Current XP
-                    </div>
-                    <p className="mt-1 text-base font-black italic text-white tabular-nums">
-                      {xp} / 500
-                    </p>
-                  </div>
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                          <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                task.claimed
+                                  ? 'bg-emerald-400'
+                                  : isReady
+                                    ? 'bg-amber-400'
+                                    : 'bg-cyan-400'
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <span className="shrink-0 font-mono text-[9px] font-bold text-amber-300 tabular-nums">
+                            +{task.rewardCoins}C · +{task.rewardXp}XP
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </motion.div>
             </motion.div>
@@ -1040,20 +1244,21 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 className="w-full max-w-[356px] rounded-3xl bg-zinc-950/95 border border-white/25 p-5 text-white shadow-[0_24px_60px_rgba(0,0,0,0.95)]"
               >
                 <div className="flex items-center justify-between gap-2 mb-3">
-                  <div className="flex items-center gap-2">
-                    <Coins className="w-4 h-4 text-amber-400" aria-hidden="true" />
-                    <h3 className="text-sm font-black uppercase tracking-[0.18em] text-white">
-                      DOKKAEBI LEDGER
-                    </h3>
-                  </div>
                   <button
                     type="button"
                     onClick={() => setShowLedgerModal(false)}
-                    aria-label="Close Dokkaebi Ledger"
-                    className="w-8 h-8 rounded-full bg-white/10 border border-white/20 flex items-center justify-center text-white hover:bg-white/20 cursor-pointer"
+                    aria-label="Back from Dokkaebi Ledger"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 border border-white/20 text-[11px] font-bold uppercase tracking-wider text-white hover:bg-white/20 cursor-pointer"
                   >
-                    <X className="w-4 h-4" aria-hidden="true" />
+                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    Back
                   </button>
+                  <div className="flex items-center gap-1.5">
+                    <Coins className="w-4 h-4 text-amber-400" aria-hidden="true" />
+                    <h3 className="text-xs font-black uppercase tracking-[0.16em] text-white">
+                      DOKKAEBI LEDGER
+                    </h3>
+                  </div>
                 </div>
 
                 <div className="mb-3 rounded-2xl bg-white/5 border border-white/15 px-3.5 py-2.5 flex items-center justify-between">
@@ -1110,18 +1315,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 onClick={(e) => e.stopPropagation()}
                 className="w-full max-w-[356px] flex flex-col items-center"
               >
-                <div className="w-full flex items-center justify-between mb-3">
-                  <span className="text-[10px] font-black uppercase tracking-[0.22em] text-white/60">
-                    CONTENDER ARCHIVE
-                  </span>
+                <div className="sticky top-0 z-20 w-full flex items-center justify-between gap-2 mb-3 py-1 bg-black/80 backdrop-blur-md rounded-full px-2 border border-white/15">
                   <button
                     type="button"
                     onClick={() => setShowCardZoom(false)}
-                    aria-label="Close card zoom view"
-                    className="w-8 h-8 rounded-full bg-white/10 border border-white/25 flex items-center justify-center text-white hover:bg-white/20 cursor-pointer"
+                    aria-label="Back from card inspect"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/25 text-[11px] font-bold uppercase tracking-wider text-white hover:bg-white/25 cursor-pointer"
                   >
-                    <X className="w-4 h-4" aria-hidden="true" />
+                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    Back
                   </button>
+                  <span className="text-[10px] font-black uppercase tracking-[0.2em] text-white/75 pr-2">
+                    CONTENDER ARCHIVE
+                  </span>
                 </div>
 
                 {/* Enlarged Interactive 3D Tilt Character Card */}
@@ -1149,29 +1355,77 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     {character.lore ??
                       'A Star Stream contender ready to enter tactical scenario duels.'}
                   </p>
-                  <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-white/15 text-xs tabular-nums">
-                    {(
-                      [
-                        ['STR', character.stats.str],
-                        ['AGI', character.stats.agi],
-                        ['WIS', character.stats.wis],
-                        ['VIT', character.stats.vit],
-                        ['CHA', character.stats.cha],
-                        ['LUK', character.stats.luk],
-                      ] as const
-                    ).map(([label, val]) => (
-                      <div
-                        key={label}
-                        className="rounded-lg bg-black/50 border border-white/10 px-2.5 py-1.5 flex items-center justify-between"
-                      >
-                        <span className="text-[10px] font-bold text-white/55">
-                          {label}
-                        </span>
-                        <span className="font-black italic text-white">
-                          {val}
-                        </span>
-                      </div>
-                    ))}
+                  <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-white/15 mb-2">
+                    <span className="text-[10px] font-black uppercase tracking-[0.16em] text-white/65">
+                      Lv. {character.level} Attributes
+                    </span>
+                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-300 tabular-nums">
+                      Stat Points: {activeUnspentStatPoints}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+                    {STAT_KEYS.map((statKey) => {
+                      const label = statKey.toUpperCase();
+                      const val = character.stats[statKey];
+                      return (
+                        <div
+                          key={statKey}
+                          className="rounded-lg bg-black/50 border border-white/10 px-2 py-1.5 flex items-center justify-between gap-1"
+                        >
+                          <span className="text-[10px] font-bold text-white/55">
+                            {label}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <span className="font-black italic text-white">
+                              {val}
+                            </span>
+                            {activeUnspentStatPoints > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpgradeCharacterStat(character.id, statKey)
+                                }
+                                aria-label={`Upgrade ${label}`}
+                                className="w-5 h-5 rounded-md bg-amber-400 text-black flex items-center justify-center hover:bg-amber-300 cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Live Engine Combat Stat Impact */}
+                  <div className="mt-2.5 rounded-xl bg-black/50 border border-cyan-400/20 px-2.5 py-2 grid grid-cols-3 gap-x-2 gap-y-1 text-[10px] tabular-nums">
+                    <span className="text-white/65">
+                      HP (VIT) <strong className="text-emerald-300">{combatPreview.maxHp}</strong>
+                    </span>
+                    <span className="text-white/65">
+                      ATK <strong className="text-red-300">{combatPreview.baseAttack}</strong>
+                    </span>
+                    <span className="text-white/65">
+                      DEF <strong className="text-sky-300">{combatPreview.guardArmor}</strong>
+                    </span>
+                    <span className="text-white/65">
+                      Dodge{' '}
+                      <strong className="text-cyan-300">
+                        {Math.round(combatPreview.dodgeChance * 100)}%
+                      </strong>
+                    </span>
+                    <span className="text-white/65">
+                      Crit{' '}
+                      <strong className="text-amber-300">
+                        {Math.round(combatPreview.critChance * 100)}%
+                      </strong>
+                    </span>
+                    <span className="text-white/65">
+                      Flee{' '}
+                      <strong className="text-fuchsia-300">
+                        {Math.round(combatPreview.fleeChance * 100)}%
+                      </strong>
+                    </span>
                   </div>
 
                   {allOwnedCharacters.length > 1 && (
@@ -1299,136 +1553,425 @@ export const Dashboard: React.FC<DashboardProps> = ({
           )}
         </AnimatePresence>
 
-        {/* MODAL 5: FLIP-OPEN FULL-SCREEN DECK BOX OVERLAY */}
+        {/* MODAL 5: TACTICAL GRIMOIRE & DECK VAULT OVERLAY */}
         <AnimatePresence>
-          {showDeckOverlay && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              style={{ perspective: '1200px' }}
-              className="fixed inset-0 z-[95] bg-black/50 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-5"
-            >
-              <motion.div
-                initial={{ rotateX: -78, scale: 0.72, opacity: 0, y: 48 }}
-                animate={{ rotateX: 0, scale: 1, opacity: 1, y: 0 }}
-                exit={{ rotateX: -68, scale: 0.78, opacity: 0, y: 36 }}
-                transition={{ type: 'spring', stiffness: 260, damping: 24 }}
-                style={{
-                  transformOrigin: 'bottom center',
-                  transformStyle: 'preserve-3d',
-                  backgroundImage: `url("${DECK_BG_URL}")`,
-                  backgroundSize: 'cover',
-                  backgroundPosition: 'center',
-                }}
-                className="relative w-full max-w-[436px] h-[90vh] max-h-[780px] rounded-[28px] border-2 border-white/30 shadow-[0_30px_90px_rgba(0,0,0,0.95),0_0_40px_rgba(217,70,239,0.22)] flex flex-col overflow-hidden"
-              >
-                {/* Dark Edge Vignette & Blur Overlay so Floating Cards Pop */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0"
-                  style={{
-                    background:
-                      'radial-gradient(circle at 50% 45%, rgba(0, 0, 0, 0.14) 28%, rgba(0, 0, 0, 0.78) 100%)',
-                  }}
-                />
+          {showDeckOverlay && (() => {
+            const activeDeckCards = inventoryCards.filter((c) =>
+              activeDeckIds.includes(c.id)
+            );
+            const cursedInDeck = activeDeckCards.filter((c) => Boolean(c.isCursed)).length;
+            const atkCount = activeDeckCards.filter(
+              (c) => !c.isCursed && c.type === 'attack'
+            ).length;
+            const defCount = activeDeckCards.filter(
+              (c) => !c.isCursed && c.type === 'guard'
+            ).length;
+            const utlCount = activeDeckCards.filter(
+              (c) => !c.isCursed && c.type === 'utility'
+            ).length;
 
-                {/* Card Box Lid Lip & Header */}
-                <div className="relative z-10 px-4 pt-4 pb-3 border-b border-white/15 bg-black/50 backdrop-blur-md flex items-center justify-between gap-2 shrink-0">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <Layers className="w-4 h-4 text-fuchsia-300" aria-hidden="true" />
-                      <h2 className="text-xs font-black uppercase tracking-[0.22em] text-white">
-                        SKILL CARD VAULT
-                      </h2>
+            const customCategorySlugs = new Set(
+              customCategories.map((cat) => cat.slug.toLowerCase())
+            );
+            const belongsToCustomCategory = (card: SkillCardData) => {
+              const cat = (card.category || '').trim().toLowerCase();
+              return Boolean(cat && customCategorySlugs.has(cat));
+            };
+
+            const sections: {
+              id: string;
+              title: string;
+              subtitle: string;
+              accent: string;
+              layout: 'cursed' | 'monster' | 'shelf';
+              cards: SkillCardData[];
+            }[] = [
+              {
+                id: 'cursed',
+                title: 'Abyssal Cursed Chamber',
+                subtitle: 'Max 1 in Deck · Single-Use Forbidden Relics',
+                accent: 'text-rose-300 border-rose-500/50',
+                layout: 'cursed',
+                cards: inventoryCards.filter((c) => Boolean(c.isCursed)),
+              },
+              ...customCategories.map((cat) => ({
+                id: `cat-${cat.slug}`,
+                title: cat.name,
+                subtitle: cat.description || 'Admin Custom Skill Category',
+                accent: 'text-fuchsia-300 border-fuchsia-400/40',
+                layout: 'shelf' as const,
+                cards: inventoryCards.filter(
+                  (c) =>
+                    !c.isCursed &&
+                    (c.category || '').trim().toLowerCase() === cat.slug.toLowerCase()
+                ),
+              })),
+              {
+                id: 'attack',
+                title: 'Offensive Arsenal',
+                subtitle: 'STR & AGI Scaled Strikes',
+                accent: 'text-red-300 border-red-400/35',
+                layout: 'shelf',
+                cards: inventoryCards.filter(
+                  (c) =>
+                    !c.isMonsterExclusive &&
+                    !c.isCursed &&
+                    !belongsToCustomCategory(c) &&
+                    c.type === 'attack'
+                ),
+              },
+              {
+                id: 'guard',
+                title: 'Aegis Wards',
+                subtitle: 'VIT & CHA Fortified Barriers',
+                accent: 'text-sky-300 border-sky-400/35',
+                layout: 'shelf',
+                cards: inventoryCards.filter(
+                  (c) =>
+                    !c.isMonsterExclusive &&
+                    !c.isCursed &&
+                    !belongsToCustomCategory(c) &&
+                    c.type === 'guard'
+                ),
+              },
+              {
+                id: 'utility',
+                title: 'Star Stream Surges',
+                subtitle: 'WIS & LUK Probability Buffs',
+                accent: 'text-emerald-300 border-emerald-400/35',
+                layout: 'shelf',
+                cards: inventoryCards.filter(
+                  (c) =>
+                    !c.isMonsterExclusive &&
+                    !c.isCursed &&
+                    !belongsToCustomCategory(c) &&
+                    c.type === 'utility'
+                ),
+              },
+              {
+                id: 'monster',
+                title: 'Monster Trophy Relics',
+                subtitle: 'Exclusive Skills Dropped in PVM Hunts',
+                accent: 'text-amber-300 border-amber-400/40',
+                layout: 'monster',
+                cards: inventoryCards.filter(
+                  (c) => Boolean(c.isMonsterExclusive) && !c.isCursed
+                ),
+              },
+            ];
+
+            const visibleSections = sections.filter(
+              (sec) => deckCategory === 'all' || deckCategory === sec.id
+            );
+
+            return (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                style={{ perspective: '1200px' }}
+                className="fixed inset-0 z-[95] bg-black/55 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-5"
+              >
+                <motion.div
+                  initial={{ rotateX: -78, scale: 0.72, opacity: 0, y: 48 }}
+                  animate={{ rotateX: 0, scale: 1, opacity: 1, y: 0 }}
+                  exit={{ rotateX: -68, scale: 0.78, opacity: 0, y: 36 }}
+                  transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+                  style={{
+                    transformOrigin: 'bottom center',
+                    transformStyle: 'preserve-3d',
+                    backgroundImage: `url("${DECK_BG_URL}")`,
+                    backgroundSize: 'cover',
+                    backgroundPosition: 'center',
+                  }}
+                  className="relative w-full max-w-[436px] h-[92vh] max-h-[800px] rounded-[28px] border-2 border-white/30 shadow-[0_30px_90px_rgba(0,0,0,0.95),0_0_40px_rgba(217,70,239,0.22)] flex flex-col overflow-hidden"
+                >
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      background:
+                        'radial-gradient(circle at 50% 35%, rgba(0, 0, 0, 0.26) 20%, rgba(0, 0, 0, 0.88) 100%)',
+                    }}
+                  />
+
+                  {/* Top Vault Header */}
+                  <div className="relative z-10 px-3.5 pt-3.5 pb-2.5 border-b border-white/15 bg-black/70 backdrop-blur-md flex items-center justify-between gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowDeckOverlay(false);
+                        setSelectedDeckCard(null);
+                        setDeckActionNotice(null);
+                        setActiveTab('home');
+                      }}
+                      aria-label="Back from Deck Vault"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 border border-white/25 text-[11px] font-bold uppercase tracking-wider text-white hover:bg-white/20 cursor-pointer shrink-0"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                      Back
+                    </button>
+
+                    <div className="text-right min-w-0">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Layers className="w-3.5 h-3.5 text-fuchsia-300" aria-hidden="true" />
+                        <h2 className="text-xs font-black uppercase tracking-[0.18em] text-white">
+                          TACTICAL DECK VAULT
+                        </h2>
+                      </div>
+                      <p className="mt-0.5 text-[10px] text-white/70 tabular-nums">
+                        Equipped: <strong className="text-emerald-300">{activeDeckIds.length}</strong> · Vault:{' '}
+                        <strong className="text-white">{inventoryCards.length}</strong>
+                      </p>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-white/70 tabular-nums">
-                      Equipped in Deck: <span className="text-white font-bold">{activeDeckIds.length}</span> · Total Owned: <span className="text-white font-bold">{inventoryCards.length}</span>
-                    </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowDeckOverlay(false);
-                      setSelectedDeckCard(null);
-                      setDeckActionNotice(null);
-                      setActiveTab('home');
-                    }}
-                    aria-label="Close Deck overlay"
-                    className="w-9 h-9 rounded-full bg-white/10 border border-white/25 flex items-center justify-center text-white hover:bg-white/20 cursor-pointer"
-                  >
-                    <X className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                </div>
-
-                {/* 3-Column Floating Card Inventory Grid */}
-                <div className="relative z-10 flex-1 overflow-y-auto px-2.5 sm:px-3.5 py-5 no-scrollbar">
-                  <div className="grid grid-cols-3 gap-x-2 sm:gap-x-3 gap-y-7 justify-items-center">
-                    {inventoryCards.map((skill, idx) => {
-                      const inDeck = activeDeckIds.includes(skill.id);
-                      return (
-                        <motion.div
-                          key={skill.id}
-                          initial={{ opacity: 0, y: 18, scale: 0.9 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          transition={{
-                            delay: Math.min(0.25, idx * 0.03),
-                            duration: 0.24,
+                  {/* Pinned Active Combat Loadout Strip */}
+                  <div className="relative z-10 px-3 py-2 bg-zinc-950/85 border-b border-white/15 shrink-0 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-black uppercase tracking-wider tabular-nums">
+                      <span className="text-white/75">Active Loadout</span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-red-300">ATK {atkCount}</span>
+                        <span className="text-sky-300">DEF {defCount}</span>
+                        <span className="text-emerald-300">UTL {utlCount}</span>
+                        <span className={cursedInDeck > 0 ? 'text-rose-400' : 'text-white/50'}>
+                          HEX {cursedInDeck}/1
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                      {activeDeckCards.map((card) => (
+                        <button
+                          key={`active-chip-${card.id}`}
+                          type="button"
+                          onClick={() => {
+                            setDeckActionNotice(null);
+                            setCardInspectAction('none');
+                            setSelectedDeckCard(card);
                           }}
-                          className="relative flex flex-col items-center"
+                          className={`shrink-0 px-2.5 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                            card.isCursed
+                              ? 'bg-rose-950/90 border-rose-400/60 text-rose-100'
+                              : card.rarity === 'Mythic'
+                                ? 'bg-amber-500/20 border-amber-300/60 text-amber-100'
+                                : 'bg-white/10 border-white/20 text-white hover:bg-white/20'
+                          }`}
                         >
-                          <div className="w-[106px] min-[420px]:w-28 sm:w-32 h-[146px] min-[420px]:h-[154px] sm:h-44 flex items-center justify-center shadow-[0_15px_30px_rgba(0,0,0,0.7)] rounded-xl">
-                            <div className="scale-[0.83] min-[420px]:scale-[0.88] sm:scale-100 origin-center">
-                              <SkillCard
-                                skill={skill}
-                                interactiveMode="showcase"
-                                showReflection={true}
-                                onCardClick={() => {
-                                  setDeckActionNotice(null);
-                                  setSelectedDeckCard(skill);
-                                }}
-                              />
-                            </div>
-                          </div>
-                          <div className="mt-5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]">
-                            {inDeck ? (
-                              <span className="inline-flex items-center gap-1 text-emerald-300">
-                                <Check className="w-3 h-3" aria-hidden="true" />
-                                In Deck
-                              </span>
-                            ) : (
-                              <span className="text-white/60">Reserve</span>
-                            )}
-                          </div>
-                        </motion.div>
+                          <span className="truncate max-w-[96px]">{card.name}</span>
+                          <span className="text-[9px] text-cyan-300 font-mono">
+                            Lv.{card.level ?? 1}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Dynamic Category Filter Rail */}
+                  <div className="relative z-10 px-3 py-2 bg-black/60 border-b border-white/10 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                    {[
+                      { id: 'all', label: 'All' },
+                      { id: 'cursed', label: 'Cursed' },
+                      ...customCategories.map((cat) => ({
+                        id: `cat-${cat.slug}`,
+                        label: cat.name,
+                      })),
+                      { id: 'attack', label: 'Attack' },
+                      { id: 'guard', label: 'Guard' },
+                      { id: 'utility', label: 'Utility' },
+                      { id: 'monster', label: 'Monster' },
+                    ].map(({ id, label }) => {
+                      const selected = deckCategory === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setDeckCategory(id)}
+                          className={`shrink-0 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                            selected
+                              ? id === 'cursed'
+                                ? 'bg-rose-500 text-white'
+                                : 'bg-white text-black'
+                              : id === 'cursed'
+                                ? 'bg-rose-950/70 border border-rose-400/45 text-rose-200 hover:text-white'
+                                : 'bg-white/10 border border-white/20 text-white/75 hover:text-white'
+                          }`}
+                        >
+                          {label}
+                        </button>
                       );
                     })}
                   </div>
-                </div>
 
-                <div className="relative z-10 px-4 py-2.5 border-t border-white/15 bg-black/55 backdrop-blur-md text-center shrink-0">
-                  <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/70">
-                    Tap any Skill Card to inspect lore &amp; combat math
-                  </span>
-                </div>
+                  {/* Redesigned Asymmetric Vault Chambers & 2-Column Collector Shelves */}
+                  <div className="relative z-10 flex-1 overflow-y-auto px-3 py-4 space-y-6 no-scrollbar">
+                    {visibleSections.map((section) => {
+                      if (section.cards.length === 0 && deckCategory === 'all' && section.id !== 'monster') {
+                        return null;
+                      }
+
+                      return (
+                        <section
+                          key={section.id}
+                          aria-label={section.title}
+                          className={`rounded-2xl p-3 border ${
+                            section.layout === 'cursed'
+                              ? 'bg-gradient-to-b from-rose-950/65 via-black/80 to-purple-950/60 border-rose-500/45 shadow-[0_0_28px_rgba(225,29,72,0.25)]'
+                              : section.layout === 'monster'
+                                ? 'bg-amber-950/20 border-amber-400/30'
+                                : 'bg-black/50 border-white/15'
+                          }`}
+                        >
+                          <div className={`flex items-baseline justify-between gap-2 pb-2 mb-3 border-b ${section.accent}`}>
+                            <div className="min-w-0">
+                              <h3 className="text-[11px] font-black uppercase tracking-[0.18em] truncate">
+                                {section.title}
+                              </h3>
+                              <p className="text-[10px] text-white/55 truncate">
+                                {section.subtitle}
+                              </p>
+                            </div>
+                            <span className="text-[10px] font-black text-white/80 tabular-nums shrink-0">
+                              {section.cards.length}
+                            </span>
+                          </div>
+
+                          {section.cards.length === 0 ? (
+                            <p className="py-2 text-[11px] text-white/55">
+                              {section.id === 'monster'
+                                ? 'Defeat PVM monsters for a lucky chance to claim exclusive drops.'
+                                : 'No cards in this category yet.'}
+                            </p>
+                          ) : section.layout === 'monster' ? (
+                            /* Monster Trophy Horizontal Showcase Rail */
+                            <div className="flex items-start gap-3 overflow-x-auto pb-4 pt-1 no-scrollbar">
+                              {section.cards.map((skill) => {
+                                const inDeck = activeDeckIds.includes(skill.id);
+                                return (
+                                  <div
+                                    key={skill.id}
+                                    className="shrink-0 w-[138px] rounded-2xl bg-black/70 border border-amber-400/30 p-2.5 flex flex-col items-center gap-2"
+                                  >
+                                    <SkillCard
+                                      skill={skill}
+                                      interactiveMode="showcase"
+                                      showReflection={false}
+                                      onCardClick={() => {
+                                        setDeckActionNotice(null);
+                                        setCardInspectAction('none');
+                                        setSelectedDeckCard(skill);
+                                      }}
+                                    />
+                                    <div className="w-full flex items-center justify-between text-[10px] font-bold">
+                                      <span className={inDeck ? 'text-emerald-300' : 'text-white/55'}>
+                                        {inDeck ? '✓ In Deck' : 'Reserve'}
+                                      </span>
+                                      <span className="text-amber-300 font-mono">
+                                        Lv.{skill.level ?? 1}
+                                      </span>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            /* 2-Column Collector Showcase Shelves (Gives Cursed Bats & Mythic Frames Room to Breathe) */
+                            <div className="grid grid-cols-2 gap-3">
+                              {section.cards.map((skill, idx) => {
+                                const inDeck = activeDeckIds.includes(skill.id);
+                                return (
+                                  <motion.div
+                                    key={skill.id}
+                                    initial={{ opacity: 0, y: 14, scale: 0.94 }}
+                                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                                    transition={{
+                                      delay: Math.min(0.22, idx * 0.03),
+                                      duration: 0.22,
+                                    }}
+                                    className={`relative rounded-2xl border p-2.5 flex flex-col items-center gap-2.5 overflow-visible ${
+                                      skill.isCursed
+                                        ? 'bg-black/75 border-rose-500/45 pt-5 pb-3'
+                                        : skill.rarity === 'Mythic'
+                                          ? 'bg-amber-950/20 border-amber-300/45'
+                                          : skill.rarity === 'Rare'
+                                            ? 'bg-sky-950/25 border-sky-400/35'
+                                            : 'bg-white/[0.04] border-white/15'
+                                    }`}
+                                  >
+                                    <div className={`relative overflow-visible ${skill.isCursed ? 'py-2' : 'py-1'}`}>
+                                      <SkillCard
+                                        skill={skill}
+                                        interactiveMode="showcase"
+                                        showReflection={false}
+                                        onCardClick={() => {
+                                          setDeckActionNotice(null);
+                                          setCardInspectAction('none');
+                                          setSelectedDeckCard(skill);
+                                        }}
+                                      />
+                                    </div>
+
+                                    <div className="w-full flex items-center justify-between gap-1 text-[10px] font-bold pt-1 border-t border-white/10">
+                                      <span className="truncate text-white/85">
+                                        {skill.rarity ?? 'Common'}
+                                      </span>
+                                      {inDeck ? (
+                                        <span className="inline-flex items-center gap-0.5 text-emerald-300 shrink-0">
+                                          <Check className="w-3 h-3" aria-hidden="true" />
+                                          Deck
+                                        </span>
+                                      ) : (
+                                        <span className="text-white/50 shrink-0">
+                                          Reserve
+                                        </span>
+                                      )}
+                                    </div>
+                                  </motion.div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </section>
+                      );
+                    })}
+
+                    {recentGifts.length > 0 && (
+                      <div className="rounded-2xl bg-black/55 border border-white/15 p-3 space-y-1">
+                        <p className="text-[10px] font-black uppercase tracking-[0.16em] text-cyan-300">
+                          Recent Sent Gifts
+                        </p>
+                        {recentGifts.slice(0, 3).map((g) => (
+                          <p key={g.id} className="text-[11px] text-white/75">
+                            Gifted <strong>{g.cardName}</strong> to {g.recipientName}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="relative z-10 px-4 py-2.5 border-t border-white/15 bg-black/70 backdrop-blur-md text-center shrink-0">
+                    <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/75">
+                      Tap any card to equip, inspect buffs, sell, or gift
+                    </span>
+                  </div>
+                </motion.div>
               </motion.div>
-            </motion.div>
-          )}
+            );
+          })()}
         </AnimatePresence>
 
-        {/* MODAL 6: SKILL CARD DETAIL INSPECTOR */}
+        {/* MODAL 6: SKILL CARD DETAIL INSPECTOR (EQUIP, SELL ON MARKET, OR GIFT) */}
         <AnimatePresence>
           {selectedDeckCard && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[135] bg-black/85 backdrop-blur-md flex items-center justify-center px-4 py-5"
+              className="fixed inset-0 z-[135] bg-black/85 backdrop-blur-md flex items-center justify-center px-4 py-5 overflow-y-auto"
               onClick={() => {
                 setSelectedDeckCard(null);
                 setDeckActionNotice(null);
+                setCardInspectAction('none');
               }}
             >
               <motion.div
@@ -1437,40 +1980,97 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 exit={{ scale: 0.9, opacity: 0, y: 14 }}
                 transition={{ type: 'spring', stiffness: 340, damping: 26 }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-[356px] rounded-3xl bg-zinc-950/95 border border-white/30 p-5 text-white shadow-[0_28px_70px_rgba(0,0,0,0.95)] flex flex-col items-center"
+                className="w-full max-w-[356px] max-h-[92vh] overflow-y-auto no-scrollbar rounded-3xl bg-zinc-950/95 border border-white/30 p-5 text-white shadow-[0_28px_70px_rgba(0,0,0,0.95)] flex flex-col items-center"
               >
                 <div className="w-full flex items-center justify-between gap-2 mb-3">
-                  <span className="text-[10px] font-black uppercase tracking-[0.22em] text-white/60">
-                    {selectedDeckCard.rarity ?? 'Standard'} · {selectedDeckCard.type}
-                  </span>
                   <button
                     type="button"
                     onClick={() => {
                       setSelectedDeckCard(null);
                       setDeckActionNotice(null);
+                      setCardInspectAction('none');
                     }}
-                    aria-label="Close skill detail modal"
-                    className="w-8 h-8 rounded-full bg-white/10 border border-white/25 flex items-center justify-center text-white hover:bg-white/20 cursor-pointer"
+                    aria-label="Back from skill detail modal"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/25 text-[11px] font-bold uppercase tracking-wider text-white hover:bg-white/20 cursor-pointer"
                   >
-                    <X className="w-4 h-4" aria-hidden="true" />
+                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    Back
                   </button>
+                  <span className="text-[10px] font-black uppercase tracking-[0.18em] text-white/60">
+                    {selectedDeckCard.isCursed
+                      ? 'CURSED · 1X USE'
+                      : `${selectedDeckCard.rarity ?? 'Standard'} · ${selectedDeckCard.type}`}
+                  </span>
                 </div>
 
                 {/* Enlarged Full Card Art */}
-                <div className="scale-110 mt-3 mb-7">
+                <div className="scale-105 mt-2 mb-5">
                   <SkillCard skill={selectedDeckCard} interactiveMode="showcase" />
                 </div>
 
-                <div className="w-full mt-4 space-y-2.5 text-left">
+                <div className="w-full mt-2 space-y-2.5 text-left">
                   <div>
-                    <h3 className="text-lg font-black uppercase tracking-wide text-white">
-                      {selectedDeckCard.name}
-                    </h3>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-lg font-black uppercase tracking-wide text-white">
+                        {selectedDeckCard.name}
+                      </h3>
+                      <span className="px-2 py-0.5 rounded-full bg-cyan-400/15 border border-cyan-300/35 text-[10px] font-black text-cyan-200 tabular-nums shrink-0">
+                        Lv. {selectedDeckCard.level ?? 1}
+                      </span>
+                    </div>
                     <p className="mt-1 text-xs text-white/75 leading-relaxed">
-                      {selectedDeckCard.lore ??
+                      {selectedDeckCard.buffDescription ||
+                        selectedDeckCard.lore ||
                         'A tactical Star Stream stigma etched onto obsidian parchment for close-quarters scenario duels.'}
                     </p>
+                    {selectedDeckCard.category && (
+                      <span className="mt-1.5 inline-block px-2 py-0.5 rounded-full bg-fuchsia-500/15 border border-fuchsia-400/35 text-[10px] font-bold uppercase tracking-wider text-fuchsia-200">
+                        Category: {selectedDeckCard.category}
+                      </span>
+                    )}
                   </div>
+
+                  {/* Auto-Leveling Skill Progression Bar (No Manual Stat Points) */}
+                  <div className="rounded-2xl bg-cyan-950/25 border border-cyan-400/25 p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] tabular-nums">
+                      <span className="font-black uppercase tracking-[0.14em] text-cyan-300">
+                        Auto-Buff Mastery · Uses: {selectedDeckCard.usageCount ?? 0}
+                      </span>
+                      <span className="font-bold text-white/80">
+                        {selectedDeckCard.xp ?? 0} / {engineConfig.skillXpPerLevel} XP
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-300 transition-all"
+                        style={{
+                          width: `${Math.min(
+                            100,
+                            Math.round(
+                              ((selectedDeckCard.xp ?? 0) /
+                                Math.max(1, engineConfig.skillXpPerLevel)) *
+                                100
+                            )
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                    <p className="text-[10px] text-white/60">
+                      Buff auto-increases with frequent battle use &amp; post-battle XP.
+                    </p>
+                  </div>
+
+                  {selectedDeckCard.isCursed && (
+                    <div className="rounded-2xl bg-rose-950/60 border border-rose-400/50 p-3">
+                      <span className="block text-[10px] font-black uppercase tracking-[0.18em] text-rose-300 mb-1">
+                        CURSED PENALTY · SINGLE-USE PER BATTLE
+                      </span>
+                      <p className="text-[11px] font-semibold text-rose-100 leading-relaxed">
+                        {selectedDeckCard.cursePenaltyText ??
+                          'Inflicts severe self-backlash upon activation and vanishes after 1 use per duel.'}
+                      </p>
+                    </div>
+                  )}
 
                   <div className="rounded-2xl bg-white/[0.06] border border-white/15 p-3">
                     <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-cyan-300 mb-1">
@@ -1488,7 +2088,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </div>
 
                   {deckActionNotice && (
-                    <p className="text-[11px] font-bold text-center text-emerald-300">
+                    <p
+                      role="status"
+                      className="text-[11px] font-bold text-center text-emerald-300"
+                    >
                       {deckActionNotice}
                     </p>
                   )}
@@ -1497,7 +2100,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     type="button"
                     whileTap={{ scale: 0.97 }}
                     onClick={() => handleSetInDeck(selectedDeckCard)}
-                    className={`w-full py-3 rounded-full text-xs font-black uppercase tracking-[0.18em] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                    className={`w-full py-2.5 rounded-full text-xs font-black uppercase tracking-[0.16em] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
                       activeDeckIds.includes(selectedDeckCard.id)
                         ? 'bg-emerald-400 text-black hover:bg-emerald-300'
                         : 'bg-white text-black hover:bg-zinc-200'
@@ -1508,6 +2111,148 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       ? 'Set in Deck (Equipped)'
                       : 'Set in Deck'}
                   </motion.button>
+
+                  {/* Sell on Exchange & Gift Out Buttons */}
+                  {inventoryCards.some((c) => c.id === selectedDeckCard.id) && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCardInspectAction((prev) =>
+                            prev === 'sell' ? 'none' : 'sell'
+                          )
+                        }
+                        className={`py-2 rounded-full border text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                          cardInspectAction === 'sell'
+                            ? 'bg-amber-400 text-black border-amber-300'
+                            : 'bg-white/10 border-white/25 text-white hover:bg-white/15'
+                        }`}
+                      >
+                        <Tag className="w-3.5 h-3.5" aria-hidden="true" />
+                        Sell
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCardInspectAction((prev) =>
+                            prev === 'gift' ? 'none' : 'gift'
+                          )
+                        }
+                        className={`py-2 rounded-full border text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                          cardInspectAction === 'gift'
+                            ? 'bg-cyan-400 text-black border-cyan-300'
+                            : 'bg-white/10 border-white/25 text-white hover:bg-white/15'
+                        }`}
+                      >
+                        <Gift className="w-3.5 h-3.5" aria-hidden="true" />
+                        Gift
+                      </button>
+                    </div>
+                  )}
+
+                  {cardInspectAction === 'sell' && (
+                    <div className="rounded-2xl bg-black/65 border border-amber-400/35 p-3 space-y-2">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        Asking Price (Coins)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min={5}
+                          value={sellAskingPrice}
+                          onChange={(e) => setSellAskingPrice(e.target.value)}
+                          aria-label="Asking price in coins"
+                          className="w-24 rounded-lg bg-black/70 border border-white/25 px-2.5 py-1.5 text-xs font-bold text-white tabular-nums"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const priceNum = Number(sellAskingPrice) || 0;
+                            const res = onSellCardToMarket(
+                              selectedDeckCard.id,
+                              priceNum
+                            );
+                            setDeckActionNotice(res.message);
+                            if (res.ok) {
+                              setCardInspectAction('none');
+                              setSelectedDeckCard(null);
+                            }
+                          }}
+                          className="flex-1 py-1.5 px-3 rounded-lg bg-amber-400 text-black text-[11px] font-black uppercase cursor-pointer hover:bg-amber-300"
+                        >
+                          List on Exchange
+                        </button>
+                      </div>
+                      <p className="text-[10px] text-white/60 tabular-nums">
+                        {Math.round(engineConfig.marketFeeRate * 100)}% Fee:{' '}
+                        {calculateMarketFee(
+                          Number(sellAskingPrice) || 0,
+                          engineConfig.marketFeeRate
+                        )}{' '}
+                        coins · You receive{' '}
+                        {Math.max(
+                          0,
+                          Math.round(Number(sellAskingPrice) || 0) -
+                            calculateMarketFee(
+                              Number(sellAskingPrice) || 0,
+                              engineConfig.marketFeeRate
+                            )
+                        )}{' '}
+                        coins
+                      </p>
+                    </div>
+                  )}
+
+                  {cardInspectAction === 'gift' && (
+                    <div className="rounded-2xl bg-black/65 border border-cyan-400/35 p-3 space-y-2">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                        Recipient Contender Handle
+                      </label>
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                        {allies.map((ally) => (
+                          <button
+                            key={ally.id}
+                            type="button"
+                            onClick={() => setGiftRecipient(ally.name)}
+                            className={`shrink-0 px-2 py-1 rounded-full text-[10px] font-bold border cursor-pointer ${
+                              giftRecipient === ally.name
+                                ? 'bg-cyan-400 text-black border-cyan-300'
+                                : 'bg-white/10 border-white/20 text-white/80'
+                            }`}
+                          >
+                            {ally.name}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={giftRecipient}
+                          onChange={(e) => setGiftRecipient(e.target.value)}
+                          placeholder="Contender handle"
+                          aria-label="Gift recipient handle"
+                          className="flex-1 min-w-0 rounded-lg bg-black/70 border border-white/25 px-2.5 py-1.5 text-xs text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = onGiftCardToAlly(
+                              selectedDeckCard.id,
+                              giftRecipient
+                            );
+                            setDeckActionNotice(res.message);
+                            if (res.ok) {
+                              setCardInspectAction('none');
+                              setSelectedDeckCard(null);
+                            }
+                          }}
+                          className="py-1.5 px-3 rounded-lg bg-cyan-400 text-black text-[11px] font-black uppercase cursor-pointer hover:bg-cyan-300 shrink-0"
+                        >
+                          Send Gift
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </motion.div>
             </motion.div>
