@@ -10,12 +10,34 @@ import {
   Sparkles,
   Sword,
 } from 'lucide-react';
+import { ArenaBackdropLayer } from './components/ArenaBackdropLayer';
 import { ArenaVfxCanvas, ArenaVfxCanvasHandle } from './components/ArenaVfxCanvas';
 import { CharacterCard } from './components/CharacterCard';
 import { Dashboard } from './components/Dashboard';
+import { PvmEncounterModal } from './components/PvmEncounterModal';
 import { SkillCard } from './components/SkillCard';
 import { OrvSystemWindow } from './components/OrvSystemWindow';
 import { pullPackCards, STARTER_INVENTORY } from './data/skills';
+import { CHARACTER_CATALOG, STARTER_CHARACTER_ID } from './data/characters';
+import { DEFAULT_PVP_ARENA } from './data/arenas';
+import {
+  createMonsterFighterCharacter,
+  evaluateHiddenScenarioTrigger,
+  getMonsterBadOmenArena,
+  getMonsterVictoryRewards,
+  pickMonsterExclusiveSkill,
+  rollMonsterEncounter,
+  rollMonsterSkillDrop,
+  shouldHideMonsterInfo,
+} from './utils/pvmEngine';
+import {
+  createCustomCharacterCard,
+  CustomCharacterInput,
+  getAllOwnedCharacters,
+  pickArenaOpponent,
+  purchaseCatalogCharacter,
+  resolveActiveCharacter,
+} from './utils/characterStore';
 import {
   ApiError,
   buyMarketListing,
@@ -28,17 +50,19 @@ import {
 } from './api/client';
 import { useDropZone } from './hooks/useDropZone';
 import {
+  ArenaBackdropConfig,
   ArenaFighterState,
+  BattleMode,
   BattleResultResponse,
+  Character,
   CombatAction,
   MarketListing,
+  MonsterDefinition,
   PlayerProfile,
   SkillCardData,
   TurnPhase,
 } from './types';
 
-const DARK_ARENA_URL =
-  '/assets/aistudio/Top-down_view_of_an_ancient_dark_stone_arena_table_cracked_o_f9c9472d.jpg';
 const DARK_CARD_BACK_URL =
   '/assets/aistudio/Dark_tarot_card_back_design_symmetrical_pattern_glowing_red_da5f7ebf.jpg';
 const KNIGHT_PORTRAIT_URL =
@@ -149,16 +173,139 @@ function normalizePlayerProfile(
   };
 }
 
+const CHARACTER_STORAGE_KEY = 'the_tide_character_store_v1';
+
+interface PersistedCharacterState {
+  ownedCharacterIds: string[];
+  customCharacters: Character[];
+  activeCharacterId: string;
+  coins?: number;
+  xp?: number;
+  level?: number;
+  wins?: number;
+  losses?: number;
+  pvmVictories?: number;
+  unlockedMonsterSkills?: SkillCardData[];
+}
+
+function loadPersistedCharacterState(): PersistedCharacterState {
+  if (typeof window === 'undefined') {
+    return {
+      ownedCharacterIds: [STARTER_CHARACTER_ID],
+      customCharacters: [],
+      activeCharacterId: STARTER_CHARACTER_ID,
+      pvmVictories: 0,
+      unlockedMonsterSkills: [],
+    };
+  }
+  try {
+    const raw = window.localStorage.getItem(CHARACTER_STORAGE_KEY);
+    if (!raw) {
+      return {
+        ownedCharacterIds: [STARTER_CHARACTER_ID],
+        customCharacters: [],
+        activeCharacterId: STARTER_CHARACTER_ID,
+        pvmVictories: 0,
+        unlockedMonsterSkills: [],
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<PersistedCharacterState>;
+    const ownedIds = Array.isArray(parsed.ownedCharacterIds)
+      ? parsed.ownedCharacterIds.filter((id): id is string => typeof id === 'string')
+      : [STARTER_CHARACTER_ID];
+    if (!ownedIds.includes(STARTER_CHARACTER_ID)) {
+      ownedIds.unshift(STARTER_CHARACTER_ID);
+    }
+    const customChars = Array.isArray(parsed.customCharacters)
+      ? parsed.customCharacters.filter(
+          (c): c is Character => Boolean(c && typeof c.id === 'string' && typeof c.name === 'string')
+        )
+      : [];
+    const activeId =
+      typeof parsed.activeCharacterId === 'string' && parsed.activeCharacterId
+        ? parsed.activeCharacterId
+        : STARTER_CHARACTER_ID;
+    const coins =
+      typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) && parsed.coins >= 0
+        ? parsed.coins
+        : undefined;
+    const xp =
+      typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) && parsed.xp >= 0
+        ? parsed.xp
+        : undefined;
+    const level =
+      typeof parsed.level === 'number' && Number.isFinite(parsed.level) && parsed.level >= 1
+        ? parsed.level
+        : undefined;
+    const wins =
+      typeof parsed.wins === 'number' && Number.isFinite(parsed.wins) && parsed.wins >= 0
+        ? parsed.wins
+        : undefined;
+    const losses =
+      typeof parsed.losses === 'number' && Number.isFinite(parsed.losses) && parsed.losses >= 0
+        ? parsed.losses
+        : undefined;
+    const pvmVictories =
+      typeof parsed.pvmVictories === 'number' && Number.isFinite(parsed.pvmVictories) && parsed.pvmVictories >= 0
+        ? parsed.pvmVictories
+        : 0;
+    const unlockedMonsterSkills = Array.isArray(parsed.unlockedMonsterSkills)
+      ? parsed.unlockedMonsterSkills.filter(
+          (c): c is SkillCardData => Boolean(c && typeof c.id === 'string' && typeof c.name === 'string')
+        )
+      : [];
+    return {
+      ownedCharacterIds: ownedIds,
+      customCharacters: customChars,
+      activeCharacterId: activeId,
+      coins,
+      xp,
+      level,
+      wins,
+      losses,
+      pvmVictories,
+      unlockedMonsterSkills,
+    };
+  } catch {
+    return {
+      ownedCharacterIds: [STARTER_CHARACTER_ID],
+      customCharacters: [],
+      activeCharacterId: STARTER_CHARACTER_ID,
+      pvmVictories: 0,
+      unlockedMonsterSkills: [],
+    };
+  }
+}
+
 export default function App() {
+  const [initialCharState] = useState<PersistedCharacterState>(() =>
+    loadPersistedCharacterState()
+  );
   const [screen, setScreen] = useState<'dashboard' | 'arena'>('dashboard');
   const [showSystemWindow, setShowSystemWindow] = useState(false);
 
   // Authenticated Player Profile & Backend Sync State
-  const [playerProfile, setPlayerProfile] = useState<PlayerProfile>(
-    DEFAULT_PLAYER_PROFILE
-  );
+  const [playerProfile, setPlayerProfile] = useState<PlayerProfile>(() => ({
+    ...DEFAULT_PLAYER_PROFILE,
+    coins: initialCharState.coins ?? DEFAULT_PLAYER_PROFILE.coins,
+    xp: initialCharState.xp ?? DEFAULT_PLAYER_PROFILE.xp,
+    level: initialCharState.level ?? DEFAULT_PLAYER_PROFILE.level,
+    wins: initialCharState.wins ?? DEFAULT_PLAYER_PROFILE.wins,
+    losses: initialCharState.losses ?? DEFAULT_PLAYER_PROFILE.losses,
+  }));
   const [isAuthenticating, setIsAuthenticating] = useState(true);
   const [backendNotice, setBackendNotice] = useState<string | null>(null);
+
+  // Character Store & Custom Character Roster State
+  const [ownedCharacterIds, setOwnedCharacterIds] = useState<string[]>(
+    initialCharState.ownedCharacterIds
+  );
+  const [customCharacters, setCustomCharacters] = useState<Character[]>(
+    initialCharState.customCharacters
+  );
+  const [activeCharacterId, setActiveCharacterId] = useState<string>(
+    initialCharState.activeCharacterId
+  );
 
   // Market State
   const [marketListings, setMarketListings] = useState<MarketListing[]>([]);
@@ -166,11 +313,35 @@ export default function App() {
   const [buyingListingId, setBuyingListingId] = useState<string | null>(null);
   const [marketNotice, setMarketNotice] = useState<string | null>(null);
 
-  // Persistent Player Skill Inventory & Active Arena Deck
-  const [inventoryCards, setInventoryCards] = useState<SkillCardData[]>(STARTER_INVENTORY);
-  const [activeDeckIds, setActiveDeckIds] = useState<string[]>(() =>
-    STARTER_INVENTORY.map((c) => c.id)
+  // Persistent Player Skill Inventory, Monster Drops & Active Arena Deck
+  const [unlockedMonsterSkills, setUnlockedMonsterSkills] = useState<SkillCardData[]>(
+    initialCharState.unlockedMonsterSkills ?? []
   );
+  const [pvmVictories, setPvmVictories] = useState<number>(
+    initialCharState.pvmVictories ?? 0
+  );
+  const [inventoryCards, setInventoryCards] = useState<SkillCardData[]>(() => [
+    ...(initialCharState.unlockedMonsterSkills ?? []),
+    ...STARTER_INVENTORY,
+  ]);
+  const [activeDeckIds, setActiveDeckIds] = useState<string[]>(() => [
+    ...(initialCharState.unlockedMonsterSkills ?? []).map((c) => c.id),
+    ...STARTER_INVENTORY.map((c) => c.id),
+  ]);
+
+  // PVM & Dynamic 10-Arena Scenario State
+  const [battleMode, setBattleMode] = useState<BattleMode>('pvp');
+  const [showPvmModal, setShowPvmModal] = useState(false);
+  const [pvmOmenMonster, setPvmOmenMonster] = useState<MonsterDefinition>(() =>
+    rollMonsterEncounter()
+  );
+  const [activeMonster, setActiveMonster] = useState<MonsterDefinition | null>(null);
+  const [activeArena, setActiveArena] = useState<ArenaBackdropConfig>(DEFAULT_PVP_ARENA);
+  const [turnNumber, setTurnNumber] = useState(1);
+  const [triggeredScenarioIds, setTriggeredScenarioIds] = useState<string[]>([]);
+  const [scenarioTriggerBanner, setScenarioTriggerBanner] =
+    useState<ArenaBackdropConfig | null>(null);
+  const [monsterDropCard, setMonsterDropCard] = useState<SkillCardData | null>(null);
 
   const [opponent, setOpponent] = useState<ArenaFighterState>(INITIAL_OPPONENT);
   const [player, setPlayer] = useState<ArenaFighterState>(INITIAL_PLAYER);
@@ -271,14 +442,20 @@ export default function App() {
         setPlayerProfile((prev) => normalizePlayerProfile(authData?.player, prev));
         const cards = Array.isArray(authData?.cards) ? authData.cards : [];
         if (cards.length > 0) {
-          setInventoryCards(cards);
+          setInventoryCards([...(initialCharState.unlockedMonsterSkills ?? []), ...cards]);
           const equippedIds = cards
             .filter((card) => card.isInDeck)
             .map((card) => card.id);
           setActiveDeckIds(
             equippedIds.length >= 3
-              ? equippedIds
-              : cards.slice(0, 7).map((card) => card.id)
+              ? [
+                  ...(initialCharState.unlockedMonsterSkills ?? []).map((c) => c.id),
+                  ...equippedIds,
+                ]
+              : [
+                  ...(initialCharState.unlockedMonsterSkills ?? []).map((c) => c.id),
+                  ...cards.slice(0, 7).map((card) => card.id),
+                ]
           );
         }
         setBackendNotice(null);
@@ -298,7 +475,89 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialCharState.unlockedMonsterSkills]);
+
+  useEffect(() => {
+    try {
+      const payload: PersistedCharacterState = {
+        ownedCharacterIds,
+        customCharacters,
+        activeCharacterId,
+        coins: playerProfile.coins,
+        xp: playerProfile.xp,
+        level: playerProfile.level,
+        wins: playerProfile.wins,
+        losses: playerProfile.losses,
+        pvmVictories,
+        unlockedMonsterSkills,
+      };
+      window.localStorage.setItem(CHARACTER_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota or private-mode failures gracefully
+    }
+  }, [
+    ownedCharacterIds,
+    customCharacters,
+    activeCharacterId,
+    playerProfile.coins,
+    playerProfile.xp,
+    playerProfile.level,
+    playerProfile.wins,
+    playerProfile.losses,
+    pvmVictories,
+    unlockedMonsterSkills,
+  ]);
+
+  const handlePurchaseCharacter = (characterId: string) => {
+    const result = purchaseCatalogCharacter({
+      coins: playerProfile.coins,
+      ownedIds: ownedCharacterIds,
+      characterId,
+      catalog: CHARACTER_CATALOG,
+    });
+
+    if (!result.ok) {
+      return { ok: false, message: result.error };
+    }
+
+    setPlayerProfile((prev) => ({
+      ...prev,
+      coins: result.nextCoins,
+    }));
+    setOwnedCharacterIds(result.nextOwnedIds);
+    setActiveCharacterId(result.character.id);
+    return {
+      ok: true,
+      message: `Purchased and equipped ${result.character.name} for 10 coins!`,
+    };
+  };
+
+  const handleEquipCharacter = (characterId: string) => {
+    setActiveCharacterId(characterId);
+  };
+
+  const handleCreateCustomCharacter = (input: CustomCharacterInput) => {
+    const result = createCustomCharacterCard({
+      input,
+      coins: playerProfile.coins,
+      level: playerProfile.level,
+    });
+
+    if (!result.ok) {
+      return { ok: false, message: result.error };
+    }
+
+    setPlayerProfile((prev) => ({
+      ...prev,
+      coins: result.nextCoins,
+    }));
+    setCustomCharacters((prev) => [result.character, ...prev]);
+    setActiveCharacterId(result.character.id);
+    return {
+      ok: true,
+      message: `Created & equipped custom card "${result.character.name}" for 10 coins!`,
+    };
+  };
 
   const handleToggleDeckCard = async (cardId: string) => {
     const currentlyInDeck = activeDeckIds.includes(cardId);
@@ -463,15 +722,24 @@ export default function App() {
     // After 1.5s thinking delay, AI picks action & plays a Skill Card into OPPONENT SKILL ZONE
     scheduleTimeout(() => {
       const aiChoice: CombatAction = Math.random() < 0.5 ? 'ATTACK' : 'GUARD';
-      const oppTemplate =
-        OPPONENT_SKILL_POOL[
-          Math.floor(Math.random() * OPPONENT_SKILL_POOL.length)
-        ];
       oppSkillCounterRef.current += 1;
-      const roundOppSkill: SkillCardData = {
-        ...oppTemplate,
-        id: `opp-skill-${Date.now()}-${oppSkillCounterRef.current}`,
-      };
+      const roundOppSkill: SkillCardData =
+        battleMode === 'pvm' && activeMonster
+          ? pickMonsterExclusiveSkill(
+              activeMonster,
+              Math.random,
+              oppSkillCounterRef.current
+            )
+          : (() => {
+              const oppTemplate =
+                OPPONENT_SKILL_POOL[
+                  Math.floor(Math.random() * OPPONENT_SKILL_POOL.length)
+                ];
+              return {
+                ...oppTemplate,
+                id: `opp-skill-${Date.now()}-${oppSkillCounterRef.current}`,
+              };
+            })();
 
       setOpponentAction(aiChoice);
       setOpponentZoneSkill(roundOppSkill);
@@ -678,10 +946,52 @@ export default function App() {
             if (resolvedOppVit <= 0 || resolvedPlayerVit <= 0) {
               const didWin = resolvedOppVit <= 0;
               setTurn('PLAYER_TURN');
-              const xpEarned = didWin ? 120 : 40;
-              const coinsEarned = didWin ? 300 : 80;
+              const hadScenarioTrigger = triggeredScenarioIds.length > 0;
 
-              if (hasSessionToken()) {
+              let xpEarned = didWin ? 120 : 40;
+              let coinsEarned = didWin ? 300 : 80;
+              let taxDeducted = Math.floor(coinsEarned * 0.05);
+              let netCoins = coinsEarned - taxDeducted;
+
+              if (battleMode === 'pvm' && activeMonster) {
+                const pvmReward = getMonsterVictoryRewards(
+                  activeMonster,
+                  didWin,
+                  hadScenarioTrigger
+                );
+                coinsEarned = pvmReward.grossCoins;
+                taxDeducted = pvmReward.taxDeducted;
+                netCoins = pvmReward.netCoins;
+                xpEarned = pvmReward.xpAwarded;
+
+                if (didWin) {
+                  setPvmVictories((prev) => prev + 1);
+                  const droppedSkill = rollMonsterSkillDrop({
+                    monster: activeMonster,
+                    ownedCardNames: inventoryCards.map((c) => c.name),
+                    scenarioTriggered: hadScenarioTrigger,
+                  });
+                  if (droppedSkill) {
+                    setMonsterDropCard(droppedSkill);
+                    setUnlockedMonsterSkills((prev) => [droppedSkill, ...prev]);
+                    setInventoryCards((prev) => [droppedSkill, ...prev]);
+                    setActiveDeckIds((prev) =>
+                      prev.includes(droppedSkill.id) ? prev : [...prev, droppedSkill.id]
+                    );
+                  }
+                }
+              }
+
+              setBattleRewards({
+                player: playerProfile,
+                grossCoins: coinsEarned,
+                taxDeducted,
+                netCoins,
+                xpAwarded: xpEarned,
+                leveledUp: false,
+              });
+
+              if (hasSessionToken() && battleMode === 'pvp') {
                 reportBattleResult({
                   winnerId: didWin ? playerProfile.id : opponent.character.id,
                   loserId: didWin ? opponent.character.id : playerProfile.id,
@@ -700,8 +1010,6 @@ export default function App() {
                     console.error('Failed to persist battle result:', err);
                   });
               } else {
-                const taxDeducted = Math.floor(coinsEarned * 0.05);
-                const netCoins = coinsEarned - taxDeducted;
                 setPlayerProfile((prev) => {
                   const safePrev = normalizePlayerProfile(prev);
                   const totalXp = safePrev.xp + xpEarned;
@@ -720,6 +1028,30 @@ export default function App() {
                 setMatchResult(didWin ? 'VICTORY' : 'DEFEAT');
               }, 750);
             } else {
+              const nextTurnNumber = turnNumber + 1;
+              setTurnNumber(nextTurnNumber);
+
+              const nextScenario = evaluateHiddenScenarioTrigger({
+                turnNumber: nextTurnNumber,
+                playerHpPct: Math.round(
+                  (resolvedPlayerVit / player.character.maxVit) * 100
+                ),
+                opponentHpPct: Math.round(
+                  (resolvedOppVit / opponent.character.maxVit) * 100
+                ),
+                triggeredScenarioIds,
+                isMonsterBattle: battleMode === 'pvm',
+              });
+
+              if (nextScenario) {
+                setActiveArena(nextScenario);
+                setTriggeredScenarioIds((prev) => [...prev, nextScenario.id]);
+                setScenarioTriggerBanner(nextScenario);
+                setIsClashFlash(true);
+                scheduleTimeout(() => setIsClashFlash(false), 320);
+                scheduleTimeout(() => setScenarioTriggerBanner(null), 3200);
+              }
+
               // Start next turn with Draw Phase if cards remain in Deck
               setTurn(playerDeckRef.current.length > 0 ? 'DRAW_PHASE' : 'PLAYER_TURN');
             }
@@ -729,7 +1061,10 @@ export default function App() {
     }, 1500);
   };
 
-  const handlePlayAgain = () => {
+  const startArenaBattle = (
+    mode: BattleMode,
+    monsterOverride?: MonsterDefinition | null
+  ) => {
     clearAllTimers();
     oppSkillCounterRef.current = 0;
 
@@ -739,17 +1074,40 @@ export default function App() {
     const openingHand = shuffled.slice(0, 2);
     const remainingDeck = shuffled.slice(2);
 
+    const activeContender = resolveActiveCharacter({
+      activeCharacterId,
+      ownedIds: ownedCharacterIds,
+      customCharacters,
+      profileLevel: playerProfile.level,
+    });
+
+    const chosenMonster =
+      mode === 'pvm' ? (monsterOverride ?? rollMonsterEncounter()) : null;
+    const matchedOpponent = chosenMonster
+      ? createMonsterFighterCharacter(chosenMonster)
+      : pickArenaOpponent(activeContender);
+    const initialBackdrop = chosenMonster
+      ? getMonsterBadOmenArena(chosenMonster)
+      : DEFAULT_PVP_ARENA;
+
     playerDeckRef.current = remainingDeck;
+    setBattleMode(mode);
+    setActiveMonster(chosenMonster);
+    setActiveArena(initialBackdrop);
+    setTurnNumber(1);
+    setTriggeredScenarioIds([]);
+    setScenarioTriggerBanner(null);
+    setMonsterDropCard(null);
+
     setPlayerDeck(remainingDeck);
     setPlayerGraveyard([]);
-    setOpponent(INITIAL_OPPONENT);
+    setOpponent({
+      ...INITIAL_OPPONENT,
+      character: matchedOpponent,
+    });
     setPlayer({
       ...INITIAL_PLAYER,
-      character: {
-        ...INITIAL_PLAYER.character,
-        id: playerProfile.id,
-        level: playerProfile.level,
-      },
+      character: activeContender,
       handCount: openingHand.length,
       deckCount: remainingDeck.length,
       graveyardCount: 0,
@@ -779,6 +1137,17 @@ export default function App() {
     setMatchResult(null);
   };
 
+  const handlePlayAgain = () => {
+    if (battleMode === 'pvm') {
+      const nextMonster = activeMonster ?? rollMonsterEncounter();
+      startArenaBattle('pvm', nextMonster);
+    } else {
+      startArenaBattle('pvp', null);
+    }
+  };
+
+  const oppHpHidden =
+    shouldHideMonsterInfo(opponent.character) && opponent.character.currentVit > 0;
   const oppHpPct = Math.round(
     (opponent.character.currentVit / opponent.character.maxVit) * 100
   );
@@ -816,9 +1185,30 @@ export default function App() {
     setShowSystemWindow(true);
   };
 
+  const handleOpenPvmHunt = () => {
+    setPvmOmenMonster(rollMonsterEncounter());
+    setShowPvmModal(true);
+  };
+
+  const handleRerollPvmOmen = () => {
+    setPvmOmenMonster((prev) => {
+      let candidate = rollMonsterEncounter();
+      for (let i = 0; i < 4 && candidate.id === prev.id; i += 1) {
+        candidate = rollMonsterEncounter();
+      }
+      return candidate;
+    });
+  };
+
+  const handleStartPvmBattle = (monster: MonsterDefinition) => {
+    setShowPvmModal(false);
+    startArenaBattle('pvm', monster);
+    setScreen('arena');
+  };
+
   const handleAcceptScenario = () => {
     setShowSystemWindow(false);
-    handlePlayAgain();
+    startArenaBattle('pvp', null);
     setScreen('arena');
   };
 
@@ -844,16 +1234,24 @@ export default function App() {
         ? Math.round((safeProfile.wins / totalMatches) * 100)
         : 0;
 
-    const contenderCharacter = {
-      ...INITIAL_PLAYER.character,
-      id: safeProfile.id,
-      level: safeProfile.level,
-    };
+    const contenderCharacter = resolveActiveCharacter({
+      activeCharacterId,
+      ownedIds: ownedCharacterIds,
+      customCharacters,
+      profileLevel: safeProfile.level,
+    });
+    const allOwnedCharacters = getAllOwnedCharacters({
+      ownedIds: ownedCharacterIds,
+      customCharacters,
+    });
 
     return (
       <>
         <Dashboard
           character={contenderCharacter}
+          ownedCharacterIds={ownedCharacterIds}
+          customCharacters={customCharacters}
+          allOwnedCharacters={allOwnedCharacters}
           username={safeProfile.username}
           coins={safeProfile.coins}
           xp={safeProfile.xp}
@@ -872,7 +1270,11 @@ export default function App() {
           onBuyListing={handleBuyListing}
           onToggleDeckCard={handleToggleDeckCard}
           onOpenPack={handleOpenPack}
+          onPurchaseCharacter={handlePurchaseCharacter}
+          onEquipCharacter={handleEquipCharacter}
+          onCreateCustomCharacter={handleCreateCustomCharacter}
           onFindMatch={handleFindMatch}
+          onHuntMonster={handleOpenPvmHunt}
         />
 
         <AnimatePresence>
@@ -880,6 +1282,18 @@ export default function App() {
             <OrvSystemWindow
               onAccept={handleAcceptScenario}
               onClose={() => setShowSystemWindow(false)}
+            />
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {showPvmModal && (
+            <PvmEncounterModal
+              encounterMonster={pvmOmenMonster}
+              pvmVictories={pvmVictories}
+              onRerollOmen={handleRerollPvmOmen}
+              onStartPvmBattle={handleStartPvmBattle}
+              onClose={() => setShowPvmModal(false)}
             />
           )}
         </AnimatePresence>
@@ -955,9 +1369,6 @@ export default function App() {
         }}
         className="w-full max-w-[404px] min-h-screen sm:min-h-[844px] sm:rounded-[32px] sm:border sm:border-white/15 bg-black flex flex-col justify-between px-3.5 pt-2.5 pb-2 relative overflow-hidden will-change-transform"
         style={{
-          backgroundImage: `url(${DARK_ARENA_URL})`,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
           transformStyle: 'preserve-3d',
           filter: isChromaticAberration
             ? 'url(#arena-chromatic-aberration)'
@@ -966,6 +1377,33 @@ export default function App() {
             'inset 0 0 80px rgba(0, 0, 0, 0.92), 0 30px 80px rgba(0, 0, 0, 0.95)',
         }}
       >
+        {/* Dynamic 10-Stage Arena Backdrop (Default, 5 PVM Bad Omens, 5 Hidden Scenario Auto-Shifts) */}
+        <ArenaBackdropLayer arena={activeArena} />
+
+        {/* Dynamic Mid-Battle Scenario Trigger / Arena Environment Alert */}
+        <AnimatePresence>
+          {scenarioTriggerBanner && (
+            <motion.div
+              key={`scenario-banner-${scenarioTriggerBanner.id}`}
+              initial={{ opacity: 0, y: -18, scale: 0.92 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -14, scale: 0.95 }}
+              transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+              className="pointer-events-none absolute top-[32%] inset-x-4 z-[92] rounded-2xl bg-black/90 backdrop-blur-xl border-2 border-red-400/80 px-3.5 py-2 text-center shadow-[0_0_32px_rgba(239,68,68,0.55)]"
+            >
+              <span className="block font-mono text-[9px] font-black uppercase tracking-[0.24em] text-red-300">
+                {scenarioTriggerBanner.scenarioCode ?? 'HIDDEN SCENARIO TRIGGERED'}
+              </span>
+              <span className="mt-0.5 block font-crest text-base font-extrabold uppercase tracking-[0.14em] text-white">
+                {scenarioTriggerBanner.name}
+              </span>
+              <span className="mt-0.5 block text-[10px] text-white/75">
+                {scenarioTriggerBanner.subtitle}
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* 60FPS HTML5 Canvas VFX Layer (Crit Red Shards + Block Sparks) */}
         <ArenaVfxCanvas ref={vfxCanvasRef} />
 
@@ -1050,22 +1488,42 @@ export default function App() {
           aria-label="Opponent Area"
           className="relative z-10 flex flex-col items-center"
         >
-          {/* Opponent Name & HP Bar */}
+          {/* Opponent Name, Active Arena Stage & HP Bar */}
           <div className="w-full px-1 mb-1.5">
+            <div className="flex items-center justify-between gap-2 mb-0.5">
+              <span className="font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-white/65 truncate">
+                {activeArena.name}
+              </span>
+              {activeMonster && (
+                <span className="font-mono text-[9px] font-black uppercase tracking-wider text-rose-300 shrink-0">
+                  PVM · {activeMonster.tier}
+                </span>
+              )}
+            </div>
             <div className="flex items-baseline justify-between gap-2 mb-1">
               <span className="font-crest text-sm font-extrabold uppercase tracking-[0.08em] text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] truncate">
                 {opponent.character.name}
               </span>
               <span className="font-crest italic text-xs font-extrabold tabular-nums text-sky-300 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] shrink-0">
-                {opponent.character.currentVit}/{opponent.character.maxVit} HP
+                {oppHpHidden
+                  ? '?? / ?? HP'
+                  : `${opponent.character.currentVit}/${opponent.character.maxVit} HP`}
               </span>
             </div>
 
             <div className="w-full h-2.5 bg-black/80 border border-white/25 rounded-full overflow-hidden shadow-md">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-sky-600 to-sky-400 shadow-[0_0_10px_rgba(56,189,248,0.6)] transition-all duration-300"
-                style={{ width: `${oppHpPct}%` }}
-              />
+              {oppHpHidden ? (
+                <motion.div
+                  animate={{ opacity: [0.55, 1, 0.55] }}
+                  transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+                  className="h-full w-full rounded-full bg-gradient-to-r from-purple-600 via-rose-500 to-amber-400 shadow-[0_0_12px_rgba(244,63,94,0.65)]"
+                />
+              ) : (
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-sky-600 to-sky-400 shadow-[0_0_10px_rgba(56,189,248,0.6)] transition-all duration-300"
+                  style={{ width: `${oppHpPct}%` }}
+                />
+              )}
             </div>
           </div>
 
@@ -2021,12 +2479,29 @@ export default function App() {
                 <p className="mt-3 text-xs text-zinc-300 tabular-nums">
                   {matchResult === 'VICTORY'
                     ? `${opponent.character.name} shattered · ${player.character.currentVit}/${player.character.maxVit} HP remaining`
-                    : `${player.character.name} shattered · Opponent ${opponent.character.currentVit}/${opponent.character.maxVit} HP`}
+                    : `${player.character.name} shattered · Opponent ${
+                        oppHpHidden
+                          ? '??/??'
+                          : `${opponent.character.currentVit}/${opponent.character.maxVit}`
+                      } HP`}
                 </p>
                 {battleRewards && (
                   <p className="mt-2 text-[11px] font-mono text-amber-300 tabular-nums">
                     +{battleRewards.netCoins} Coins (-{battleRewards.taxDeducted} Dokkaebi Tax) · +{battleRewards.xpAwarded} XP
                   </p>
+                )}
+                {monsterDropCard && matchResult === 'VICTORY' && (
+                  <div className="mt-4 rounded-2xl bg-amber-500/10 border border-amber-400/45 p-3 flex flex-col items-center">
+                    <span className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-300 mb-2">
+                      LUCKY MONSTER SKILL DROP!
+                    </span>
+                    <div className="scale-90 -my-2">
+                      <SkillCard skill={monsterDropCard} interactiveMode="showcase" />
+                    </div>
+                    <span className="mt-2 text-[10px] text-white/75">
+                      Added to your Deck &amp; Skill Vault
+                    </span>
+                  </div>
                 )}
                 <div className="mt-6 flex flex-col gap-2">
                   <button

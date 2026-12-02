@@ -1,5 +1,37 @@
 export type PrimaryType = 'STR' | 'AGI' | 'WIS' | 'VIT' | 'CHA' | 'LUK';
 
+export type MonsterTier = 'Common' | 'Rare' | 'Epic' | 'Legendary' | 'Mythic';
+
+export type BattleMode = 'pvp' | 'pvm';
+
+export type ArenaOmenMotif =
+  | 'none'
+  | 'blood-moon'
+  | 'void-tear'
+  | 'starfall'
+  | 'glacial-rift'
+  | 'astral-eye'
+  | 'mire-roots'
+  | 'kraken-tentacles'
+  | 'chimera-claws'
+  | 'lich-crown'
+  | 'wyrm-wings';
+
+export interface ArenaBackdropConfig {
+  id: string;
+  kind: 'default' | 'scenario' | 'bad_omen';
+  name: string;
+  subtitle: string;
+  scenarioCode?: string;
+  imageUrl: string;
+  filterCss: string;
+  tintGradient: string;
+  vignetteGradient: string;
+  accentColor: string;
+  omenMotif: ArenaOmenMotif;
+  foreshadowHint?: string;
+}
+
 export interface PlayerStats {
   str: number;
   agi: number;
@@ -8,6 +40,16 @@ export interface PlayerStats {
   cha: number;
   luk: number;
 }
+
+export type CharacterCardVariant =
+  | 'obsidian'
+  | 'crimson'
+  | 'azure'
+  | 'violet'
+  | 'emerald'
+  | 'solar'
+  | 'rose'
+  | 'prismatic';
 
 export interface Character {
   id: string;
@@ -18,6 +60,15 @@ export interface Character {
   currentVit: number;
   maxVit: number;
   imageUrl?: string;
+  title?: string;
+  lore?: string;
+  variant?: CharacterCardVariant;
+  price?: number;
+  isCustom?: boolean;
+  imageScale?: number;
+  isMonster?: boolean;
+  monsterTier?: MonsterTier;
+  hideStats?: boolean;
 }
 
 export type SkillType = 'attack' | 'guard' | 'utility';
@@ -33,6 +84,22 @@ export interface SkillCardData {
   mathBreakdown?: string;
   bonusDamage?: number;
   bonusBlock?: number;
+  isMonsterExclusive?: boolean;
+  monsterSource?: string;
+}
+
+export interface MonsterDefinition {
+  id: string;
+  tier: MonsterTier;
+  difficultyLabel: string;
+  hideStats: boolean;
+  encounterWeight: number;
+  badOmenArenaId: string;
+  rewardCoins: number;
+  rewardXp: number;
+  dropRate: number;
+  character: Character;
+  exclusiveSkills: Omit<SkillCardData, 'id'>[];
 }
 
 export interface ArenaFighterState {

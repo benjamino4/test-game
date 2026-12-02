@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   motion,
   PanInfo,
@@ -7,47 +7,66 @@ import {
   useSpring,
   useTransform,
 } from 'motion/react';
-import { Shield, Sparkles, Sword } from 'lucide-react';
+import { Flame, Shield, Zap } from 'lucide-react';
 import { SkillCardData, SkillType } from '../types';
+import { getTcgSkillMetadata } from '../utils/skillCardVisuals';
 
-const COLORFUL_FRAME_URL =
-  '/assets/aistudio/A_blank_premium_trading_card_template_vibrant_colorful_fanta_aa7aa6ba.jpg';
-
-interface VibrantSkillTheme {
-  artGradient: string;
-  artInnerGlow: string;
-  costBadgeBg: string;
+interface TcgCardTheme {
+  cardStockBg: string;
+  artFallbackBg: string;
+  artFrameBg: string;
+  specStripBg: string;
+  orbBg: string;
+  stageTagBg: string;
   shadowTint: string;
-  Icon: typeof Sword;
+  OrbIcon: typeof Flame;
 }
 
-const SKILL_THEMES: Record<SkillType, VibrantSkillTheme> = {
+const TCG_THEMES: Record<SkillType, TcgCardTheme> = {
   attack: {
-    artGradient:
-      'linear-gradient(145deg, #ff512f 0%, #ef4444 48%, #991b1b 100%)',
-    artInnerGlow: 'inset 0 0 22px rgba(254, 202, 202, 0.45)',
-    costBadgeBg:
-      'bg-gradient-to-b from-amber-300 via-red-500 to-red-800 border-amber-200 text-white shadow-[0_4px_12px_rgba(239,68,68,0.85)]',
-    shadowTint: 'rgba(239, 68, 68, 0.42)',
-    Icon: Sword,
+    cardStockBg:
+      'linear-gradient(165deg, #fee2e2 0%, #fca5a5 32%, #f87171 68%, #fecaca 100%)',
+    artFallbackBg:
+      'linear-gradient(145deg, #dc2626 0%, #991b1b 60%, #450a0a 100%)',
+    artFrameBg:
+      'linear-gradient(135deg, #fef08a 0%, #ca8a04 42%, #fde047 68%, #a16207 100%)',
+    specStripBg:
+      'linear-gradient(90deg, rgba(254,240,138,0.85) 0%, rgba(253,224,71,0.95) 50%, rgba(234,179,8,0.85) 100%)',
+    orbBg:
+      'radial-gradient(circle at 32% 28%, #fde047 0%, #ef4444 52%, #7f1d1d 100%)',
+    stageTagBg: 'linear-gradient(180deg, #f4f4f5 0%, #a1a1aa 100%)',
+    shadowTint: 'rgba(239, 68, 68, 0.45)',
+    OrbIcon: Flame,
   },
   guard: {
-    artGradient:
-      'linear-gradient(145deg, #38bdf8 0%, #2563eb 52%, #1e3a8a 100%)',
-    artInnerGlow: 'inset 0 0 22px rgba(186, 230, 253, 0.48)',
-    costBadgeBg:
-      'bg-gradient-to-b from-sky-300 via-blue-500 to-blue-900 border-amber-200 text-white shadow-[0_4px_12px_rgba(59,130,246,0.85)]',
-    shadowTint: 'rgba(59, 130, 246, 0.42)',
-    Icon: Shield,
+    cardStockBg:
+      'linear-gradient(165deg, #e0f2fe 0%, #93c5fd 35%, #60a5fa 70%, #bae6fd 100%)',
+    artFallbackBg:
+      'linear-gradient(145deg, #2563eb 0%, #1e3a8a 60%, #0f172a 100%)',
+    artFrameBg:
+      'linear-gradient(135deg, #e2e8f0 0%, #94a3b8 42%, #f8fafc 68%, #64748b 100%)',
+    specStripBg:
+      'linear-gradient(90deg, rgba(226,232,240,0.9) 0%, rgba(248,250,252,0.95) 50%, rgba(148,163,184,0.9) 100%)',
+    orbBg:
+      'radial-gradient(circle at 32% 28%, #bae6fd 0%, #2563eb 52%, #1e3a8a 100%)',
+    stageTagBg: 'linear-gradient(180deg, #f4f4f5 0%, #a1a1aa 100%)',
+    shadowTint: 'rgba(59, 130, 246, 0.45)',
+    OrbIcon: Shield,
   },
   utility: {
-    artGradient:
-      'linear-gradient(145deg, #34d399 0%, #10b981 48%, #065f46 100%)',
-    artInnerGlow: 'inset 0 0 22px rgba(167, 243, 208, 0.48)',
-    costBadgeBg:
-      'bg-gradient-to-b from-emerald-300 via-emerald-500 to-emerald-900 border-amber-200 text-white shadow-[0_4px_12px_rgba(16,185,129,0.85)]',
-    shadowTint: 'rgba(16, 185, 129, 0.42)',
-    Icon: Sparkles,
+    cardStockBg:
+      'linear-gradient(165deg, #d1fae5 0%, #6ee7b7 35%, #34d399 70%, #a7f3d0 100%)',
+    artFallbackBg:
+      'linear-gradient(145deg, #059669 0%, #065f46 60%, #022c22 100%)',
+    artFrameBg:
+      'linear-gradient(135deg, #fef08a 0%, #ca8a04 42%, #fde047 68%, #a16207 100%)',
+    specStripBg:
+      'linear-gradient(90deg, rgba(254,240,138,0.85) 0%, rgba(253,224,71,0.95) 50%, rgba(234,179,8,0.85) 100%)',
+    orbBg:
+      'radial-gradient(circle at 32% 28%, #fef08a 0%, #10b981 52%, #064e3b 100%)',
+    stageTagBg: 'linear-gradient(180deg, #f4f4f5 0%, #a1a1aa 100%)',
+    shadowTint: 'rgba(16, 185, 129, 0.45)',
+    OrbIcon: Zap,
   },
 };
 
@@ -85,12 +104,17 @@ export const SkillCard: React.FC<SkillCardProps> = ({
   zIndex = 10,
 }) => {
   const tiltRef = useRef<HTMLDivElement>(null);
-  const theme = SKILL_THEMES[skill.type];
-  const Icon = theme.Icon;
+  const [imgFailed, setImgFailed] = useState(false);
+
+  const theme = TCG_THEMES[skill.type];
+  const OrbIcon = theme.OrbIcon;
+  const meta = getTcgSkillMetadata(skill);
   const hasCost = typeof skill.cost === 'number';
   const isShowcase = interactiveMode === 'showcase';
   const canDrag = !isShowcase && !disabled;
   const renderReflection = showReflection ?? isShowcase;
+  const isMythic = skill.rarity === 'Mythic';
+  const isHoloRarity = skill.rarity === 'Epic' || skill.rarity === 'Mythic';
 
   // Framer Motion 3D Tilt & Rainbow Holographic Foil Values
   const pointerX = useMotionValue(0);
@@ -116,7 +140,7 @@ export const SkillCard: React.FC<SkillCardProps> = ({
   // Dynamic Drop Shadow moving opposite the tilt to simulate overhead lighting
   const shadowOffsetX = useTransform(smoothX, [-0.5, 0.5], [16, -16]);
   const shadowOffsetY = useTransform(smoothY, [-0.5, 0.5], [26, 8]);
-  const dynamicCardShadow = useMotionTemplate`inset 0 0 10px rgba(255, 255, 255, 0.32), inset 0 0 20px rgba(0, 0, 0, 0.55), ${shadowOffsetX}px ${shadowOffsetY}px 30px rgba(0, 0, 0, 0.78), 0 10px 24px ${theme.shadowTint}`;
+  const dynamicCardShadow = useMotionTemplate`inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -1px 0 rgba(0, 0, 0, 0.45), ${shadowOffsetX}px ${shadowOffsetY}px 28px rgba(0, 0, 0, 0.8), 0 8px 22px ${theme.shadowTint}`;
 
   const updateTilt = (clientX: number, clientY: number) => {
     const el = tiltRef.current;
@@ -160,63 +184,182 @@ export const SkillCard: React.FC<SkillCardProps> = ({
     });
   };
 
+  // Classic Pokémon / TCG Golden Outer Border (or Prismatic Gold-Holo for Mythic)
+  const outerBorderGradient = isMythic
+    ? 'linear-gradient(135deg, #fde047 0%, #f59e0b 25%, #fef08a 48%, #f43f5e 72%, #eab308 100%)'
+    : 'linear-gradient(135deg, #facc15 0%, #eab308 35%, #fef08a 52%, #ca8a04 75%, #facc15 100%)';
+
+  const isLongName = skill.name.length > 14;
+
   const renderCardContent = (withInteractiveOverlay: boolean) => (
     <div
-      className="relative w-full h-full rounded-xl overflow-hidden"
-      style={{
-        backgroundImage: `url("${COLORFUL_FRAME_URL}")`,
-        backgroundSize: '100% 100%',
-        backgroundPosition: 'center',
-        backgroundRepeat: 'no-repeat',
-      }}
+      style={{ background: outerBorderGradient }}
+      className="relative w-full h-full rounded-[11px] p-[4px] overflow-hidden shadow-[inset_0_1px_1px_rgba(255,255,255,0.75)]"
     >
-      {/* 1. Art Box: Vibrant Gradient + Centered White Icon inside Top Cutout */}
+      {/* Inner Elemental Card Stock Surface */}
       <div
-        style={{
-          background: theme.artGradient,
-          boxShadow: theme.artInnerGlow,
-        }}
-        className="absolute top-[12%] left-[10%] w-[80%] h-[45%] rounded-md flex items-center justify-center overflow-hidden z-10 pointer-events-none"
+        style={{ background: theme.cardStockBg }}
+        className="relative w-full h-full rounded-[7.5px] border border-zinc-950/45 flex flex-col justify-between overflow-hidden"
       >
+        {/* Subtle Diagonal Card-Stock Micro-Texture */}
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-tr from-black/20 via-transparent to-white/25"
-        />
-        <Icon
-          className="relative w-12 h-12 text-white drop-shadow-[0_4px_12px_rgba(0,0,0,0.45)]"
-          strokeWidth={2.2}
-          aria-hidden="true"
-        />
-      </div>
-
-      {/* 2. Title: Contrasting Gold Text in Top Banner */}
-      <div className="absolute top-[2%] left-0 w-full px-3 text-center z-20 pointer-events-none">
-        <span className="block font-bold text-[10px] tracking-[0.04em] text-amber-200 drop-shadow-[0_1px_3px_rgba(0,0,0,0.98)] leading-tight truncate">
-          {skill.name}
-        </span>
-      </div>
-
-      {/* 3. Description: Dark Espresso Ink inside Bottom Parchment Box */}
-      <div className="absolute bottom-[8%] left-[10%] w-[80%] h-[27%] flex items-center justify-center px-1.5 z-20 pointer-events-none">
-        <p className="w-full text-center text-sm font-bold leading-[1.15] text-[#2c1a0e] line-clamp-3">
-          {skill.effect}
-        </p>
-      </div>
-
-      {/* 4. Holographic Rainbow Foil Sheen sweeping with X/Y Tilt */}
-      {withInteractiveOverlay && (
-        <motion.div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-30"
           style={{
             backgroundImage:
-              'linear-gradient(115deg, transparent 15%, rgba(255, 0, 255, 0.42) 28%, rgba(0, 255, 255, 0.44) 40%, rgba(255, 235, 59, 0.35) 50%, transparent 64%)',
-            backgroundSize: '260% 260%',
-            backgroundPosition: rainbowBackgroundPosition,
-            mixBlendMode: 'color-dodge',
+              'repeating-linear-gradient(135deg, rgba(255,255,255,0.12) 0px, rgba(255,255,255,0.12) 2px, transparent 2px, transparent 6px)',
           }}
+          className="pointer-events-none absolute inset-0 z-0"
         />
-      )}
+
+        {/* 1. TCG HEADER: Stage Plate + Name + Cost & Elemental Orb */}
+        <div className="relative z-10 flex items-center justify-between gap-[2px] px-1 pt-[3px] pb-[2px] pointer-events-none">
+          <div className="flex items-center gap-[3px] min-w-0">
+            <span
+              style={{ background: theme.stageTagBg }}
+              className="shrink-0 px-[2.5px] py-[1px] rounded-[2px] border border-zinc-800/60 text-[4.5px] font-black tracking-tight text-zinc-950 leading-none shadow-xs"
+            >
+              {meta.stageTag}
+            </span>
+            <span
+              className={`font-extrabold tracking-[-0.025em] text-zinc-950 leading-none truncate ${
+                isLongName ? 'text-[6.75px]' : 'text-[7.5px]'
+              }`}
+            >
+              {skill.name}
+            </span>
+          </div>
+
+          <div className="shrink-0 flex items-center gap-[2px]">
+            {hasCost && (
+              <span className="font-crest text-[9.5px] font-extrabold tabular-nums text-zinc-950 leading-none">
+                {skill.cost}
+              </span>
+            )}
+            <span
+              style={{ background: theme.orbBg }}
+              className="w-3 h-3 rounded-full border border-zinc-950/60 shadow-[inset_0_1px_1px_rgba(255,255,255,0.75)] flex items-center justify-center shrink-0"
+            >
+              <OrbIcon
+                className="w-[7px] h-[7px] text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]"
+                strokeWidth={2.5}
+                aria-hidden="true"
+              />
+            </span>
+          </div>
+        </div>
+
+        {/* 2. GOLD-BEVELED 4:3 ILLUSTRATION WINDOW */}
+        <div
+          style={{ background: theme.artFrameBg }}
+          className="relative z-10 mx-1 p-[2px] rounded-[4px] shadow-[0_2px_4px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.7)] pointer-events-none"
+        >
+          <div
+            style={{ background: theme.artFallbackBg }}
+            className="relative w-full aspect-[4/3] rounded-[2px] overflow-hidden border border-zinc-950/75"
+          >
+            {!imgFailed ? (
+              <img
+                src={meta.artworkUrl}
+                alt={skill.name}
+                referrerPolicy="no-referrer"
+                draggable={false}
+                onError={() => setImgFailed(true)}
+                className="w-full h-full object-cover object-center select-none"
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center">
+                <OrbIcon className="w-8 h-8 text-white/90" aria-hidden="true" />
+              </div>
+            )}
+
+            {/* Subtle Gloss Vignette & Holo Artwork Glaze */}
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-gradient-to-tr from-black/25 via-transparent to-white/15"
+            />
+            {withInteractiveOverlay && isHoloRarity && (
+              <motion.div
+                aria-hidden="true"
+                className="absolute inset-0"
+                style={{
+                  backgroundImage:
+                    'linear-gradient(120deg, transparent 15%, rgba(255, 255, 255, 0.45) 30%, rgba(56, 189, 248, 0.35) 42%, rgba(250, 204, 21, 0.35) 54%, transparent 68%)',
+                  backgroundSize: '240% 240%',
+                  backgroundPosition: rainbowBackgroundPosition,
+                  mixBlendMode: 'overlay',
+                }}
+              />
+            )}
+          </div>
+        </div>
+
+        {/* 3. CLASSIC POKÉMON TCG METALLIC SPEC RIBBON */}
+        <div
+          style={{ background: theme.specStripBg }}
+          className="relative z-10 mx-1.5 mt-[2px] px-1 py-[1px] rounded-[2px] border border-zinc-900/25 shadow-xs pointer-events-none"
+        >
+          <p className="text-[5px] font-bold uppercase tracking-[0.02em] text-zinc-900 text-center leading-none truncate">
+            NO. {meta.collectorNumber} · {meta.typeLabel} · {meta.rarityLabel}
+          </p>
+        </div>
+
+        {/* 4. MOVE / ATTACK RULES SECTION */}
+        <div className="relative z-10 flex-1 mx-1 my-[3px] px-1.5 py-[3px] rounded-[4px] bg-white/55 border border-zinc-950/15 flex flex-col justify-center gap-[2px] pointer-events-none">
+          <div className="flex items-center justify-between gap-1">
+            <div className="flex items-center gap-[2px] min-w-0">
+              <div className="flex items-center gap-[1.5px] shrink-0">
+                {Array.from({ length: meta.energyOrbCount }).map((_, idx) => (
+                  <span
+                    key={idx}
+                    style={{ background: theme.orbBg }}
+                    className="w-[9px] h-[9px] rounded-full border border-zinc-950/60 flex items-center justify-center"
+                  >
+                    <OrbIcon
+                      className="w-[5.5px] h-[5.5px] text-white"
+                      strokeWidth={2.5}
+                      aria-hidden="true"
+                    />
+                  </span>
+                ))}
+              </div>
+              <span className="text-[7.5px] font-black tracking-tight text-zinc-950 leading-none truncate ml-[2px]">
+                {meta.moveLabel}
+              </span>
+            </div>
+            <span className="font-crest text-[9.5px] font-black tabular-nums text-zinc-950 leading-none shrink-0">
+              {meta.impactStat}
+            </span>
+          </div>
+          <div className="h-[1px] w-full bg-zinc-950/15" />
+          <p className="text-[7px] font-bold leading-[1.15] text-zinc-900 line-clamp-2 text-left">
+            {skill.effect}
+          </p>
+        </div>
+
+        {/* 5. COLLECTOR FOOTER STRIP */}
+        <div className="relative z-10 px-1.5 pb-[3px] pt-[1px] border-t border-zinc-950/20 flex items-center justify-between text-[5px] font-extrabold uppercase tracking-[0.03em] text-zinc-900/85 tabular-nums pointer-events-none">
+          <span>THE TIDE · {meta.collectorNumber}</span>
+          <span>
+            {meta.raritySymbol} {meta.rarityLabel}
+          </span>
+        </div>
+
+        {/* 6. FULL-CARD HOLOGRAPHIC RAINBOW FOIL SHEEN */}
+        {withInteractiveOverlay && (
+          <motion.div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-30"
+            style={{
+              backgroundImage: isHoloRarity
+                ? 'linear-gradient(115deg, transparent 15%, rgba(255, 0, 255, 0.34) 28%, rgba(0, 255, 255, 0.36) 40%, rgba(255, 235, 59, 0.32) 50%, transparent 64%)'
+                : 'linear-gradient(115deg, transparent 22%, rgba(255, 255, 255, 0.38) 34%, rgba(255, 255, 255, 0.14) 45%, transparent 56%)',
+              backgroundSize: '260% 260%',
+              backgroundPosition: rainbowBackgroundPosition,
+              mixBlendMode: 'color-dodge',
+            }}
+          />
+        )}
+      </div>
     </div>
   );
 
@@ -305,7 +448,7 @@ export const SkillCard: React.FC<SkillCardProps> = ({
         transformOrigin: isShowcase ? 'center center' : 'bottom center',
         perspective: '1000px',
       }}
-      className={`relative w-32 h-44 aspect-[5/7] shrink-0 select-none focus-visible:outline-none ${
+      className={`relative w-32 h-44 aspect-[5/7] shrink-0 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-[11px] ${
         isShowcase
           ? 'cursor-pointer'
           : canDrag
@@ -320,21 +463,11 @@ export const SkillCard: React.FC<SkillCardProps> = ({
           rotateX,
           rotateY,
           transformStyle: 'preserve-3d',
-          border: '1px solid rgba(255, 255, 255, 0.22)',
           boxShadow: dynamicCardShadow,
         }}
-        className="relative w-full h-full rounded-xl overflow-visible will-change-transform"
+        className="relative w-full h-full rounded-[11px] overflow-visible will-change-transform"
       >
         {renderCardContent(true)}
-
-        {/* Mana Cost Jewel Badge */}
-        {hasCost && (
-          <div
-            className={`absolute -top-1.5 -right-1.5 z-40 w-6 h-6 rounded-full border-2 flex items-center justify-center font-crest text-xs font-extrabold tabular-nums leading-none ${theme.costBadgeBg}`}
-          >
-            {skill.cost}
-          </div>
-        )}
       </motion.div>
 
       {/* Blurred Glossy Table Reflection (Showcase / Deck View) */}

@@ -12,6 +12,7 @@ import {
   Plus,
   Scale,
   Shield,
+  Skull,
   Sparkles,
   Sword,
   Swords,
@@ -20,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { CharacterCard } from './CharacterCard';
+import { CharacterStoreSection } from './CharacterStoreSection';
 import { OrvSystemWindow } from './OrvSystemWindow';
 import { PackOpening } from './PackOpening';
 import { SkillCard } from './SkillCard';
@@ -29,14 +31,19 @@ import {
   PrimaryType,
   SkillCardData,
 } from '../types';
+import { CustomCharacterInput } from '../utils/characterStore';
 
 const DECK_BG_URL =
   '/assets/aistudio/A_vibrant_abstract_background_for_a_mobile_card_game_UI_smoo_c0cb7a0c.jpg';
 
 type DashboardTab = 'home' | 'deck' | 'market' | 'spectate';
+type MarketFilter = 'all' | 'packs' | 'characters' | 'custom';
 
 interface DashboardProps {
   character: Character;
+  ownedCharacterIds: string[];
+  customCharacters: Character[];
+  allOwnedCharacters: Character[];
   username: string;
   coins: number;
   xp: number;
@@ -55,7 +62,13 @@ interface DashboardProps {
   onBuyListing: (listingId: string) => void;
   onToggleDeckCard: (cardId: string) => void;
   onOpenPack: () => Promise<SkillCardData[]> | SkillCardData[];
+  onPurchaseCharacter: (characterId: string) => { ok: boolean; message: string };
+  onEquipCharacter: (characterId: string) => void;
+  onCreateCustomCharacter: (
+    input: CustomCharacterInput
+  ) => { ok: boolean; message: string };
   onFindMatch: () => void;
+  onHuntMonster: () => void;
 }
 
 const SPOTLIGHT_BY_TYPE: Record<PrimaryType, string> = {
@@ -220,6 +233,9 @@ const AscensionProtocol: React.FC<AscensionProtocolProps> = ({
 
 export const Dashboard: React.FC<DashboardProps> = ({
   character,
+  ownedCharacterIds,
+  customCharacters,
+  allOwnedCharacters,
   username,
   coins,
   xp,
@@ -238,9 +254,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onBuyListing,
   onToggleDeckCard,
   onOpenPack,
+  onPurchaseCharacter,
+  onEquipCharacter,
+  onCreateCustomCharacter,
   onFindMatch,
+  onHuntMonster,
 }) => {
   const [activeTab, setActiveTab] = useState<DashboardTab>('home');
+  const [marketFilter, setMarketFilter] = useState<MarketFilter>('all');
   const [tabBounceKey, setTabBounceKey] = useState<Record<DashboardTab, number>>({
     home: 0,
     deck: 0,
@@ -593,30 +614,56 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   coins={coins}
                 />
 
-                {/* 3. FIND MATCH BUTTON (iOS 27 LIQUID GLASS) */}
-                <motion.button
-                  type="button"
-                  style={{
-                    boxShadow:
-                      'inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 20px rgba(255, 255, 255, 0.2)',
-                  }}
-                  whileHover={{
-                    scale: 1.02,
-                    boxShadow:
-                      'inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 0 28px rgba(255, 255, 255, 0.35)',
-                  }}
-                  whileTap={{ scale: 0.95 }}
-                  transition={{ duration: 0.16, ease: 'easeOut' }}
-                  onClick={onFindMatch}
-                  className="group relative overflow-hidden w-full rounded-full bg-white/20 backdrop-blur-lg border border-white/40 py-4 text-white text-sm font-bold tracking-wider uppercase inline-flex items-center justify-center gap-2.5 shadow-[0_0_20px_rgba(255,255,255,0.2)] transition-colors hover:bg-white/25 cursor-pointer"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 -left-full w-1/2 bg-gradient-to-r from-transparent via-white/30 to-transparent skew-x-[-20deg] group-hover:translate-x-[320%] transition-transform duration-700 ease-out"
-                  />
-                  <Swords className="relative z-10 w-4 h-4 shrink-0 text-white" aria-hidden="true" />
-                  <span className="relative z-10">FIND MATCH</span>
-                </motion.button>
+                {/* 3. BATTLE MODE BUTTONS: PVP DUEL & PVM MONSTER HUNT */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <motion.button
+                    type="button"
+                    style={{
+                      boxShadow:
+                        'inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 20px rgba(255, 255, 255, 0.18)',
+                    }}
+                    whileHover={{
+                      scale: 1.02,
+                      boxShadow:
+                        'inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 0 28px rgba(255, 255, 255, 0.35)',
+                    }}
+                    whileTap={{ scale: 0.96 }}
+                    transition={{ duration: 0.16, ease: 'easeOut' }}
+                    onClick={onFindMatch}
+                    className="group relative overflow-hidden w-full rounded-full bg-white/20 backdrop-blur-lg border border-white/40 py-3.5 px-3 text-white text-xs font-bold tracking-wider uppercase inline-flex items-center justify-center gap-2 transition-colors hover:bg-white/25 cursor-pointer whitespace-nowrap"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 -left-full w-1/2 bg-gradient-to-r from-transparent via-white/30 to-transparent skew-x-[-20deg] group-hover:translate-x-[320%] transition-transform duration-700 ease-out"
+                    />
+                    <Swords className="relative z-10 w-4 h-4 shrink-0 text-white" aria-hidden="true" />
+                    <span className="relative z-10">FIND MATCH</span>
+                  </motion.button>
+
+                  <motion.button
+                    type="button"
+                    style={{
+                      boxShadow:
+                        'inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 20px rgba(244, 63, 94, 0.28)',
+                    }}
+                    whileHover={{
+                      scale: 1.02,
+                      boxShadow:
+                        'inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 0 28px rgba(244, 63, 94, 0.45)',
+                    }}
+                    whileTap={{ scale: 0.96 }}
+                    transition={{ duration: 0.16, ease: 'easeOut' }}
+                    onClick={onHuntMonster}
+                    className="group relative overflow-hidden w-full rounded-full bg-rose-950/65 backdrop-blur-lg border border-rose-400/55 py-3.5 px-3 text-rose-100 text-xs font-bold tracking-wider uppercase inline-flex items-center justify-center gap-2 transition-colors hover:bg-rose-900/70 cursor-pointer whitespace-nowrap"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 -left-full w-1/2 bg-gradient-to-r from-transparent via-rose-200/25 to-transparent skew-x-[-20deg] group-hover:translate-x-[320%] transition-transform duration-700 ease-out"
+                    />
+                    <Skull className="relative z-10 w-4 h-4 shrink-0 text-rose-300" aria-hidden="true" />
+                    <span className="relative z-10">PVM HUNT</span>
+                  </motion.button>
+                </div>
               </motion.div>
             )}
 
@@ -627,88 +674,150 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.18 }}
-                className="flex-1 flex flex-col gap-3 py-1 overflow-y-auto no-scrollbar"
+                className="flex-1 flex flex-col gap-3.5 py-1 overflow-y-auto no-scrollbar pb-4"
               >
-                {/* DOKKAEBI BAGS (PHYSICS PACK OPENING) */}
-                <PackOpening
-                  onRipPack={onOpenPack}
-                  onInspectCard={(card) => {
-                    setDeckActionNotice(null);
-                    setSelectedDeckCard(card);
-                  }}
-                />
-
-                <div className="px-1 pt-1">
-                  <h2 className="text-xs font-black tracking-[0.2em] uppercase text-white/80">
-                    P2P MARKET
-                  </h2>
-                  <p className="text-[11px] text-white/55">
-                    Star Stream exchange ·{' '}
-                    <span className="font-black italic text-white">
-                      {coins.toLocaleString()}
-                    </span>{' '}
-                    coins
-                  </p>
+                {/* STORE CATEGORY TABS */}
+                <div
+                  role="tablist"
+                  aria-label="Store categories"
+                  className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-white/[0.06] border border-white/15 shrink-0"
+                >
+                  {(
+                    [
+                      { id: 'all', label: 'All' },
+                      { id: 'packs', label: 'Skill Pack' },
+                      { id: 'characters', label: 'Characters' },
+                      { id: 'custom', label: 'Custom' },
+                    ] as const
+                  ).map(({ id, label }) => {
+                    const isSelected = marketFilter === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isSelected}
+                        onClick={() => setMarketFilter(id)}
+                        className={`min-h-[32px] px-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                          isSelected
+                            ? 'bg-white text-black'
+                            : 'text-white/65 hover:text-white'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
                 </div>
 
-                {marketNotice && (
-                  <div className="rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-[11px] font-medium text-cyan-200">
-                    {marketNotice}
-                  </div>
+                {/* DOKKAEBI BAGS (SKILL CARD PACK) */}
+                {(marketFilter === 'all' || marketFilter === 'packs') && (
+                  <PackOpening
+                    onRipPack={onOpenPack}
+                    onInspectCard={(card) => {
+                      setDeckActionNotice(null);
+                      setSelectedDeckCard(card);
+                    }}
+                  />
                 )}
 
-                <div className="space-y-2">
-                  {isLoadingListings ? (
-                    <div className="rounded-2xl bg-white/5 border border-white/15 p-4 text-center text-xs text-white/60">
-                      Loading active Star Stream listings...
+                {/* CHARACTER CARDS (10 COINS) & CUSTOM CHARACTER FORGE (10 COINS) */}
+                {(marketFilter === 'all' ||
+                  marketFilter === 'characters' ||
+                  marketFilter === 'custom') && (
+                  <CharacterStoreSection
+                    coins={coins}
+                    playerLevel={character.level}
+                    ownedIds={ownedCharacterIds}
+                    customCharacters={customCharacters}
+                    activeCharacterId={character.id}
+                    showCatalog={
+                      marketFilter === 'all' || marketFilter === 'characters'
+                    }
+                    showCustomForge={
+                      marketFilter === 'all' || marketFilter === 'custom'
+                    }
+                    onPurchaseCharacter={onPurchaseCharacter}
+                    onEquipCharacter={onEquipCharacter}
+                    onCreateCustomCharacter={onCreateCustomCharacter}
+                  />
+                )}
+
+                {(marketFilter === 'all' || marketFilter === 'packs') && (
+                  <>
+                    <div className="px-1 pt-1">
+                      <h2 className="text-xs font-black tracking-[0.2em] uppercase text-white/80">
+                        P2P MARKET
+                      </h2>
+                      <p className="text-[11px] text-white/55">
+                        Star Stream exchange ·{' '}
+                        <span className="font-black italic text-white">
+                          {coins.toLocaleString()}
+                        </span>{' '}
+                        coins
+                      </p>
                     </div>
-                  ) : marketListings.length === 0 ? (
-                    <div className="rounded-2xl bg-white/5 border border-white/15 p-4 text-center text-xs text-white/60">
-                      No active P2P card listings found in market_listings.
-                    </div>
-                  ) : (
-                    marketListings.map((listing) => {
-                      const canAfford = coins >= listing.price;
-                      const isBuying = buyingListingId === listing.id;
-                      return (
-                        <div
-                          key={listing.id}
-                          className="w-full text-left rounded-2xl bg-white/10 backdrop-blur-xl border border-white/20 p-3 flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <span className="block text-sm font-black tracking-wide uppercase text-white truncate">
-                              {listing.card.name}
-                            </span>
-                            <span className="block text-[11px] font-medium text-cyan-300">
-                              {listing.card.effect}
-                            </span>
-                            <span className="block text-[10px] text-white/50 mt-0.5">
-                              Seller: {listing.seller}
-                            </span>
-                          </div>
-                          <div className="shrink-0 flex flex-col items-end gap-1.5">
-                            <span className="text-sm font-black italic text-amber-300 tabular-nums flex items-center gap-1">
-                              <Coins className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-                              {listing.price.toLocaleString()}
-                            </span>
-                            <button
-                              type="button"
-                              disabled={!canAfford || isBuying}
-                              onClick={() => onBuyListing(listing.id)}
-                              className={`text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                                canAfford
-                                  ? 'bg-white text-black hover:bg-zinc-200'
-                                  : 'bg-white/10 border border-white/20 text-white/60'
-                              }`}
-                            >
-                              {isBuying ? 'Buying...' : 'Buy'}
-                            </button>
-                          </div>
+
+                    {marketNotice && (
+                      <div className="rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-[11px] font-medium text-cyan-200">
+                        {marketNotice}
+                      </div>
+                    )}
+
+                    <div className="space-y-2">
+                      {isLoadingListings ? (
+                        <div className="rounded-2xl bg-white/5 border border-white/15 p-4 text-center text-xs text-white/60">
+                          Loading active Star Stream listings...
                         </div>
-                      );
-                    })
-                  )}
-                </div>
+                      ) : marketListings.length === 0 ? (
+                        <div className="rounded-2xl bg-white/5 border border-white/15 p-4 text-center text-xs text-white/60">
+                          No active P2P card listings found in market_listings.
+                        </div>
+                      ) : (
+                        marketListings.map((listing) => {
+                          const canAfford = coins >= listing.price;
+                          const isBuying = buyingListingId === listing.id;
+                          return (
+                            <div
+                              key={listing.id}
+                              className="w-full text-left rounded-2xl bg-white/10 backdrop-blur-xl border border-white/20 p-3 flex items-center justify-between gap-3"
+                            >
+                              <div className="min-w-0">
+                                <span className="block text-sm font-black tracking-wide uppercase text-white truncate">
+                                  {listing.card.name}
+                                </span>
+                                <span className="block text-[11px] font-medium text-cyan-300">
+                                  {listing.card.effect}
+                                </span>
+                                <span className="block text-[10px] text-white/50 mt-0.5">
+                                  Seller: {listing.seller}
+                                </span>
+                              </div>
+                              <div className="shrink-0 flex flex-col items-end gap-1.5">
+                                <span className="text-sm font-black italic text-amber-300 tabular-nums flex items-center gap-1">
+                                  <Coins className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                                  {listing.price.toLocaleString()}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={!canAfford || isBuying}
+                                  onClick={() => onBuyListing(listing.id)}
+                                  className={`text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                                    canAfford
+                                      ? 'bg-white text-black hover:bg-zinc-200'
+                                      : 'bg-white/10 border border-white/20 text-white/60'
+                                  }`}
+                                >
+                                  {isBuying ? 'Buying...' : 'Buy'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </>
+                )}
               </motion.div>
             )}
 
@@ -1020,18 +1129,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <CharacterCard character={character} stats={character.stats} />
                 </div>
 
-                {/* Full Lore & All 6 Stats Panel */}
+                {/* Full Lore, Owned Switcher & All 6 Stats Panel */}
                 <div className="mt-4 w-full rounded-2xl bg-white/10 backdrop-blur-xl border border-white/20 p-4 text-left">
-                  <div className="flex items-baseline justify-between gap-2 mb-1.5">
+                  <div className="flex items-baseline justify-between gap-2 mb-1">
                     <h3 className="font-crest text-lg font-extrabold uppercase tracking-wider text-white">
                       {character.name}
                     </h3>
-                    <span className="text-[11px] font-black italic text-red-400">
+                    <span className="text-[11px] font-black italic text-red-400 shrink-0">
                       PRIMARY: {character.primaryType}
                     </span>
                   </div>
+                  {character.title && (
+                    <p className="text-[11px] font-semibold text-white/60 mb-1.5">
+                      {character.title}
+                      {character.isCustom ? ' · Custom Card' : ''}
+                    </p>
+                  )}
                   <p className="text-xs text-white/75 leading-relaxed mb-3">
-                    Forged inside the sunken abyssal rift, Kaelen channels crimson aura into relentless vanguard strikes. Legends say his blade shatters enemy guards before a second breath is drawn.
+                    {character.lore ??
+                      'A Star Stream contender ready to enter tactical scenario duels.'}
                   </p>
                   <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-white/15 text-xs tabular-nums">
                     {(
@@ -1057,6 +1173,33 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       </div>
                     ))}
                   </div>
+
+                  {allOwnedCharacters.length > 1 && (
+                    <div className="mt-3 pt-2.5 border-t border-white/15">
+                      <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/55 mb-2">
+                        Switch Owned Contender
+                      </p>
+                      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                        {allOwnedCharacters.map((ownedChar) => {
+                          const isCurrent = ownedChar.id === character.id;
+                          return (
+                            <button
+                              key={ownedChar.id}
+                              type="button"
+                              onClick={() => onEquipCharacter(ownedChar.id)}
+                              className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                                isCurrent
+                                  ? 'bg-white text-black'
+                                  : 'bg-white/10 border border-white/20 text-white/80 hover:bg-white/20'
+                              }`}
+                            >
+                              {ownedChar.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </motion.div>
             </motion.div>

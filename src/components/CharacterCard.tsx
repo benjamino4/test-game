@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   motion,
   useMotionTemplate,
@@ -7,7 +7,12 @@ import {
   useSpring,
   useTransform,
 } from 'motion/react';
-import { Character, PlayerStats, PrimaryType } from '../types';
+import {
+  CHARACTER_VARIANT_STYLES,
+  DEFAULT_VARIANT_BY_TYPE,
+} from '../data/characters';
+import { Character, PlayerStats } from '../types';
+import { shouldHideMonsterInfo } from '../utils/pvmEngine';
 
 const CHARACTER_FRAME_URL =
   '/assets/aistudio/A_blank_premium_trading_card_template_die-cut_crest_shape_wi_c0c950f2.jpg';
@@ -15,15 +20,6 @@ const CHARACTER_FRAME_URL =
 // Matches the metallic crest border silhouette of the 832x1248 card template
 const CREST_FRAME_CLIP_PATH =
   'polygon(4.5% 7%, 9% 3.2%, 42.5% 3.2%, 50% 9.5%, 57.5% 3.2%, 91% 3.2%, 95.5% 7%, 95.5% 88.5%, 89.5% 93.8%, 56% 95.4%, 50% 98%, 44% 95.4%, 10.5% 93.8%, 4.5% 88.5%)';
-
-const AMBIENT_GLOW_BY_TYPE: Record<PrimaryType, string> = {
-  STR: 'rgba(220, 38, 38, 0.6)',
-  AGI: 'rgba(56, 189, 248, 0.52)',
-  WIS: 'rgba(168, 85, 247, 0.52)',
-  VIT: 'rgba(16, 185, 129, 0.52)',
-  CHA: 'rgba(245, 158, 11, 0.52)',
-  LUK: 'rgba(236, 72, 153, 0.52)',
-};
 
 interface CharacterCardProps {
   character: Character;
@@ -42,8 +38,16 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
   const cardRef = useRef<HTMLDivElement>(null);
   const prefersReducedMotion = useReducedMotion();
 
-  const ambientGlow = AMBIENT_GLOW_BY_TYPE[character.primaryType];
+  useEffect(() => {
+    setImageFailed(false);
+  }, [character.imageUrl]);
+
+  const variantKey =
+    character.variant ?? DEFAULT_VARIANT_BY_TYPE[character.primaryType];
+  const variantStyle = CHARACTER_VARIANT_STYLES[variantKey];
+  const ambientGlow = variantStyle.glow;
   const activeStats = stats ?? character.stats;
+  const maskHiddenInfo = shouldHideMonsterInfo(character);
 
   // Framer Motion 3D Tilt Tracking (normalized -0.5 to 0.5)
   const mouseX = useMotionValue(0);
@@ -101,18 +105,25 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
   };
 
   const leftStats = [
-    { label: 'STR', value: activeStats.str },
-    { label: 'AGI', value: activeStats.agi },
-    { label: 'WIS', value: activeStats.wis },
+    { label: 'STR', value: maskHiddenInfo ? '??' : activeStats.str },
+    { label: 'AGI', value: maskHiddenInfo ? '??' : activeStats.agi },
+    { label: 'WIS', value: maskHiddenInfo ? '??' : activeStats.wis },
   ];
 
   const rightStats = [
-    { label: 'VIT', value: activeStats.vit },
-    { label: 'CHA', value: activeStats.cha },
-    { label: 'LUK', value: activeStats.luk },
+    { label: 'VIT', value: maskHiddenInfo ? '??' : activeStats.vit },
+    { label: 'CHA', value: maskHiddenInfo ? '??' : activeStats.cha },
+    { label: 'LUK', value: maskHiddenInfo ? '??' : activeStats.luk },
   ];
 
   const showImage = Boolean(character.imageUrl) && !imageFailed;
+  const topRightBadgeLabel = character.isMonster
+    ? (character.monsterTier ?? 'MONSTER').toUpperCase()
+    : character.isCustom
+      ? 'CUSTOM'
+      : variantKey === 'prismatic'
+        ? 'MYTHIC'
+        : null;
 
   const renderCardBody = (withGlare = false) => (
     <div
@@ -124,19 +135,47 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
         backgroundRepeat: 'no-repeat',
       }}
     >
+      {/* Unique Character Frame Aura Tint Clipped to Crest Silhouette */}
+      {variantKey !== 'obsidian' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[5]"
+          style={{
+            clipPath: CREST_FRAME_CLIP_PATH,
+            background: variantStyle.tintOverlay,
+            mixBlendMode: 'color',
+          }}
+        />
+      )}
+
       {/* Top-Left Level / Overall Rating */}
       <div className="absolute top-[10%] left-[12.5%] z-20 inline-flex flex-col items-center pointer-events-none">
         <span className="font-crest italic text-[19cqw] font-extrabold leading-[0.8] tracking-tight tabular-nums text-white drop-shadow-[0_3px_10px_rgba(0,0,0,0.98)] pr-[1.5cqw]">
-          {character.level}
+          {maskHiddenInfo ? '??' : character.level}
         </span>
         <div className="mt-[1.8cqw] w-[11cqw] h-[2px] bg-white/90" />
-        <span className="mt-[1.4cqw] font-crest italic text-[7.4cqw] font-bold tracking-[0.14em] leading-none text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.98)]">
+        <span
+          className={`mt-[1.4cqw] font-crest italic text-[7.4cqw] font-bold tracking-[0.14em] leading-none drop-shadow-[0_2px_8px_rgba(0,0,0,0.98)] ${variantStyle.statAccentClass}`}
+        >
           {character.primaryType}
         </span>
       </div>
 
+      {/* Top-Right Monster / Custom / Variant Crest Tag */}
+      {topRightBadgeLabel && (
+        <div className="absolute top-[10.6%] right-[19.5%] z-20 pointer-events-none">
+          <span
+            className={`px-[1.8cqw] py-[0.5cqw] rounded-[1.2cqw] bg-black/75 border border-white/20 font-crest text-[3.8cqw] font-extrabold uppercase tracking-[0.1em] drop-shadow-[0_2px_6px_rgba(0,0,0,0.98)] ${variantStyle.badgeTextClass}`}
+          >
+            {topRightBadgeLabel}
+          </span>
+        </div>
+      )}
+
       {/* Center Character Art Slot */}
-      <div className="absolute top-[16%] left-[21%] right-[21%] bottom-[38%] z-10 overflow-hidden border border-white/15 bg-black/55 shadow-[inset_0_0_24px_rgba(0,0,0,0.9)] pointer-events-none">
+      <div
+        className={`absolute top-[16%] left-[21%] right-[21%] bottom-[38%] z-10 overflow-hidden border ${variantStyle.borderAccentClass} bg-black/55 shadow-[inset_0_0_24px_rgba(0,0,0,0.9)] pointer-events-none`}
+      >
         {showImage ? (
           <>
             <img
@@ -144,6 +183,11 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
               alt={character.name}
               referrerPolicy="no-referrer"
               onError={() => setImageFailed(true)}
+              style={
+                character.imageScale
+                  ? { transform: `scale(${character.imageScale})` }
+                  : undefined
+              }
               className="w-full h-full object-cover object-top"
             />
             <div
@@ -169,7 +213,13 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
       {/* Bottom Dark Panel: Character Name & Stats */}
       <div className="absolute top-[67%] bottom-[10.5%] left-[11%] right-[11%] z-20 flex flex-col justify-between px-[3.5%] pt-[1.2cqw] pb-[0.8cqw] pointer-events-none">
         <div className="text-center border-b border-white/20 pb-[1.2cqw]">
-          <h2 className="font-crest text-[6.8cqw] font-extrabold tracking-[0.1em] uppercase text-white leading-none truncate drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
+          <h2
+            className={`font-crest font-extrabold uppercase text-white leading-none truncate drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] ${
+              character.name.length > 15
+                ? 'text-[5.5cqw] tracking-[0.06em]'
+                : 'text-[6.8cqw] tracking-[0.1em]'
+            }`}
+          >
             {character.name}
           </h2>
         </div>
@@ -190,7 +240,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                 >
                   <span
                     className={`font-crest text-[4.8cqw] font-bold tracking-[0.1em] leading-none ${
-                      isPrimary ? 'text-red-400' : 'text-zinc-400'
+                      isPrimary ? variantStyle.statAccentClass : 'text-zinc-400'
                     }`}
                   >
                     {stat.label}
@@ -213,7 +263,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                 >
                   <span
                     className={`font-crest text-[4.8cqw] font-bold tracking-[0.1em] leading-none ${
-                      isPrimary ? 'text-red-400' : 'text-zinc-400'
+                      isPrimary ? variantStyle.statAccentClass : 'text-zinc-400'
                     }`}
                   >
                     {stat.label}
