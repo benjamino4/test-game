@@ -81,7 +81,7 @@ export const ExchangeSection: React.FC<ExchangeSectionProps> = ({
   return (
     <div className="flex-1 flex flex-col gap-3 py-1 overflow-y-auto no-scrollbar pb-4">
       {/* Sticky Top Back Bar */}
-      <div className="sticky top-0 z-20 -mx-1 px-1 py-1.5 bg-black/85 backdrop-blur-md flex items-center justify-between gap-2 border-b border-white/10">
+      <div className="sticky top-0 z-20 -mx-1 px-1 py-1.5 bg-black/92 flex items-center justify-between gap-2 border-b border-white/10">
         <button
           type="button"
           onClick={onBack}
@@ -412,7 +412,7 @@ export const ExchangeSection: React.FC<ExchangeSectionProps> = ({
                   return (
                     <div
                       key={listing.id}
-                      className="w-full text-left rounded-2xl bg-white/10 backdrop-blur-xl border border-white/20 p-3 space-y-2.5"
+                      className="w-full text-left rounded-2xl bg-white/10 border border-white/20 p-3 space-y-2.5 offscreen-auto"
                     >
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0">

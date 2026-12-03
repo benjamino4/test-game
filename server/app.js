@@ -9,17 +9,24 @@ import {
 import {
   acknowledgeForcedScenario,
   addCustomCategory,
+  addCustomMonster,
   addCustomScenario,
   addCustomSkillCard,
+  addSystemEvent,
   deleteCustomCategory,
+  deleteCustomMonster,
   deleteCustomScenario,
   deleteCustomSkillCard,
+  deleteSystemEvent,
   getFullAdminState,
   getPublicGameConfig,
+  recordPlayerTelemetry,
   resetAllGodConfig,
   setForcedMonster,
   triggerScenarioByIdOrName,
   updateEngineConfig,
+  updateStudySettings,
+  updateSystemOverride,
   updateUiConfig,
 } from './gameConfigStore.js';
 import { executeAdminBotCommand, sendTelegramAdminReply } from './adminBot.js';
@@ -27,6 +34,29 @@ import { renderAdminBotConsoleHtml } from './adminConsoleHtml.js';
 
 function getAdminSecret() {
   return process.env.ADMIN_BOT_SECRET || 'tide-god-admin';
+}
+
+function getForgeMasterKey() {
+  return process.env.ADMIN_FORGE_KEY || process.env.ADMIN_BOT_SECRET || 'DOKKAEBI_MASTER_KEY';
+}
+
+function getConfiguredAdminIds() {
+  const fromEnv = String(process.env.ADMIN_TELEGRAM_IDS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const chatId = process.env.TELEGRAM_ADMIN_CHAT_ID
+    ? String(process.env.TELEGRAM_ADMIN_CHAT_ID).trim()
+    : '';
+  return new Set(['tg-admin-dokkaebi', 'admin-dokkaebi-01', ...fromEnv, ...(chatId ? [chatId] : [])]);
+}
+
+function isAdminIdentity(telegramId, playerId) {
+  const adminIds = getConfiguredAdminIds();
+  return (
+    (typeof telegramId === 'string' && adminIds.has(telegramId.trim())) ||
+    (typeof playerId === 'string' && adminIds.has(playerId.trim()))
+  );
 }
 
 function safeEqualString(a, b) {
@@ -40,6 +70,23 @@ function requireAdminToken(req, res, next) {
   const supplied = req.headers['x-admin-token'] || '';
   if (!safeEqualString(supplied, getAdminSecret())) {
     return res.status(401).json({ error: 'Invalid Admin Bot passcode.' });
+  }
+  return next();
+}
+
+function extractBearerToken(req) {
+  const auth = String(req.headers.authorization || '').trim();
+  if (!auth.toLowerCase().startsWith('bearer ')) return '';
+  return auth.slice(7).trim();
+}
+
+function requireAdminBearerToken(req, res, next) {
+  const token = extractBearerToken(req);
+  if (!token || !safeEqualString(token, getForgeMasterKey())) {
+    return res.status(401).json({
+      error: 'Unauthorized: Invalid or missing Dokkaebi Master Key.',
+      code: 'ADMIN_FORGE_UNAUTHORIZED',
+    });
   }
   return next();
 }
@@ -262,6 +309,12 @@ export function createApiApp() {
     res.json(getPublicGameConfig());
   });
 
+  app.get('/api/admin/whoami', (req, res) => {
+    const telegramId = typeof req.query.telegramId === 'string' ? req.query.telegramId : '';
+    const playerId = typeof req.query.playerId === 'string' ? req.query.playerId : '';
+    res.json({ isAdmin: isAdminIdentity(telegramId, playerId) });
+  });
+
   app.post('/api/game-config/ack-scenario', (req, res) => {
     const scenarioId = req.body?.scenarioId;
     res.json(acknowledgeForcedScenario(typeof scenarioId === 'string' ? scenarioId : null));
@@ -334,6 +387,102 @@ export function createApiApp() {
     const removed = deleteCustomSkillCard(req.params.id);
     if (!removed) return res.status(404).json({ error: 'Custom skill card not found.' });
     res.json({ ok: true, state: getFullAdminState() });
+  });
+
+  app.post('/api/admin/system-events', requireAdminToken, (req, res) => {
+    const out = addSystemEvent(req.body || {});
+    if (!out.ok) return res.status(400).json({ error: out.error });
+    res.json({ ok: true, event: out.event, config: getPublicGameConfig() });
+  });
+
+  app.delete('/api/admin/system-events/:id', requireAdminToken, (req, res) => {
+    const removed = deleteSystemEvent(req.params.id);
+    if (!removed) return res.status(404).json({ error: 'System event not found.' });
+    res.json({ ok: true, config: getPublicGameConfig() });
+  });
+
+  // Server-Side Protected Dokkaebi Card Forge & Star Stream God-Console routes
+  const handleForgeCardRoute = (req, res) => {
+    const body = req.body || {};
+    const name = String(body.name || '').trim();
+    if (name.length < 2) {
+      return res.status(400).json({ error: 'Card Name must be at least 2 characters.' });
+    }
+    const out = addCustomSkillCard({ ...body, isAdminForged: true });
+    if (!out.ok) return res.status(400).json({ error: out.error });
+    return res.json({ ok: true, card: out.card, config: getPublicGameConfig() });
+  };
+
+  app.post('/api/admin/forge-card', requireAdminBearerToken, handleForgeCardRoute);
+  app.post('/api/admin/forge', requireAdminBearerToken, handleForgeCardRoute);
+
+  app.delete('/api/admin/forge-card/:id', requireAdminBearerToken, (req, res) => {
+    const removed = deleteCustomSkillCard(req.params.id);
+    if (!removed) return res.status(404).json({ error: 'Forged card not found.' });
+    return res.json({ ok: true, config: getPublicGameConfig() });
+  });
+
+  app.post('/api/admin/monsters', requireAdminBearerToken, (req, res) => {
+    const out = addCustomMonster(req.body || {});
+    if (!out.ok) return res.status(400).json({ error: out.error });
+    return res.json({ ok: true, monster: out.monster, config: getPublicGameConfig() });
+  });
+
+  app.delete('/api/admin/monsters/:id', requireAdminBearerToken, (req, res) => {
+    const removed = deleteCustomMonster(req.params.id);
+    if (!removed) return res.status(404).json({ error: 'Custom monster not found.' });
+    return res.json({ ok: true, config: getPublicGameConfig() });
+  });
+
+  app.post('/api/admin/system-override', requireAdminBearerToken, (req, res) => {
+    const systemOverride = updateSystemOverride(req.body || {});
+    return res.json({ ok: true, systemOverride, config: getPublicGameConfig() });
+  });
+
+  app.post('/api/admin/study-config', requireAdminBearerToken, (req, res) => {
+    const studySettings = updateStudySettings(req.body || {});
+    return res.json({ ok: true, studySettings, config: getPublicGameConfig() });
+  });
+
+  app.post('/api/study/telemetry', (req, res) => {
+    const profile = recordPlayerTelemetry(req.body || {});
+    return res.json({ ok: true, profile });
+  });
+
+  app.post('/api/admin/forge-system-events', requireAdminBearerToken, (req, res) => {
+    const out = addSystemEvent(req.body || {});
+    if (!out.ok) return res.status(400).json({ error: out.error });
+    return res.json({ ok: true, event: out.event, config: getPublicGameConfig() });
+  });
+
+  app.delete('/api/admin/forge-system-events/:id', requireAdminBearerToken, (req, res) => {
+    const removed = deleteSystemEvent(req.params.id);
+    if (!removed) return res.status(404).json({ error: 'System event not found.' });
+    return res.json({ ok: true, config: getPublicGameConfig() });
+  });
+
+  app.post('/api/forge/cards', requireAdminBearerToken, (req, res) => {
+    const out = addCustomSkillCard({ ...(req.body || {}), isAdminForged: true });
+    if (!out.ok) return res.status(400).json({ error: out.error });
+    res.json({ ok: true, card: out.card, config: getPublicGameConfig() });
+  });
+
+  app.delete('/api/forge/cards/:id', requireAdminBearerToken, (req, res) => {
+    const removed = deleteCustomSkillCard(req.params.id);
+    if (!removed) return res.status(404).json({ error: 'Forged card not found.' });
+    res.json({ ok: true, config: getPublicGameConfig() });
+  });
+
+  app.post('/api/forge/system-events', requireAdminBearerToken, (req, res) => {
+    const out = addSystemEvent(req.body || {});
+    if (!out.ok) return res.status(400).json({ error: out.error });
+    res.json({ ok: true, event: out.event, config: getPublicGameConfig() });
+  });
+
+  app.delete('/api/forge/system-events/:id', requireAdminBearerToken, (req, res) => {
+    const removed = deleteSystemEvent(req.params.id);
+    if (!removed) return res.status(404).json({ error: 'System event not found.' });
+    res.json({ ok: true, config: getPublicGameConfig() });
   });
 
   app.post('/api/admin/bot-command', requireAdminToken, (req, res) => {
@@ -536,6 +685,7 @@ export function createApiApp() {
       return res.json({
         token,
         player,
+        isAdmin: isAdminIdentity(player.telegram_id, player.id),
         cards: cards.map(mapCardRow),
       });
     } catch (err) {

@@ -1,6 +1,16 @@
 export type PrimaryType = 'STR' | 'AGI' | 'WIS' | 'VIT' | 'CHA' | 'LUK';
 
-export type MonsterTier = 'Common' | 'Rare' | 'Epic' | 'Legendary' | 'Mythic';
+export type MonsterTier =
+  | 'Common'
+  | 'Rare'
+  | 'Epic'
+  | 'Legendary'
+  | 'Mythic'
+  | 'Normal'
+  | 'Elite'
+  | 'Boss';
+
+export type MonsterAiBehavior = 'Aggressive' | 'Defensive' | 'Tactical';
 
 export type BattleMode = 'pvp' | 'pvm';
 
@@ -76,6 +86,24 @@ export interface Character {
 
 export type SkillType = 'attack' | 'guard' | 'utility';
 
+export type SkillRarity = 'Common' | 'Rare' | 'Epic' | 'Mythic' | 'God-Tier';
+
+export type ForgeCardType = 'STRIKE' | 'TRAP' | 'INSTANT' | 'SUMMON';
+
+export type SkillCardLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+
+export type SkillCardUpgradeTier = 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+
+export type CardLevelRequirements = Partial<Record<SkillCardUpgradeTier, string>>;
+
+export interface CardLevelUpConfig {
+  level2Requirement: string;
+  level3Requirement: string;
+  level2Boost: string;
+  level3Boost: string;
+  levelRequirements?: CardLevelRequirements;
+}
+
 export type CursedEffectId =
   | 'blood_pact'
   | 'abyssal_reflect'
@@ -86,6 +114,7 @@ export interface SkillCardProgress {
   level: number;
   xp: number;
   usageCount: number;
+  winsWithCard?: number;
 }
 
 export interface SkillCardData {
@@ -95,22 +124,37 @@ export interface SkillCardData {
   cost?: number;
   effect: string;
   type: SkillType;
-  rarity?: 'Common' | 'Rare' | 'Epic' | 'Mythic';
+  forgeType?: ForgeCardType;
+  rarity?: SkillRarity;
   category?: string;
   imageUrl?: string;
+  artScale?: number;
+  artPositionX?: number;
+  artPositionY?: number;
+  scriptLogic?: string;
+  cooldown?: number;
   buffDescription?: string;
   lore?: string;
   mathBreakdown?: string;
   bonusDamage?: number;
   bonusBlock?: number;
+  healAmount?: number;
+  drawCardsCount?: number;
+  bypassGuard?: boolean;
+  summonHp?: number;
+  summonDamage?: number;
+  levelUpConfig?: CardLevelUpConfig;
+  isAdminForged?: boolean;
+  forgedPrice?: number;
   isMonsterExclusive?: boolean;
   monsterSource?: string;
   isCursed?: boolean;
   cursePenaltyText?: string;
   curseEffectId?: CursedEffectId;
-  level?: number;
+  level?: SkillCardLevel;
   xp?: number;
   usageCount?: number;
+  winsWithCard?: number;
 }
 
 export interface AdminSkillCategory {
@@ -137,6 +181,8 @@ export interface MonsterDefinition {
   rewardCoins: number;
   rewardXp: number;
   dropRate: number;
+  aiBehavior?: MonsterAiBehavior;
+  createdByAdmin?: boolean;
   character: Character;
   exclusiveSkills: Omit<SkillCardData, 'id'>[];
 }
@@ -268,6 +314,81 @@ export interface GameUiConfig {
   globalArenaOverrideId: string | null;
 }
 
+export type SystemEventEffectType = 'double_pvm_coins' | 'vit_boost_20' | 'custom_buff';
+
+export interface GlobalSystemEvent {
+  id: string;
+  title: string;
+  description: string;
+  effectType: SystemEventEffectType;
+  durationHours: number;
+  pvmCoinMultiplier?: number;
+  vitPercentBonus?: number;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export type HideStatsMode = 'None' | 'All' | 'Enemy Only' | 'Player Only';
+
+export interface SystemOverrideConfig {
+  playerHitRate: number;
+  critChancePct: number | null;
+  critMultiplier: number;
+  dodgeChancePct: number | null;
+  riggedRngEnabled: boolean;
+  forcedNextCardName: string | null;
+  forcedNextCrit: boolean;
+  hideStatsMode: HideStatsMode;
+  hideCardText: boolean;
+  fakeEnemyHp: number | null;
+  fakeEnemyMaxHp: number | null;
+  fakeEnemyStr: number | null;
+  coinMultiplier: number;
+  xpMultiplier: number;
+  taxRatePct: number;
+  monsterAggressionLevel: number;
+  monsterSkillUsageRate: number;
+  updatedAt?: string;
+}
+
+export interface PlayerTelemetryTurn {
+  turnNumber: number;
+  action: CombatAction;
+  playedCard: boolean;
+  cardName?: string;
+  reactionTime: number;
+  playerHpPct: number;
+  opponentHpPct: number;
+  timestamp: string;
+}
+
+export interface PlayerPredictionResult {
+  predictedMove: 'ATTACK' | 'GUARD';
+  confidence: number;
+  statement: string;
+  aggressionScore: number;
+  cowardiceScore: number;
+  bluffRate: number;
+  panicReaction: number;
+  predictabilityScore: number;
+  avgReactionTimeMs: number;
+  isHesitating: boolean;
+  hudWhisper: string;
+}
+
+export interface PlayerBehaviorProfile {
+  playerId: string;
+  playerName: string;
+  level: number;
+  status: 'In Arena' | 'Online' | 'Observing';
+  history: PlayerTelemetryTurn[];
+  lastUpdatedAt: string;
+}
+
+export interface StudyConfig {
+  applyAiPredictionsToEnemy: boolean;
+}
+
 export interface GameConfigPayload {
   version: number;
   ui: GameUiConfig;
@@ -275,6 +396,14 @@ export interface GameConfigPayload {
   customScenarios: ArenaBackdropConfig[];
   customCategories: AdminSkillCategory[];
   customSkillCards: AdminCustomSkillTemplate[];
+  customMonsters?: MonsterDefinition[];
+  systemEvents?: GlobalSystemEvent[];
+  systemOverride?: SystemOverrideConfig;
+  studySettings?: StudyConfig;
+  playerTelemetry?: Record<
+    string,
+    { playerId: string; playerName: string; recentActions: PlayerTelemetryTurn[] }
+  >;
   pendingForcedScenarioId: string | null;
   forcedMonsterId: string | null;
   recentBroadcasts: { id: string; message: string; sentAt: string }[];
@@ -340,5 +469,61 @@ export interface DailyScenarioState {
   dateKey: string;
   tasks: DailyScenarioTask[];
   completedTotal: number;
+}
+
+export type StoryFragmentId =
+  | 'frag-guarded'
+  | 'frag-merciless'
+  | 'frag-stigma-weaver'
+  | 'frag-vanguard';
+
+export interface StoryFragmentDefinition {
+  id: StoryFragmentId;
+  name: string;
+  triggerHint: string;
+  giantStoryId: string;
+  accentColor: string;
+}
+
+export interface GiantStoryDefinition {
+  id: string;
+  title: string;
+  grade: 'Historical' | 'Mythical';
+  requiredFragmentId: StoryFragmentId;
+  requiredCount: number;
+  lore: string;
+  rewardType: 'stat_buff' | 'skill_card';
+  statBuff?: Partial<PlayerStats>;
+  rewardSummary: string;
+  rewardSkillCard?: Omit<SkillCardData, 'id'>;
+}
+
+export interface MatchStoryTelemetry {
+  didWin: boolean;
+  guardsUsed: number;
+  blocksLanded: number;
+  critsLanded: number;
+  skillsUsed: number;
+  attacksUsed: number;
+  cursedCardsPlayed: number;
+  scenarioTriggered: boolean;
+}
+
+export interface GrantedFragmentRecord {
+  id: string;
+  fragmentId: StoryFragmentId;
+  fragmentName: string;
+  reason: string;
+  newCount: number;
+  requiredCount: number;
+  giantStoryId: string;
+  giantStoryTitle: string;
+  grantedAt: string;
+}
+
+export interface StoryState {
+  fragmentCounts: Record<StoryFragmentId, number>;
+  unlockedGiantStoryIds: string[];
+  recentGrants: GrantedFragmentRecord[];
 }
 

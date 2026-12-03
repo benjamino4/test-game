@@ -18,15 +18,15 @@ export const PVP_RADAR_BG_URL =
 
 const ARTWORK_BY_CARD_NAME: Record<string, string> = {
   'Breaker Cleave': TCG_ARTWORK_BY_KEY.rareAzure,
-  'Crimson Slash': TCG_ARTWORK_BY_KEY.rareAzure,
-  'Riptide Edge': TCG_ARTWORK_BY_KEY.crimsonCleave,
+  'Crimson Slash': TCG_ARTWORK_BY_KEY.crimsonCleave,
+  'Riptide Edge': TCG_ARTWORK_BY_KEY.blackFlame,
   'Phantom Kunai': TCG_ARTWORK_BY_KEY.crimsonCleave,
   'Black Flame Burst': TCG_ARTWORK_BY_KEY.mythicAstral,
   'Phantom Fang': TCG_ARTWORK_BY_KEY.blackFlame,
   'Iron Bulwark': TCG_ARTWORK_BY_KEY.ironBulwark,
   'Obsidian Bastion': TCG_ARTWORK_BY_KEY.ironBulwark,
   'Smoke Veil': TCG_ARTWORK_BY_KEY.ironBulwark,
-  'Abyssal Ward': TCG_ARTWORK_BY_KEY.rareAzure,
+  'Abyssal Ward': TCG_ARTWORK_BY_KEY.aegisWard,
   'Fourth Wall Aegis': TCG_ARTWORK_BY_KEY.mythicAstral,
   'Aegis of Judgment': TCG_ARTWORK_BY_KEY.aegisWard,
   'Tidal Surge': TCG_ARTWORK_BY_KEY.tidalSurge,
@@ -51,6 +51,9 @@ const ARTWORK_BY_CARD_NAME: Record<string, string> = {
   'Abyssal Mirror Curse': TCG_ARTWORK_BY_KEY.cursedSoulSiphon,
   'Soul Siphon Hex': TCG_ARTWORK_BY_KEY.cursedSoulSiphon,
   'Void Star Gamble': TCG_ARTWORK_BY_KEY.cursedBloodPact,
+  // 2 Giant Story Fable Skill Cards
+  "King's Execution": '/src/assets/images/fable_kings_execution_art_1796221788470.jpg',
+  'Omniscient Bookmark': '/src/assets/images/fable_omniscient_bookmark_art_1796221789549.jpg',
 };
 
 const COLLECTOR_NUMBER_BY_NAME: Record<string, string> = {
@@ -83,6 +86,8 @@ const COLLECTOR_NUMBER_BY_NAME: Record<string, string> = {
   'Abyssal Mirror Curse': 'C02/04',
   'Soul Siphon Hex': 'C03/04',
   'Void Star Gamble': 'C04/04',
+  "King's Execution": 'F01/02',
+  'Omniscient Bookmark': 'F02/02',
 };
 
 export interface TcgSkillMetadata {
@@ -109,7 +114,9 @@ export function resolveSkillArtwork(
   if (byName) return byName;
 
   if (skill.isCursed) return TCG_ARTWORK_BY_KEY.cursedBloodPact;
-  if (skill.rarity === 'Mythic') return TCG_ARTWORK_BY_KEY.mythicAstral;
+  if (skill.rarity === 'God-Tier' || skill.rarity === 'Mythic') {
+    return TCG_ARTWORK_BY_KEY.mythicAstral;
+  }
   if (skill.rarity === 'Rare') return TCG_ARTWORK_BY_KEY.rareAzure;
   if (skill.type === 'attack') return TCG_ARTWORK_BY_KEY.crimsonCleave;
   if (skill.type === 'guard') return TCG_ARTWORK_BY_KEY.aegisWard;
@@ -117,7 +124,7 @@ export function resolveSkillArtwork(
 }
 
 export function getRaritySymbol(rarity?: string): '●' | '◆' | '★' | '✦' {
-  if (rarity === 'Mythic') return '✦';
+  if (rarity === 'God-Tier' || rarity === 'Mythic') return '✦';
   if (rarity === 'Epic') return '★';
   if (rarity === 'Rare') return '◆';
   return '●';
@@ -150,8 +157,16 @@ export function extractImpactStat(skill: Pick<SkillCardData, 'type' | 'bonusDama
   return skill.type === 'guard' ? 'DEF' : 'ATK';
 }
 
-export function getMoveLabel(type: SkillType, isCursed?: boolean): string {
+export function getMoveLabel(
+  type: SkillType,
+  isCursed?: boolean,
+  forgeType?: SkillCardData['forgeType']
+): string {
   if (isCursed) return 'Curse';
+  if (forgeType === 'SUMMON') return 'Summon';
+  if (forgeType === 'TRAP') return 'Trap';
+  if (forgeType === 'INSTANT') return 'Instant';
+  if (forgeType === 'STRIKE') return 'Strike';
   if (type === 'attack') return 'Strike';
   if (type === 'guard') return 'Guard';
   return 'Surge';
@@ -162,26 +177,35 @@ export function getTcgSkillMetadata(skill: SkillCardData): TcgSkillMetadata {
   const energyOrbCount = Math.max(1, Math.min(3, Math.round(rawCost)));
   const rarityLabel = skill.rarity ?? 'Common';
   const isCursed = Boolean(skill.isCursed);
+  const forgeLabel = skill.forgeType
+    ? skill.forgeType === 'SUMMON' && (skill.summonDamage || skill.summonHp)
+      ? `SUMMON ${skill.summonDamage ?? 0}/${skill.summonHp ?? 0}`
+      : skill.forgeType
+    : null;
   const customCategory =
     skill.category &&
-    !['attack', 'guard', 'utility', 'cursed', 'monster'].includes(skill.category.toLowerCase())
+    !['attack', 'guard', 'utility', 'cursed', 'monster', 'strike', 'trap', 'instant', 'summon'].includes(
+      skill.category.toLowerCase()
+    )
       ? skill.category.toUpperCase().slice(0, 12)
       : null;
 
   return {
     artworkUrl: resolveSkillArtwork(skill),
     stageTag: getStageTag(skill.type, isCursed),
-    typeLabel: customCategory
-      ? customCategory
-      : isCursed
-        ? 'CURSED · 1X'
-        : skill.isMonsterExclusive
-          ? 'MONSTER EX'
-          : getTypeLabel(skill.type),
-    collectorNumber: COLLECTOR_NUMBER_BY_NAME[skill.name] ?? 'EX/15',
+    typeLabel: forgeLabel
+      ? forgeLabel
+      : customCategory
+        ? customCategory
+        : isCursed
+          ? 'CURSED · 1X'
+          : skill.isMonsterExclusive
+            ? 'MONSTER EX'
+            : getTypeLabel(skill.type),
+    collectorNumber: COLLECTOR_NUMBER_BY_NAME[skill.name] ?? (skill.isAdminForged ? 'FG/01' : 'EX/15'),
     raritySymbol: getRaritySymbol(rarityLabel),
     rarityLabel,
-    moveLabel: getMoveLabel(skill.type, isCursed),
+    moveLabel: getMoveLabel(skill.type, isCursed, skill.forgeType),
     impactStat: extractImpactStat(skill),
     energyOrbCount,
     isMonsterExclusive: Boolean(skill.isMonsterExclusive),

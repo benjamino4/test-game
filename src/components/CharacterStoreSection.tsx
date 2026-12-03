@@ -320,7 +320,7 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
               return (
                 <div
                   key={char.id}
-                  className="rounded-2xl bg-white/[0.06] border border-white/15 p-2.5 flex flex-col items-center justify-between gap-2"
+                  className="rounded-2xl bg-white/[0.06] border border-white/15 p-2.5 flex flex-col items-center justify-between gap-2 offscreen-auto"
                 >
                   <button
                     type="button"
@@ -680,7 +680,7 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
       {/* Character Card Inspect Sub-Modal */}
       {inspectChar && (
         <div
-          className="fixed inset-0 z-[130] bg-black/85 backdrop-blur-md flex items-center justify-center px-4 py-6 overflow-y-auto"
+          className="fixed inset-0 z-[130] bg-black/90 flex items-center justify-center px-4 py-6 overflow-y-auto"
           onClick={() => setInspectChar(null)}
         >
           <div

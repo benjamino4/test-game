@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useCallback, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
+  BookOpen,
   CalendarCheck,
   Check,
   CheckCircle2,
   Coins,
   Eye,
+  Flame,
   Gift,
   Home,
   Layers,
@@ -24,13 +26,35 @@ import {
   X,
 } from 'lucide-react';
 import { CharacterCard } from './CharacterCard';
-import { CharacterStoreSection } from './CharacterStoreSection';
-import { ExchangeSection } from './ExchangeSection';
-import { OrvSystemWindow } from './OrvSystemWindow';
-import { PackOpening } from './PackOpening';
-import { PlayerProfile } from './PlayerProfile';
-import { SkillCard } from './SkillCard';
+
+const CharacterStoreSection = lazy(() =>
+  import('./CharacterStoreSection').then((m) => ({
+    default: m.CharacterStoreSection,
+  }))
+);
+const DeckVault = lazy(() =>
+  import('./DeckVault').then((m) => ({ default: m.DeckVault }))
+);
+const ExchangeSection = lazy(() =>
+  import('./ExchangeSection').then((m) => ({ default: m.ExchangeSection }))
+);
+const OrvSystemWindow = lazy(() =>
+  import('./OrvSystemWindow').then((m) => ({ default: m.OrvSystemWindow }))
+);
+const PackOpening = lazy(() =>
+  import('./PackOpening').then((m) => ({ default: m.PackOpening }))
+);
+const PlayerProfile = lazy(() =>
+  import('./PlayerProfile').then((m) => ({ default: m.PlayerProfile }))
+);
+const SkillCard3D = lazy(() =>
+  import('./SkillCard3D').then((m) => ({ default: m.SkillCard3D }))
+);
+const StoriesModal = lazy(() =>
+  import('./StoriesModal').then((m) => ({ default: m.StoriesModal }))
+);
 import { XP_PER_LEVEL } from '../data/characters';
+import { GIANT_STORIES } from '../data/stories';
 import {
   AdminSkillCategory,
   AlignmentState,
@@ -40,12 +64,22 @@ import {
   GameEngineConfig,
   GameUiConfig,
   GiftRecord,
+  GlobalSystemEvent,
   MarketListing,
   PlayerStats,
   PrimaryType,
   SkillCardData,
+  StoryState,
   WeeklyBiography,
 } from '../types';
+import {
+  formatEventRemaining,
+  getActiveSystemEvents,
+  getCardLevelTierVisuals,
+  getNextLevelProgressInfo,
+  SKILL_CARD_MAX_LEVEL,
+} from '../utils/cardForge';
+import { getReadyGiantStoryCount } from '../utils/storySystem';
 import {
   computeCombatStatsPreview,
   DEFAULT_ENGINE_CONFIG,
@@ -55,12 +89,8 @@ import { CustomCharacterInput, STAT_KEYS } from '../utils/characterStore';
 import { calculateMarketFee } from '../utils/marketEconomy';
 import { canToggleDeckCard } from '../utils/skillProgression';
 
-const DECK_BG_URL =
-  '/assets/aistudio/A_vibrant_abstract_background_for_a_mobile_card_game_UI_smoo_c0cb7a0c.jpg';
-
 type DashboardTab = 'home' | 'deck' | 'market' | 'exchange' | 'spectate';
 type MarketFilter = 'all' | 'packs' | 'characters' | 'custom';
-type DeckCategoryFilter = string;
 
 interface DashboardProps {
   character: Character;
@@ -87,10 +117,13 @@ interface DashboardProps {
   uiConfig?: GameUiConfig;
   engineConfig?: GameEngineConfig;
   customCategories?: AdminSkillCategory[];
+  systemEvents?: GlobalSystemEvent[];
   pvmVictories: number;
   alignment: AlignmentState;
   weeklyBiography: WeeklyBiography;
   dailyScenarios: DailyScenarioState;
+  storyState: StoryState;
+  onForgeGiantStory: (giantStoryId: string) => { ok: boolean; message: string };
   onRefreshBiography: () => void;
   onClaimDailyScenario: (taskId: string) => void;
   onRefreshListings: () => void;
@@ -100,6 +133,10 @@ interface DashboardProps {
   onDeclineIncomingOffer: (listingId: string, offerId: string) => void;
   onCancelPlayerListing: (listingId: string) => void;
   onToggleDeckCard: (cardId: string) => void;
+  onUpgradeSkillCard: (
+    cardId: string,
+    mode: 'coins' | 'fuse'
+  ) => { ok: boolean; message: string };
   onSellCardToMarket: (
     cardId: string,
     askingPrice: number
@@ -120,6 +157,7 @@ interface DashboardProps {
   ) => { ok: boolean; message: string };
   onFindMatch: () => void;
   onHuntMonster: () => void;
+  onOpenAdminPanel?: () => void;
 }
 
 const SPOTLIGHT_BY_TYPE: Record<PrimaryType, string> = {
@@ -202,7 +240,7 @@ const AscensionProtocol: React.FC<AscensionProtocolProps> = ({
   return (
     <section
       aria-label="Ascension Protocol"
-      className="border border-dashed border-white bg-white/5 backdrop-blur-xl rounded-2xl p-4 text-white"
+      className="border border-dashed border-white bg-[#0e1017]/95 rounded-2xl p-4 text-white"
     >
       <div className="flex items-center justify-between gap-2 mb-3">
         <h2 className="text-[11px] font-black tracking-[0.24em] uppercase text-white">
@@ -314,10 +352,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
   uiConfig = DEFAULT_UI_CONFIG,
   engineConfig = DEFAULT_ENGINE_CONFIG,
   customCategories = [],
+  systemEvents = [],
   pvmVictories,
   alignment,
   weeklyBiography,
   dailyScenarios,
+  storyState,
+  onForgeGiantStory,
   onRefreshBiography,
   onClaimDailyScenario,
   onRefreshListings,
@@ -327,6 +368,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onDeclineIncomingOffer,
   onCancelPlayerListing,
   onToggleDeckCard,
+  onUpgradeSkillCard,
   onSellCardToMarket,
   onGiftCardToAlly,
   onUpgradeCharacterStat,
@@ -336,10 +378,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onCreateCustomCharacter,
   onFindMatch,
   onHuntMonster,
+  onOpenAdminPanel,
 }) => {
   const [activeTab, setActiveTab] = useState<DashboardTab>('home');
   const [marketFilter, setMarketFilter] = useState<MarketFilter>('all');
-  const [deckCategory, setDeckCategory] = useState<DeckCategoryFilter>('all');
   const [tabBounceKey, setTabBounceKey] = useState<Record<DashboardTab, number>>({
     home: 0,
     deck: 0,
@@ -351,6 +393,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // Interactive Modal / Tooltip States
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showDailyModal, setShowDailyModal] = useState(false);
+  const [showStoriesModal, setShowStoriesModal] = useState(false);
   const [showXpTooltip, setShowXpTooltip] = useState(false);
   const [showLedgerModal, setShowLedgerModal] = useState(false);
   const [showCardZoom, setShowCardZoom] = useState(false);
@@ -372,67 +415,98 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const xpPerLevel = Math.max(20, Math.round(engineConfig.xpPerLevel || XP_PER_LEVEL));
   const combatPreview = computeCombatStatsPreview(character.stats, engineConfig);
 
-  const handleInviteSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = invitePlayerId.trim();
-    if (!trimmed) return;
-    const cleanName = trimmed.replace(/^@/, '');
-    const initials = cleanName.slice(0, 2).toUpperCase();
-    setAllies((prev) => [
-      {
-        id: `ally-${Date.now()}`,
-        name: cleanName,
-        initials,
-        status: 'Invited',
-        accent: 'from-emerald-500/40 to-teal-900/60',
-      },
-      ...prev,
-    ]);
-    setInvitePlayerId('');
-    setShowInviteModal(false);
-  };
+  const handleInviteSubmit = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      const trimmed = invitePlayerId.trim();
+      if (!trimmed) return;
+      const cleanName = trimmed.replace(/^@/, '');
+      const initials = cleanName.slice(0, 2).toUpperCase();
+      setAllies((prev) => [
+        {
+          id: `ally-${Date.now()}`,
+          name: cleanName,
+          initials,
+          status: 'Invited',
+          accent: 'from-emerald-500/40 to-teal-900/60',
+        },
+        ...prev,
+      ]);
+      setInvitePlayerId('');
+      setShowInviteModal(false);
+    },
+    [invitePlayerId]
+  );
 
-  const handleSelectTab = (tab: DashboardTab) => {
-    setTabBounceKey((prev) => ({
-      ...prev,
-      [tab]: prev[tab] + 1,
-    }));
+  const handleSelectTab = useCallback(
+    (tab: DashboardTab) => {
+      setTabBounceKey((prev) => ({
+        ...prev,
+        [tab]: prev[tab] + 1,
+      }));
 
-    if (tab === 'deck') {
-      setShowDeckOverlay(true);
-      setActiveTab('deck');
-      return;
-    }
+      if (tab === 'deck') {
+        setShowDeckOverlay(true);
+        setActiveTab('deck');
+        return;
+      }
 
+      setShowDeckOverlay(false);
+      setActiveTab(tab);
+
+      if (tab === 'exchange') {
+        onRefreshListings();
+      }
+
+      if (tab === 'spectate' && character.level < 50) {
+        setShowLockedWindow(true);
+      }
+    },
+    [character.level, onRefreshListings]
+  );
+
+  const handleSetInDeck = useCallback(
+    (card: SkillCardData) => {
+      const check = canToggleDeckCard({
+        card,
+        inventoryCards,
+        activeDeckIds,
+      });
+      if (!check.ok) {
+        setDeckActionNotice(check.error);
+        return;
+      }
+      onToggleDeckCard(card.id);
+      setDeckActionNotice(
+        check.nextAction === 'remove'
+          ? `${card.name} removed from active Deck.`
+          : `${card.name} set in active Deck!`
+      );
+    },
+    [activeDeckIds, inventoryCards, onToggleDeckCard]
+  );
+
+  const handleInspectPackCard = useCallback((card: SkillCardData) => {
+    setDeckActionNotice(null);
+    setSelectedDeckCard(card);
+  }, []);
+
+  const handleCloseDeckOverlay = useCallback(() => {
     setShowDeckOverlay(false);
-    setActiveTab(tab);
+    setSelectedDeckCard(null);
+    setDeckActionNotice(null);
+    setActiveTab('home');
+  }, []);
 
-    if (tab === 'exchange') {
-      onRefreshListings();
-    }
+  const handleHuntFromDeck = useCallback(() => {
+    setShowDeckOverlay(false);
+    setActiveTab('home');
+    onHuntMonster();
+  }, [onHuntMonster]);
 
-    if (tab === 'spectate' && character.level < 50) {
-      setShowLockedWindow(true);
-    }
-  };
-
-  const handleSetInDeck = (card: SkillCardData) => {
-    const check = canToggleDeckCard({
-      card,
-      inventoryCards,
-      activeDeckIds,
-    });
-    if (!check.ok) {
-      setDeckActionNotice(check.error);
-      return;
-    }
-    onToggleDeckCard(card.id);
-    setDeckActionNotice(
-      check.nextAction === 'remove'
-        ? `${card.name} removed from active Deck.`
-        : `${card.name} set in active Deck!`
-    );
-  };
+  const handleSelectHomeTab = useCallback(() => {
+    handleSelectTab('home');
+  }, [handleSelectTab]);
 
   const shellBgClass = THEME_SHELL_BG[uiConfig.themePreset] ?? 'bg-black';
 
@@ -475,6 +549,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <img
                   src={character.imageUrl}
                   alt={username}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover object-top"
                 />
               ) : (
@@ -533,16 +609,84 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </motion.button>
         </header>
 
-        {/* ADMIN LIVE EVENT BANNER */}
-        {uiConfig.activeEventBanner?.trim() && (
-          <div
-            role="status"
-            style={{ borderColor: uiConfig.primaryAccent }}
-            className="relative z-20 mt-2 rounded-xl bg-white/10 border px-3 py-1.5 text-[11px] font-bold text-center text-white shadow-lg"
-          >
-            {uiConfig.activeEventBanner}
-          </div>
-        )}
+        {/* DOKKAEBI CARD FORGE QUICK ACCESS & ACTIVE GLOBAL SYSTEM EVENTS */}
+        {(() => {
+          const activeEvents = getActiveSystemEvents(systemEvents);
+          return (
+            <div className="relative z-20 mt-2 space-y-2">
+              {onOpenAdminPanel && (
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-white/45 truncate">
+                    Star Stream Scenario
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onOpenAdminPanel}
+                    data-testid="open-card-forge-btn"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/55 text-[10px] font-black uppercase tracking-[0.12em] text-amber-200 shadow-[0_0_16px_rgba(245,158,11,0.25)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Flame className="w-3 h-3 text-amber-300" aria-hidden="true" />
+                    Card Forge
+                  </button>
+                </div>
+              )}
+
+              {activeEvents.length > 0 && (
+                <section
+                  aria-label="Active System Event Buffs"
+                  role="status"
+                  data-testid="system-event-window"
+                  style={{
+                    boxShadow:
+                      '0 0 26px rgba(34, 211, 238, 0.35), inset 0 1px 0 rgba(165, 243, 252, 0.45)',
+                  }}
+                  className="rounded-2xl border border-cyan-400/75 bg-gradient-to-br from-[#061829]/95 via-[#07111e]/95 to-[#100a24]/95 px-3.5 py-2.5 text-left"
+                >
+                  <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-cyan-400/25">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-black uppercase tracking-[0.18em] text-cyan-300">
+                      <Sparkles className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
+                      SYSTEM WINDOW · GLOBAL BUFF
+                    </span>
+                    <span className="font-mono text-[10px] font-bold text-amber-300 tabular-nums shrink-0">
+                      {formatEventRemaining(activeEvents[0].expiresAt)}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {activeEvents.map((evt) => (
+                      <div key={evt.id} className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-white leading-tight truncate">
+                            {evt.title}
+                          </p>
+                          <p className="text-[10px] text-cyan-100/80 leading-snug line-clamp-2 mt-0.5">
+                            {evt.description}
+                          </p>
+                        </div>
+                        <span className="shrink-0 px-2 py-0.5 rounded bg-cyan-400/20 border border-cyan-300/45 font-mono text-[9px] font-black uppercase text-cyan-200 whitespace-nowrap">
+                          {evt.effectType === 'double_pvm_coins'
+                            ? `${evt.pvmCoinMultiplier ?? 2}X PVM COINS`
+                            : evt.effectType === 'vit_boost_20'
+                              ? `+${evt.vitPercentBonus ?? 20}% VIT`
+                              : 'BUFF ACTIVE'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {uiConfig.activeEventBanner?.trim() && (
+                <div
+                  role="status"
+                  style={{ borderColor: uiConfig.primaryAccent }}
+                  className="rounded-xl bg-white/10 border px-3 py-1.5 text-[11px] font-bold text-center text-white shadow-lg"
+                >
+                  {uiConfig.activeEventBanner}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* LEVEL XP TOOLTIP POPOVER */}
         <AnimatePresence>
@@ -552,7 +696,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -8, scale: 0.96 }}
               transition={{ duration: 0.16 }}
-              className="absolute top-[68px] inset-x-4 z-40 rounded-2xl bg-black/90 backdrop-blur-2xl border border-white/30 p-3.5 shadow-[0_16px_40px_rgba(0,0,0,0.9)]"
+              className="absolute top-[68px] inset-x-4 z-40 rounded-2xl bg-[#0b0d14]/95 border border-white/30 p-3.5 shadow-[0_16px_40px_rgba(0,0,0,0.9)]"
             >
               <div className="flex items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-1.5">
@@ -649,7 +793,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         setShowCardZoom(true);
                       }
                     }}
-                    className="relative z-10 w-[166px] min-[390px]:w-[184px] cursor-pointer focus-visible:outline-none"
+                    className="gpu-accelerated relative z-10 w-[166px] min-[390px]:w-[184px] cursor-pointer focus-visible:outline-none"
                   >
                     <CharacterCard character={character} stats={character.stats} />
                   </motion.div>
@@ -699,7 +843,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       return (
                         <div
                           key={ally.id}
-                          className="shrink-0 flex items-center gap-2.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 px-2.5 py-2 min-w-[138px]"
+                          className="shrink-0 flex items-center gap-2.5 rounded-2xl bg-zinc-900/90 border border-white/15 px-2.5 py-2 min-w-[138px]"
                         >
                           <div className="relative shrink-0">
                             <div
@@ -733,43 +877,76 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   coins={coins}
                 />
 
-                {/* DAILY SCENARIOS COMPACT BAR */}
-                {(() => {
-                  const claimedCount = dailyScenarios.tasks.filter((t) => t.claimed).length;
-                  const readyCount = dailyScenarios.tasks.filter(
-                    (t) => !t.claimed && t.progress >= t.target
-                  ).length;
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => setShowDailyModal(true)}
-                      className="w-full rounded-2xl bg-cyan-950/35 hover:bg-cyan-950/50 border border-cyan-400/35 px-3 py-2 flex items-center justify-between gap-2 transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <CalendarCheck className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
-                        <div className="text-left min-w-0">
-                          <span className="block font-mono text-[10px] font-black uppercase tracking-[0.16em] text-cyan-200 truncate">
-                            DAILY SCENARIOS · {claimedCount}/{dailyScenarios.tasks.length}
-                          </span>
-                          <span className="block text-[10px] text-white/65 truncate">
-                            {readyCount > 0
-                              ? `${readyCount} Scenario Reward Ready to Claim!`
-                              : dailyScenarios.tasks[0]?.title ?? 'Star Stream Daily Missions'}
-                          </span>
-                        </div>
-                      </div>
-                      <span
-                        className={`shrink-0 px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${
-                          readyCount > 0
-                            ? 'bg-amber-400 text-black animate-pulse'
-                            : 'bg-white/10 text-cyan-200 border border-cyan-300/30'
-                        }`}
+                {/* DAILY SCENARIOS & STORIES/FABLES COMPACT ROW */}
+                <div className="grid grid-cols-2 gap-2">
+                  {(() => {
+                    const claimedCount = dailyScenarios.tasks.filter((t) => t.claimed).length;
+                    const readyCount = dailyScenarios.tasks.filter(
+                      (t) => !t.claimed && t.progress >= t.target
+                    ).length;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setShowDailyModal(true)}
+                        aria-label="Open Daily Scenarios"
+                        className="w-full rounded-2xl bg-cyan-950/35 hover:bg-cyan-950/50 border border-cyan-400/35 px-2.5 py-2 flex items-center justify-between gap-1.5 transition-colors cursor-pointer"
                       >
-                        {readyCount > 0 ? 'CLAIM' : 'VIEW'}
-                      </span>
-                    </button>
-                  );
-                })()}
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <CalendarCheck className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+                          <div className="text-left min-w-0">
+                            <span className="block font-mono text-[10px] font-black uppercase tracking-wider text-cyan-200 truncate">
+                              DAILIES · {claimedCount}/{dailyScenarios.tasks.length}
+                            </span>
+                            <span className="block text-[9px] text-white/65 truncate">
+                              {readyCount > 0 ? `${readyCount} Claimable` : 'Missions'}
+                            </span>
+                          </div>
+                        </div>
+                        {readyCount > 0 && (
+                          <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-amber-400 text-black text-[9px] font-black uppercase">
+                            CLAIM
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })()}
+
+                  {(() => {
+                    const awakenedCount = storyState.unlockedGiantStoryIds.length;
+                    const readyFables = getReadyGiantStoryCount(storyState);
+                    const totalFragments = Object.values(storyState.fragmentCounts).reduce(
+                      (acc, n) => acc + n,
+                      0
+                    );
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setShowStoriesModal(true)}
+                        aria-label="Open Stories and Fables"
+                        className="w-full rounded-2xl bg-amber-950/30 hover:bg-amber-950/45 border border-amber-400/40 px-2.5 py-2 flex items-center justify-between gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <BookOpen className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                          <div className="text-left min-w-0">
+                            <span className="block font-mono text-[10px] font-black uppercase tracking-wider text-amber-200 truncate">
+                              FABLES · {awakenedCount}/{GIANT_STORIES.length}
+                            </span>
+                            <span className="block text-[9px] text-white/65 truncate tabular-nums">
+                              {readyFables > 0
+                                ? `${readyFables} Ready!`
+                                : `${totalFragments} Fragments`}
+                            </span>
+                          </div>
+                        </div>
+                        {readyFables > 0 && (
+                          <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-amber-400 text-black text-[9px] font-black uppercase">
+                            FORGE
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })()}
+                </div>
 
                 {/* 3. BATTLE MODE BUTTONS: PVP DUEL & PVM MONSTER HUNT */}
                 <div className="grid grid-cols-2 gap-2.5">
@@ -787,7 +964,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     whileTap={{ scale: 0.96 }}
                     transition={{ duration: 0.16, ease: 'easeOut' }}
                     onClick={onFindMatch}
-                    className="group relative overflow-hidden w-full rounded-full bg-white/20 backdrop-blur-lg border border-white/40 py-3.5 px-3 text-white text-xs font-bold tracking-wider uppercase inline-flex items-center justify-center gap-2 transition-colors hover:bg-white/25 cursor-pointer whitespace-nowrap"
+                    className="group relative overflow-hidden w-full rounded-full bg-zinc-800/90 border border-white/40 py-3.5 px-3 text-white text-xs font-bold tracking-wider uppercase inline-flex items-center justify-center gap-2 transition-colors hover:bg-zinc-700/90 cursor-pointer whitespace-nowrap"
                   >
                     <span
                       aria-hidden="true"
@@ -813,7 +990,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     whileTap={{ scale: 0.96 }}
                     transition={{ duration: 0.16, ease: 'easeOut' }}
                     onClick={onHuntMonster}
-                    className="group relative overflow-hidden w-full rounded-full bg-rose-950/65 backdrop-blur-lg border border-rose-400/55 py-3.5 px-3 text-rose-100 text-xs font-bold tracking-wider uppercase inline-flex items-center justify-center gap-2 transition-colors hover:bg-rose-900/70 cursor-pointer whitespace-nowrap"
+                    className="group relative overflow-hidden w-full rounded-full bg-rose-950/90 border border-rose-400/55 py-3.5 px-3 text-rose-100 text-xs font-bold tracking-wider uppercase inline-flex items-center justify-center gap-2 transition-colors hover:bg-rose-900/90 cursor-pointer whitespace-nowrap"
                   >
                     <span
                       aria-hidden="true"
@@ -838,10 +1015,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 className="flex-1 flex flex-col gap-3.5 py-1 overflow-y-auto no-scrollbar pb-4"
               >
                 {/* Sticky Top Back Bar */}
-                <div className="sticky top-0 z-20 -mx-1 px-1 py-1.5 bg-black/85 backdrop-blur-md flex items-center justify-between gap-2 border-b border-white/10">
+                <div className="sticky top-0 z-20 -mx-1 px-1 py-1.5 bg-black/92 flex items-center justify-between gap-2 border-b border-white/10">
                   <button
                     type="button"
-                    onClick={() => handleSelectTab('home')}
+                    onClick={handleSelectHomeTab}
                     aria-label="Back to Home"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-[11px] font-bold uppercase tracking-wider text-white cursor-pointer"
                   >
@@ -896,35 +1073,36 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
                 {/* DOKKAEBI BAGS (SKILL CARD PACK) */}
                 {(marketFilter === 'all' || marketFilter === 'packs') && (
-                  <PackOpening
-                    onRipPack={onOpenPack}
-                    onInspectCard={(card) => {
-                      setDeckActionNotice(null);
-                      setSelectedDeckCard(card);
-                    }}
-                  />
+                  <Suspense fallback={<div className="h-64 rounded-3xl bg-zinc-950/90 border border-white/10 animate-pulse" />}>
+                    <PackOpening
+                      onRipPack={onOpenPack}
+                      onInspectCard={handleInspectPackCard}
+                    />
+                  </Suspense>
                 )}
 
                 {(marketFilter === 'all' ||
                   marketFilter === 'characters' ||
                   marketFilter === 'custom') && (
-                  <CharacterStoreSection
-                    coins={coins}
-                    ownedIds={ownedCharacterIds}
-                    customCharacters={customCharacters}
-                    progressByCharacter={progressByCharacter}
-                    activeCharacterId={character.id}
-                    customStatPool={engineConfig.customStatPool}
-                    showCatalog={
-                      marketFilter === 'all' || marketFilter === 'characters'
-                    }
-                    showCustomForge={
-                      marketFilter === 'all' || marketFilter === 'custom'
-                    }
-                    onPurchaseCharacter={onPurchaseCharacter}
-                    onEquipCharacter={onEquipCharacter}
-                    onCreateCustomCharacter={onCreateCustomCharacter}
-                  />
+                  <Suspense fallback={<div className="h-48 rounded-2xl bg-zinc-950/90 border border-white/10 animate-pulse" />}>
+                    <CharacterStoreSection
+                      coins={coins}
+                      ownedIds={ownedCharacterIds}
+                      customCharacters={customCharacters}
+                      progressByCharacter={progressByCharacter}
+                      activeCharacterId={character.id}
+                      customStatPool={engineConfig.customStatPool}
+                      showCatalog={
+                        marketFilter === 'all' || marketFilter === 'characters'
+                      }
+                      showCustomForge={
+                        marketFilter === 'all' || marketFilter === 'custom'
+                      }
+                      onPurchaseCharacter={onPurchaseCharacter}
+                      onEquipCharacter={onEquipCharacter}
+                      onCreateCustomCharacter={onCreateCustomCharacter}
+                    />
+                  </Suspense>
                 )}
               </motion.div>
             )}
@@ -938,26 +1116,28 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 transition={{ duration: 0.18 }}
                 className="flex-1 flex flex-col min-h-0"
               >
-                <ExchangeSection
-                  coins={coins}
-                  marketFeeRate={engineConfig.marketFeeRate}
-                  inventoryCards={inventoryCards}
-                  marketListings={marketListings}
-                  recentGifts={recentGifts}
-                  isLoadingListings={isLoadingListings}
-                  buyingListingId={buyingListingId}
-                  marketNotice={marketNotice}
-                  allyNames={allies.map((a) => a.name)}
-                  onBack={() => handleSelectTab('home')}
-                  onRefreshListings={onRefreshListings}
-                  onBuyListing={onBuyListing}
-                  onNegotiateListing={onNegotiateListing}
-                  onAcceptIncomingOffer={onAcceptIncomingOffer}
-                  onDeclineIncomingOffer={onDeclineIncomingOffer}
-                  onCancelPlayerListing={onCancelPlayerListing}
-                  onSellCardToMarket={onSellCardToMarket}
-                  onGiftCardToAlly={onGiftCardToAlly}
-                />
+                <Suspense fallback={<div className="flex-1 rounded-2xl bg-zinc-950/90 border border-white/10 animate-pulse" />}>
+                  <ExchangeSection
+                    coins={coins}
+                    marketFeeRate={engineConfig.marketFeeRate}
+                    inventoryCards={inventoryCards}
+                    marketListings={marketListings}
+                    recentGifts={recentGifts}
+                    isLoadingListings={isLoadingListings}
+                    buyingListingId={buyingListingId}
+                    marketNotice={marketNotice}
+                    allyNames={allies.map((a) => a.name)}
+                    onBack={handleSelectHomeTab}
+                    onRefreshListings={onRefreshListings}
+                    onBuyListing={onBuyListing}
+                    onNegotiateListing={onNegotiateListing}
+                    onAcceptIncomingOffer={onAcceptIncomingOffer}
+                    onDeclineIncomingOffer={onDeclineIncomingOffer}
+                    onCancelPlayerListing={onCancelPlayerListing}
+                    onSellCardToMarket={onSellCardToMarket}
+                    onGiftCardToAlly={onGiftCardToAlly}
+                  />
+                </Suspense>
               </motion.div>
             )}
 
@@ -973,7 +1153,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
                   <button
                     type="button"
-                    onClick={() => handleSelectTab('home')}
+                    onClick={handleSelectHomeTab}
                     aria-label="Back to Home"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-[11px] font-bold uppercase tracking-wider text-white cursor-pointer"
                   >
@@ -987,7 +1167,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </div>
 
                 <div className="flex-1 flex flex-col justify-center items-center text-center px-1">
-                  <div className="w-full rounded-3xl bg-white/10 backdrop-blur-xl border border-white/20 p-6 shadow-xl">
+                  <div className="w-full rounded-3xl bg-zinc-900/95 border border-white/20 p-6 shadow-xl">
                     <div className="w-12 h-12 mx-auto rounded-full bg-white/10 border border-white/30 flex items-center justify-center mb-3">
                       <Eye className="w-6 h-6 text-white" aria-hidden="true" />
                     </div>
@@ -1020,7 +1200,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               boxShadow:
                 'inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 12px 36px rgba(0, 0, 0, 0.85)',
             }}
-            className="bg-white/10 backdrop-blur-2xl border border-white/20 rounded-full px-2.5 py-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.85)]"
+            className="gpu-accelerated bg-white/10 backdrop-blur-2xl border border-white/20 rounded-full px-2.5 py-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.85)]"
           >
             <ul className="flex items-center justify-center gap-1">
               {(
@@ -1054,7 +1234,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             boxShadow:
                               'inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 16px rgba(255, 255, 255, 0.35)',
                           }}
-                          className="absolute inset-0 rounded-full bg-white/20 backdrop-blur-md border border-white/35"
+                          className="absolute inset-0 rounded-full bg-white/22 border border-white/35"
                         />
                       )}
 
@@ -1089,25 +1269,42 @@ export const Dashboard: React.FC<DashboardProps> = ({
         {/* MODAL 1: PLAYER FULL PROFILE & WEEKLY BIOGRAPHY */}
         <AnimatePresence>
           {showProfileModal && (
-            <PlayerProfile
-              username={username}
-              character={character}
-              wins={wins}
-              losses={losses}
-              winRate={winRate}
-              xp={xp}
-              xpPerLevel={xpPerLevel}
-              pvmVictories={pvmVictories}
-              activeUnspentStatPoints={activeUnspentStatPoints}
-              alignment={alignment}
-              weeklyBiography={weeklyBiography}
-              onRefreshBiography={onRefreshBiography}
-              onOpenStatUpgrade={() => {
-                setShowProfileModal(false);
-                setShowCardZoom(true);
-              }}
-              onClose={() => setShowProfileModal(false)}
-            />
+            <Suspense fallback={null}>
+              <PlayerProfile
+                username={username}
+                character={character}
+                wins={wins}
+                losses={losses}
+                winRate={winRate}
+                xp={xp}
+                xpPerLevel={xpPerLevel}
+                pvmVictories={pvmVictories}
+                activeUnspentStatPoints={activeUnspentStatPoints}
+                alignment={alignment}
+                weeklyBiography={weeklyBiography}
+                storyState={storyState}
+                onOpenStories={() => setShowStoriesModal(true)}
+                onRefreshBiography={onRefreshBiography}
+                onOpenStatUpgrade={() => {
+                  setShowProfileModal(false);
+                  setShowCardZoom(true);
+                }}
+                onClose={() => setShowProfileModal(false)}
+              />
+            </Suspense>
+          )}
+        </AnimatePresence>
+
+        {/* MODAL 1C: STORIES & FABLES ARCHIVE */}
+        <AnimatePresence>
+          {showStoriesModal && (
+            <Suspense fallback={null}>
+              <StoriesModal
+                storyState={storyState}
+                onForgeGiantStory={onForgeGiantStory}
+                onClose={() => setShowStoriesModal(false)}
+              />
+            </Suspense>
           )}
         </AnimatePresence>
 
@@ -1118,7 +1315,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[115] bg-black/82 backdrop-blur-md flex items-center justify-center px-3.5"
+              className="fixed inset-0 z-[115] bg-black/92 flex items-center justify-center px-3.5"
               onClick={() => setShowDailyModal(false)}
               role="dialog"
               aria-modal="true"
@@ -1232,7 +1429,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[115] bg-black/80 backdrop-blur-md flex items-center justify-center px-4"
+              className="fixed inset-0 z-[115] bg-black/92 flex items-center justify-center px-4"
               onClick={() => setShowLedgerModal(false)}
             >
               <motion.div
@@ -1304,7 +1501,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[115] bg-black/90 backdrop-blur-xl flex flex-col items-center justify-center px-5 py-6 overflow-y-auto"
+              className="fixed inset-0 z-[115] bg-black/95 flex flex-col items-center justify-center px-5 py-6 overflow-y-auto"
               onClick={() => setShowCardZoom(false)}
             >
               <motion.div
@@ -1315,7 +1512,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 onClick={(e) => e.stopPropagation()}
                 className="w-full max-w-[356px] flex flex-col items-center"
               >
-                <div className="sticky top-0 z-20 w-full flex items-center justify-between gap-2 mb-3 py-1 bg-black/80 backdrop-blur-md rounded-full px-2 border border-white/15">
+                <div className="sticky top-0 z-20 w-full flex items-center justify-between gap-2 mb-3 py-1 bg-black/92 rounded-full px-2 border border-white/15">
                   <button
                     type="button"
                     onClick={() => setShowCardZoom(false)}
@@ -1336,7 +1533,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </div>
 
                 {/* Full Lore, Owned Switcher & All 6 Stats Panel */}
-                <div className="mt-4 w-full rounded-2xl bg-white/10 backdrop-blur-xl border border-white/20 p-4 text-left">
+                <div className="mt-4 w-full rounded-2xl bg-zinc-950/95 border border-white/20 p-4 text-left">
                   <div className="flex items-baseline justify-between gap-2 mb-1">
                     <h3 className="font-crest text-lg font-extrabold uppercase tracking-wider text-white">
                       {character.name}
@@ -1463,23 +1660,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
         {/* LOCKED TAB BRUTAL SYSTEM WINDOW */}
         <AnimatePresence>
           {showLockedWindow && (
-            <OrvSystemWindow
-              title="ACCESS RESTRICTED"
-              lines={[
-                { value: 'Feature Locked: Requires Level 50' },
-                { label: 'Current Level', value: `Lv. ${character.level}` },
-                { label: 'Module', value: 'Constellation Spectate' },
-              ]}
-              buttonLabel="CLOSE"
-              onAccept={() => {
-                setShowLockedWindow(false);
-                setActiveTab('home');
-              }}
-              onClose={() => {
-                setShowLockedWindow(false);
-                setActiveTab('home');
-              }}
-            />
+            <Suspense fallback={null}>
+              <OrvSystemWindow
+                title="ACCESS RESTRICTED"
+                lines={[
+                  { value: 'Feature Locked: Requires Level 50' },
+                  { label: 'Current Level', value: `Lv. ${character.level}` },
+                  { label: 'Module', value: 'Constellation Spectate' },
+                ]}
+                buttonLabel="CLOSE"
+                onAccept={() => {
+                  setShowLockedWindow(false);
+                  setActiveTab('home');
+                }}
+                onClose={() => {
+                  setShowLockedWindow(false);
+                  setActiveTab('home');
+                }}
+              />
+            </Suspense>
           )}
         </AnimatePresence>
 
@@ -1490,7 +1689,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[115] bg-black/80 backdrop-blur-md flex items-center justify-center px-4"
+              className="fixed inset-0 z-[115] bg-black/92 flex items-center justify-center px-4"
               onClick={() => setShowInviteModal(false)}
             >
               <motion.div
@@ -1555,409 +1754,26 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         {/* MODAL 5: TACTICAL GRIMOIRE & DECK VAULT OVERLAY */}
         <AnimatePresence>
-          {showDeckOverlay && (() => {
-            const activeDeckCards = inventoryCards.filter((c) =>
-              activeDeckIds.includes(c.id)
-            );
-            const cursedInDeck = activeDeckCards.filter((c) => Boolean(c.isCursed)).length;
-            const atkCount = activeDeckCards.filter(
-              (c) => !c.isCursed && c.type === 'attack'
-            ).length;
-            const defCount = activeDeckCards.filter(
-              (c) => !c.isCursed && c.type === 'guard'
-            ).length;
-            const utlCount = activeDeckCards.filter(
-              (c) => !c.isCursed && c.type === 'utility'
-            ).length;
-
-            const customCategorySlugs = new Set(
-              customCategories.map((cat) => cat.slug.toLowerCase())
-            );
-            const belongsToCustomCategory = (card: SkillCardData) => {
-              const cat = (card.category || '').trim().toLowerCase();
-              return Boolean(cat && customCategorySlugs.has(cat));
-            };
-
-            const sections: {
-              id: string;
-              title: string;
-              subtitle: string;
-              accent: string;
-              layout: 'cursed' | 'monster' | 'shelf';
-              cards: SkillCardData[];
-            }[] = [
-              {
-                id: 'cursed',
-                title: 'Abyssal Cursed Chamber',
-                subtitle: 'Max 1 in Deck · Single-Use Forbidden Relics',
-                accent: 'text-rose-300 border-rose-500/50',
-                layout: 'cursed',
-                cards: inventoryCards.filter((c) => Boolean(c.isCursed)),
-              },
-              ...customCategories.map((cat) => ({
-                id: `cat-${cat.slug}`,
-                title: cat.name,
-                subtitle: cat.description || 'Admin Custom Skill Category',
-                accent: 'text-fuchsia-300 border-fuchsia-400/40',
-                layout: 'shelf' as const,
-                cards: inventoryCards.filter(
-                  (c) =>
-                    !c.isCursed &&
-                    (c.category || '').trim().toLowerCase() === cat.slug.toLowerCase()
-                ),
-              })),
-              {
-                id: 'attack',
-                title: 'Offensive Arsenal',
-                subtitle: 'STR & AGI Scaled Strikes',
-                accent: 'text-red-300 border-red-400/35',
-                layout: 'shelf',
-                cards: inventoryCards.filter(
-                  (c) =>
-                    !c.isMonsterExclusive &&
-                    !c.isCursed &&
-                    !belongsToCustomCategory(c) &&
-                    c.type === 'attack'
-                ),
-              },
-              {
-                id: 'guard',
-                title: 'Aegis Wards',
-                subtitle: 'VIT & CHA Fortified Barriers',
-                accent: 'text-sky-300 border-sky-400/35',
-                layout: 'shelf',
-                cards: inventoryCards.filter(
-                  (c) =>
-                    !c.isMonsterExclusive &&
-                    !c.isCursed &&
-                    !belongsToCustomCategory(c) &&
-                    c.type === 'guard'
-                ),
-              },
-              {
-                id: 'utility',
-                title: 'Star Stream Surges',
-                subtitle: 'WIS & LUK Probability Buffs',
-                accent: 'text-emerald-300 border-emerald-400/35',
-                layout: 'shelf',
-                cards: inventoryCards.filter(
-                  (c) =>
-                    !c.isMonsterExclusive &&
-                    !c.isCursed &&
-                    !belongsToCustomCategory(c) &&
-                    c.type === 'utility'
-                ),
-              },
-              {
-                id: 'monster',
-                title: 'Monster Trophy Relics',
-                subtitle: 'Exclusive Skills Dropped in PVM Hunts',
-                accent: 'text-amber-300 border-amber-400/40',
-                layout: 'monster',
-                cards: inventoryCards.filter(
-                  (c) => Boolean(c.isMonsterExclusive) && !c.isCursed
-                ),
-              },
-            ];
-
-            const visibleSections = sections.filter(
-              (sec) => deckCategory === 'all' || deckCategory === sec.id
-            );
-
-            return (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
-                style={{ perspective: '1200px' }}
-                className="fixed inset-0 z-[95] bg-black/55 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-5"
-              >
-                <motion.div
-                  initial={{ rotateX: -78, scale: 0.72, opacity: 0, y: 48 }}
-                  animate={{ rotateX: 0, scale: 1, opacity: 1, y: 0 }}
-                  exit={{ rotateX: -68, scale: 0.78, opacity: 0, y: 36 }}
-                  transition={{ type: 'spring', stiffness: 260, damping: 24 }}
-                  style={{
-                    transformOrigin: 'bottom center',
-                    transformStyle: 'preserve-3d',
-                    backgroundImage: `url("${DECK_BG_URL}")`,
-                    backgroundSize: 'cover',
-                    backgroundPosition: 'center',
-                  }}
-                  className="relative w-full max-w-[436px] h-[92vh] max-h-[800px] rounded-[28px] border-2 border-white/30 shadow-[0_30px_90px_rgba(0,0,0,0.95),0_0_40px_rgba(217,70,239,0.22)] flex flex-col overflow-hidden"
-                >
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0"
-                    style={{
-                      background:
-                        'radial-gradient(circle at 50% 35%, rgba(0, 0, 0, 0.26) 20%, rgba(0, 0, 0, 0.88) 100%)',
-                    }}
-                  />
-
-                  {/* Top Vault Header */}
-                  <div className="relative z-10 px-3.5 pt-3.5 pb-2.5 border-b border-white/15 bg-black/70 backdrop-blur-md flex items-center justify-between gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowDeckOverlay(false);
-                        setSelectedDeckCard(null);
-                        setDeckActionNotice(null);
-                        setActiveTab('home');
-                      }}
-                      aria-label="Back from Deck Vault"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 border border-white/25 text-[11px] font-bold uppercase tracking-wider text-white hover:bg-white/20 cursor-pointer shrink-0"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                      Back
-                    </button>
-
-                    <div className="text-right min-w-0">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <Layers className="w-3.5 h-3.5 text-fuchsia-300" aria-hidden="true" />
-                        <h2 className="text-xs font-black uppercase tracking-[0.18em] text-white">
-                          TACTICAL DECK VAULT
-                        </h2>
-                      </div>
-                      <p className="mt-0.5 text-[10px] text-white/70 tabular-nums">
-                        Equipped: <strong className="text-emerald-300">{activeDeckIds.length}</strong> · Vault:{' '}
-                        <strong className="text-white">{inventoryCards.length}</strong>
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Pinned Active Combat Loadout Strip */}
-                  <div className="relative z-10 px-3 py-2 bg-zinc-950/85 border-b border-white/15 shrink-0 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-[10px] font-black uppercase tracking-wider tabular-nums">
-                      <span className="text-white/75">Active Loadout</span>
-                      <div className="flex items-center gap-2">
-                        <span className="text-red-300">ATK {atkCount}</span>
-                        <span className="text-sky-300">DEF {defCount}</span>
-                        <span className="text-emerald-300">UTL {utlCount}</span>
-                        <span className={cursedInDeck > 0 ? 'text-rose-400' : 'text-white/50'}>
-                          HEX {cursedInDeck}/1
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-                      {activeDeckCards.map((card) => (
-                        <button
-                          key={`active-chip-${card.id}`}
-                          type="button"
-                          onClick={() => {
-                            setDeckActionNotice(null);
-                            setCardInspectAction('none');
-                            setSelectedDeckCard(card);
-                          }}
-                          className={`shrink-0 px-2.5 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                            card.isCursed
-                              ? 'bg-rose-950/90 border-rose-400/60 text-rose-100'
-                              : card.rarity === 'Mythic'
-                                ? 'bg-amber-500/20 border-amber-300/60 text-amber-100'
-                                : 'bg-white/10 border-white/20 text-white hover:bg-white/20'
-                          }`}
-                        >
-                          <span className="truncate max-w-[96px]">{card.name}</span>
-                          <span className="text-[9px] text-cyan-300 font-mono">
-                            Lv.{card.level ?? 1}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Dynamic Category Filter Rail */}
-                  <div className="relative z-10 px-3 py-2 bg-black/60 border-b border-white/10 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
-                    {[
-                      { id: 'all', label: 'All' },
-                      { id: 'cursed', label: 'Cursed' },
-                      ...customCategories.map((cat) => ({
-                        id: `cat-${cat.slug}`,
-                        label: cat.name,
-                      })),
-                      { id: 'attack', label: 'Attack' },
-                      { id: 'guard', label: 'Guard' },
-                      { id: 'utility', label: 'Utility' },
-                      { id: 'monster', label: 'Monster' },
-                    ].map(({ id, label }) => {
-                      const selected = deckCategory === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => setDeckCategory(id)}
-                          className={`shrink-0 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
-                            selected
-                              ? id === 'cursed'
-                                ? 'bg-rose-500 text-white'
-                                : 'bg-white text-black'
-                              : id === 'cursed'
-                                ? 'bg-rose-950/70 border border-rose-400/45 text-rose-200 hover:text-white'
-                                : 'bg-white/10 border border-white/20 text-white/75 hover:text-white'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Redesigned Asymmetric Vault Chambers & 2-Column Collector Shelves */}
-                  <div className="relative z-10 flex-1 overflow-y-auto px-3 py-4 space-y-6 no-scrollbar">
-                    {visibleSections.map((section) => {
-                      if (section.cards.length === 0 && deckCategory === 'all' && section.id !== 'monster') {
-                        return null;
-                      }
-
-                      return (
-                        <section
-                          key={section.id}
-                          aria-label={section.title}
-                          className={`rounded-2xl p-3 border ${
-                            section.layout === 'cursed'
-                              ? 'bg-gradient-to-b from-rose-950/65 via-black/80 to-purple-950/60 border-rose-500/45 shadow-[0_0_28px_rgba(225,29,72,0.25)]'
-                              : section.layout === 'monster'
-                                ? 'bg-amber-950/20 border-amber-400/30'
-                                : 'bg-black/50 border-white/15'
-                          }`}
-                        >
-                          <div className={`flex items-baseline justify-between gap-2 pb-2 mb-3 border-b ${section.accent}`}>
-                            <div className="min-w-0">
-                              <h3 className="text-[11px] font-black uppercase tracking-[0.18em] truncate">
-                                {section.title}
-                              </h3>
-                              <p className="text-[10px] text-white/55 truncate">
-                                {section.subtitle}
-                              </p>
-                            </div>
-                            <span className="text-[10px] font-black text-white/80 tabular-nums shrink-0">
-                              {section.cards.length}
-                            </span>
-                          </div>
-
-                          {section.cards.length === 0 ? (
-                            <p className="py-2 text-[11px] text-white/55">
-                              {section.id === 'monster'
-                                ? 'Defeat PVM monsters for a lucky chance to claim exclusive drops.'
-                                : 'No cards in this category yet.'}
-                            </p>
-                          ) : section.layout === 'monster' ? (
-                            /* Monster Trophy Horizontal Showcase Rail */
-                            <div className="flex items-start gap-3 overflow-x-auto pb-4 pt-1 no-scrollbar">
-                              {section.cards.map((skill) => {
-                                const inDeck = activeDeckIds.includes(skill.id);
-                                return (
-                                  <div
-                                    key={skill.id}
-                                    className="shrink-0 w-[138px] rounded-2xl bg-black/70 border border-amber-400/30 p-2.5 flex flex-col items-center gap-2"
-                                  >
-                                    <SkillCard
-                                      skill={skill}
-                                      interactiveMode="showcase"
-                                      showReflection={false}
-                                      onCardClick={() => {
-                                        setDeckActionNotice(null);
-                                        setCardInspectAction('none');
-                                        setSelectedDeckCard(skill);
-                                      }}
-                                    />
-                                    <div className="w-full flex items-center justify-between text-[10px] font-bold">
-                                      <span className={inDeck ? 'text-emerald-300' : 'text-white/55'}>
-                                        {inDeck ? '✓ In Deck' : 'Reserve'}
-                                      </span>
-                                      <span className="text-amber-300 font-mono">
-                                        Lv.{skill.level ?? 1}
-                                      </span>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          ) : (
-                            /* 2-Column Collector Showcase Shelves (Gives Cursed Bats & Mythic Frames Room to Breathe) */
-                            <div className="grid grid-cols-2 gap-3">
-                              {section.cards.map((skill, idx) => {
-                                const inDeck = activeDeckIds.includes(skill.id);
-                                return (
-                                  <motion.div
-                                    key={skill.id}
-                                    initial={{ opacity: 0, y: 14, scale: 0.94 }}
-                                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                                    transition={{
-                                      delay: Math.min(0.22, idx * 0.03),
-                                      duration: 0.22,
-                                    }}
-                                    className={`relative rounded-2xl border p-2.5 flex flex-col items-center gap-2.5 overflow-visible ${
-                                      skill.isCursed
-                                        ? 'bg-black/75 border-rose-500/45 pt-5 pb-3'
-                                        : skill.rarity === 'Mythic'
-                                          ? 'bg-amber-950/20 border-amber-300/45'
-                                          : skill.rarity === 'Rare'
-                                            ? 'bg-sky-950/25 border-sky-400/35'
-                                            : 'bg-white/[0.04] border-white/15'
-                                    }`}
-                                  >
-                                    <div className={`relative overflow-visible ${skill.isCursed ? 'py-2' : 'py-1'}`}>
-                                      <SkillCard
-                                        skill={skill}
-                                        interactiveMode="showcase"
-                                        showReflection={false}
-                                        onCardClick={() => {
-                                          setDeckActionNotice(null);
-                                          setCardInspectAction('none');
-                                          setSelectedDeckCard(skill);
-                                        }}
-                                      />
-                                    </div>
-
-                                    <div className="w-full flex items-center justify-between gap-1 text-[10px] font-bold pt-1 border-t border-white/10">
-                                      <span className="truncate text-white/85">
-                                        {skill.rarity ?? 'Common'}
-                                      </span>
-                                      {inDeck ? (
-                                        <span className="inline-flex items-center gap-0.5 text-emerald-300 shrink-0">
-                                          <Check className="w-3 h-3" aria-hidden="true" />
-                                          Deck
-                                        </span>
-                                      ) : (
-                                        <span className="text-white/50 shrink-0">
-                                          Reserve
-                                        </span>
-                                      )}
-                                    </div>
-                                  </motion.div>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </section>
-                      );
-                    })}
-
-                    {recentGifts.length > 0 && (
-                      <div className="rounded-2xl bg-black/55 border border-white/15 p-3 space-y-1">
-                        <p className="text-[10px] font-black uppercase tracking-[0.16em] text-cyan-300">
-                          Recent Sent Gifts
-                        </p>
-                        {recentGifts.slice(0, 3).map((g) => (
-                          <p key={g.id} className="text-[11px] text-white/75">
-                            Gifted <strong>{g.cardName}</strong> to {g.recipientName}
-                          </p>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="relative z-10 px-4 py-2.5 border-t border-white/15 bg-black/70 backdrop-blur-md text-center shrink-0">
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/75">
-                      Tap any card to equip, inspect buffs, sell, or gift
-                    </span>
-                  </div>
-                </motion.div>
-              </motion.div>
-            );
-          })()}
+          {showDeckOverlay && (
+            <Suspense fallback={<div className="fixed inset-0 z-[120] bg-black/95" />}>
+              <DeckVault
+                inventoryCards={inventoryCards}
+                activeDeckIds={activeDeckIds}
+                customCategories={customCategories}
+                recentGifts={recentGifts}
+                storyState={storyState}
+                coins={coins}
+                engineConfig={engineConfig}
+                allies={allies.map((a) => ({ id: a.id, name: a.name }))}
+                onClose={handleCloseDeckOverlay}
+                onToggleDeckCard={onToggleDeckCard}
+                onUpgradeSkillCard={onUpgradeSkillCard}
+                onSellCardToMarket={onSellCardToMarket}
+                onGiftCardToAlly={onGiftCardToAlly}
+                onHuntMonster={handleHuntFromDeck}
+              />
+            </Suspense>
+          )}
         </AnimatePresence>
 
         {/* MODAL 6: SKILL CARD DETAIL INSPECTOR (EQUIP, SELL ON MARKET, OR GIFT) */}
@@ -1967,7 +1783,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[135] bg-black/85 backdrop-blur-md flex items-center justify-center px-4 py-5 overflow-y-auto"
+              className="fixed inset-0 z-[135] bg-black/92 flex items-center justify-center px-4 py-5 overflow-y-auto"
               onClick={() => {
                 setSelectedDeckCard(null);
                 setDeckActionNotice(null);
@@ -2003,9 +1819,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </span>
                 </div>
 
-                {/* Enlarged Full Card Art */}
-                <div className="scale-105 mt-2 mb-5">
-                  <SkillCard skill={selectedDeckCard} interactiveMode="showcase" />
+                {/* Enlarged Two-Sided 3D Card Art */}
+                <div className="scale-105 mt-2 mb-4 flex flex-col items-center">
+                  <Suspense fallback={<div className="w-[156px] h-[220px] rounded-2xl bg-zinc-900 border border-white/15 animate-pulse" />}>
+                    <SkillCard3D skill={selectedDeckCard} isRevealed showControls />
+                  </Suspense>
+                  <span className="mt-2 font-mono text-[10px] text-white/50">
+                    Drag 360° to rotate front &amp; back
+                  </span>
                 </div>
 
                 <div className="w-full mt-2 space-y-2.5 text-left">
@@ -2030,35 +1851,49 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     )}
                   </div>
 
-                  {/* Auto-Leveling Skill Progression Bar (No Manual Stat Points) */}
-                  <div className="rounded-2xl bg-cyan-950/25 border border-cyan-400/25 p-2.5 space-y-1.5">
-                    <div className="flex items-center justify-between text-[10px] tabular-nums">
-                      <span className="font-black uppercase tracking-[0.14em] text-cyan-300">
-                        Auto-Buff Mastery · Uses: {selectedDeckCard.usageCount ?? 0}
-                      </span>
-                      <span className="font-bold text-white/80">
-                        {selectedDeckCard.xp ?? 0} / {engineConfig.skillXpPerLevel} XP
-                      </span>
-                    </div>
-                    <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-300 transition-all"
-                        style={{
-                          width: `${Math.min(
-                            100,
-                            Math.round(
-                              ((selectedDeckCard.xp ?? 0) /
-                                Math.max(1, engineConfig.skillXpPerLevel)) *
-                                100
-                            )
-                          )}%`,
-                        }}
-                      />
-                    </div>
-                    <p className="text-[10px] text-white/60">
-                      Buff auto-increases with frequent battle use &amp; post-battle XP.
-                    </p>
-                  </div>
+                  {/* Full Level 1-10 Progression Bar & Next Requirement */}
+                  {(() => {
+                    const nextInfo = getNextLevelProgressInfo(selectedDeckCard);
+                    const tierInfo = getCardLevelTierVisuals(nextInfo.currentLevel);
+                    return (
+                      <div className="rounded-2xl bg-cyan-950/25 border border-cyan-400/25 p-3 space-y-2">
+                        <div className="flex items-center justify-between text-[10px] tabular-nums">
+                          <span className="font-black uppercase tracking-[0.14em] text-cyan-300">
+                            Level {nextInfo.currentLevel}/{SKILL_CARD_MAX_LEVEL} · {tierInfo.label}
+                          </span>
+                          <span className="font-bold text-white/80">
+                            {nextInfo.playsCurrent} Plays · {nextInfo.winsCurrent} Wins
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-10 gap-1">
+                          {Array.from({ length: SKILL_CARD_MAX_LEVEL }, (_, i) => i + 1).map(
+                            (lv) => {
+                              const unlocked = lv <= nextInfo.currentLevel;
+                              return (
+                                <div
+                                  key={lv}
+                                  className={`h-1.5 rounded-full ${
+                                    !unlocked
+                                      ? 'bg-white/15'
+                                      : lv === 10
+                                        ? 'bg-gradient-to-r from-fuchsia-400 via-amber-300 to-cyan-300'
+                                        : lv >= 7
+                                          ? 'bg-amber-400'
+                                          : lv >= 4
+                                            ? 'bg-slate-200'
+                                            : 'bg-cyan-400'
+                                  }`}
+                                />
+                              );
+                            }
+                          )}
+                        </div>
+                        <p className="text-[11px] font-semibold text-white/90">
+                          {nextInfo.formattedSummary}
+                        </p>
+                      </div>
+                    );
+                  })()}
 
                   {selectedDeckCard.isCursed && (
                     <div className="rounded-2xl bg-rose-950/60 border border-rose-400/50 p-3">

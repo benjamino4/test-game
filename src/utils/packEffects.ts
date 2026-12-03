@@ -31,6 +31,26 @@ export interface PeelMetrics {
   mouthOpenRatio: number;
 }
 
+export interface TearSequenceMetrics {
+  progress: number;
+  chargePct: number;
+  isTorn: boolean;
+  shakeIntensity: number;
+  seamLeakOpacity: number;
+  vignetteOpacity: number;
+  swellScale: number;
+  cutLinePercent: number;
+}
+
+export interface DynamicFoilLighting {
+  glareX: number;
+  glareY: number;
+  glareOpacity: number;
+  leftRimShadow: number;
+  rightRimShadow: number;
+  isBackFacing: boolean;
+}
+
 const RARITY_ORDER: Record<RarityTier, number> = {
   Common: 0,
   Rare: 1,
@@ -139,5 +159,53 @@ export function computePeelMetrics(rawProgress: number): PeelMetrics {
     flapLiftY: progress === 0 ? 0 : -progress * 48,
     seamGlow: 0.25 + progress * 0.75,
     mouthOpenRatio: Math.min(1, progress * 1.35),
+  };
+}
+
+export function clampPackPitch(deg: number, maxTilt = 44): number {
+  return Math.max(-maxTilt, Math.min(maxTilt, deg));
+}
+
+export function isShowingBackFace(rotateYDeg: number): boolean {
+  const wrapped = ((rotateYDeg % 360) + 360) % 360;
+  return wrapped > 90 && wrapped < 270;
+}
+
+export function computeDynamicFoilLighting(
+  rotateYDeg: number,
+  rotateXDeg: number
+): DynamicFoilLighting {
+  const radY = (rotateYDeg * Math.PI) / 180;
+  const radX = (rotateXDeg * Math.PI) / 180;
+  const sinY = Math.sin(radY);
+  const sinX = Math.sin(radX);
+
+  const glareX = Math.max(5, Math.min(95, 50 + sinY * 42));
+  const glareY = Math.max(5, Math.min(95, 50 - sinX * 42));
+  const angleMagnitude = Math.min(1, Math.hypot(sinY, sinX));
+
+  return {
+    glareX: Math.round(glareX * 10) / 10,
+    glareY: Math.round(glareY * 10) / 10,
+    glareOpacity: Math.round((0.18 + angleMagnitude * 0.52) * 100) / 100,
+    leftRimShadow: Math.max(0, Math.round(sinY * 100) / 100),
+    rightRimShadow: Math.max(0, Math.round(-sinY * 100) / 100),
+    isBackFacing: isShowingBackFace(rotateYDeg),
+  };
+}
+
+export function computeTearSequenceMetrics(
+  rawProgress: number
+): TearSequenceMetrics {
+  const progress = Math.max(0, Math.min(1, rawProgress));
+  return {
+    progress,
+    chargePct: Math.round(progress * 100),
+    isTorn: progress >= 0.72,
+    shakeIntensity: Math.round(Math.pow(progress, 1.35) * 100) / 100,
+    seamLeakOpacity: Math.round((0.15 + progress * 0.85) * 100) / 100,
+    vignetteOpacity: Math.round((0.45 + progress * 0.48) * 100) / 100,
+    swellScale: Math.round((1 + progress * 0.08) * 1000) / 1000,
+    cutLinePercent: Math.round(progress * 100),
   };
 }

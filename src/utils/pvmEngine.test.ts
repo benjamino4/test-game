@@ -79,6 +79,7 @@ test('exclusive monster skills are never in the Skill Card Pack pool and scale w
   for (const monster of MONSTER_ROSTER) {
     assert.equal(monster.exclusiveSkills.length, 2);
     const skill = pickMonsterExclusiveSkill(monster, () => 0.1, 1);
+    assert.ok(skill);
     assert.equal(skill.isMonsterExclusive, true);
     assert.equal(skill.monsterSource, monster.character.name);
   }

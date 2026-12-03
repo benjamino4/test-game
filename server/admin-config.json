@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 17,
   "ui": {
     "appTitle": "THE TIDE",
     "primaryAccent": "#38bdf8",
@@ -39,6 +39,31 @@
   "customScenarios": [],
   "customCategories": [],
   "customSkillCards": [],
+  "customMonsters": [],
+  "systemOverride": {
+    "playerHitRate": 100,
+    "critChancePct": null,
+    "critMultiplier": 1.5,
+    "dodgeChancePct": null,
+    "riggedRngEnabled": false,
+    "forcedNextCardName": null,
+    "forcedNextCrit": false,
+    "hideStatsMode": "None",
+    "hideCardText": false,
+    "fakeEnemyHp": null,
+    "fakeEnemyMaxHp": null,
+    "fakeEnemyStr": null,
+    "coinMultiplier": 1,
+    "xpMultiplier": 1,
+    "taxRatePct": 5,
+    "monsterAggressionLevel": 5,
+    "monsterSkillUsageRate": 75
+  },
+  "studySettings": {
+    "applyAiPredictionsToEnemy": true
+  },
+  "playerTelemetry": {},
+  "systemEvents": [],
   "pendingForcedScenarioId": null,
   "forcedMonsterId": null,
   "recentBroadcasts": [],

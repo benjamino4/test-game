@@ -1,25 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import {
-  AlertTriangle,
-  ArrowLeft,
-  Layers,
-  Lock,
-  RotateCcw,
-  Shield,
-  Skull,
-  Sparkles,
-  Sword,
-  Wind,
-} from 'lucide-react';
-import { ArenaBackdropLayer } from './components/ArenaBackdropLayer';
-import { ArenaVfxCanvas, ArenaVfxCanvasHandle } from './components/ArenaVfxCanvas';
-import { CharacterCard } from './components/CharacterCard';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence } from 'motion/react';
+import type { ArenaVfxCanvasHandle } from './components/ArenaVfxCanvas';
 import { Dashboard } from './components/Dashboard';
-import { PvmEncounterModal } from './components/PvmEncounterModal';
-import { PvpMatchmakingModal } from './components/PvpMatchmakingModal';
-import { SkillCard } from './components/SkillCard';
-import { OrvSystemWindow } from './components/OrvSystemWindow';
+
+const AdminPanel = lazy(() =>
+  import('./components/AdminPanel').then((m) => ({ default: m.AdminPanel }))
+);
+const ArenaView = lazy(() =>
+  import('./components/ArenaView').then((m) => ({ default: m.ArenaView }))
+);
+const PvmEncounterModal = lazy(() =>
+  import('./components/PvmEncounterModal').then((m) => ({
+    default: m.PvmEncounterModal,
+  }))
+);
+const PvpMatchmakingModal = lazy(() =>
+  import('./components/PvpMatchmakingModal').then((m) => ({
+    default: m.PvpMatchmakingModal,
+  }))
+);
+const OrvSystemWindow = lazy(() =>
+  import('./components/OrvSystemWindow').then((m) => ({
+    default: m.OrvSystemWindow,
+  }))
+);
 import { pullPackCards, STARTER_INVENTORY } from './data/skills';
 import {
   CHARACTER_CATALOG,
@@ -34,6 +38,7 @@ import {
 } from './data/arenas';
 import { MONSTER_ROSTER } from './data/monsters';
 import {
+  chooseOpponentCombatPlan,
   createMonsterFighterCharacter,
   evaluateHiddenScenarioTrigger,
   getMonsterBadOmenArena,
@@ -60,13 +65,17 @@ import {
   computeMaxHp,
   computePvmRetreatPenalty,
   DEFAULT_ENGINE_CONFIG,
+  DEFAULT_SYSTEM_OVERRIDE,
   DEFAULT_UI_CONFIG,
   mergeEngineConfig,
+  mergeSystemOverride,
   resolveCombatTurn,
 } from './utils/battleEngine';
+import { predictPlayerMove } from './utils/behaviorEngine';
 import {
   applySkillBattleProgress,
   canToggleDeckCard,
+  fuseOrUpgradeSkillCard,
   getSkillProgressKey,
   resolveSkillCardWithProgress,
 } from './utils/skillProgression';
@@ -82,16 +91,50 @@ import {
 } from './utils/marketEconomy';
 import {
   ApiError,
+  applySystemOverrideApi,
   buyMarketListing,
+  checkIsAdminApi,
+  createCustomMonsterApi,
+  deleteCustomMonsterApi,
+  deleteForgedCardApi,
+  deleteSystemEventApi,
+  deploySystemEventApi,
+  forgeCardServerSide,
   getMarketListings,
   hasSessionToken,
   loginPlayer,
   openPackApi,
   reportBattleResult,
+  submitStudyTelemetryApi,
   toggleDeckCardApi,
+  updateStudyConfigApi,
 } from './api/client';
+import {
+  CardForgeFormInput,
+  computeGlobalEventModifiers,
+  createForgedMarketListing,
+  GlobalSystemEventInput,
+} from './utils/cardForge';
 import { useDropZone } from './hooks/useDropZone';
 import {
+  claimDailyScenarioReward,
+  createDailyScenariosForDate,
+  generateWeeklyBiography,
+  incrementDailyScenarioProgress,
+  INITIAL_ALIGNMENT_STATE,
+  resolveJudgmentChoice,
+  syncDailyScenarioDate,
+} from './utils/survivalSystem';
+import {
+  computeGiantStoryStatBonuses,
+  evaluatePostMatchStoryFragment,
+  forgeGiantStory,
+  grantStoryFragment,
+  INITIAL_STORY_STATE,
+  normalizeStoryState,
+} from './utils/storySystem';
+import {
+  AlignmentState,
   ArenaBackdropConfig,
   ArenaFighterState,
   BattleMode,
@@ -99,23 +142,43 @@ import {
   Character,
   CharacterProgress,
   CombatAction,
+  DailyScenarioState,
   GameConfigPayload,
   GiftRecord,
+  GrantedFragmentRecord,
+  JudgmentChoice,
   MarketListing,
   MonsterDefinition,
   PlayerProfile,
   PlayerStats,
+  PlayerTelemetryTurn,
   SkillCardData,
   SkillCardProgress,
+  StoryState,
+  StudyConfig,
+  SystemOverrideConfig,
   TurnPhase,
+  WeeklyBiography,
 } from './types';
 
-const DARK_CARD_BACK_URL =
-  '/assets/aistudio/Dark_tarot_card_back_design_symmetrical_pattern_glowing_red_da5f7ebf.jpg';
 const KNIGHT_PORTRAIT_URL =
   '/assets/aistudio/Dark_fantasy_character_portrait_glowing_red_eyes_wearing_a_h_e6a7beac.jpg';
 const NINJA_PORTRAIT_URL =
   '/src/assets/images/tide_phantom_cyan_1795949967159.jpg';
+
+const TELEMETRY_STORAGE_KEY = 'the_tide_study_telemetry_v1';
+
+function loadBehaviorHistory(): PlayerTelemetryTurn[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(TELEMETRY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(-20) : [];
+  } catch {
+    return [];
+  }
+}
 
 const DEFAULT_GAME_CONFIG_PAYLOAD: GameConfigPayload = {
   version: 1,
@@ -124,6 +187,11 @@ const DEFAULT_GAME_CONFIG_PAYLOAD: GameConfigPayload = {
   customScenarios: [],
   customCategories: [],
   customSkillCards: [],
+  customMonsters: [],
+  systemEvents: [],
+  systemOverride: { ...DEFAULT_SYSTEM_OVERRIDE },
+  studySettings: { applyAiPredictionsToEnemy: false },
+  playerTelemetry: {},
   pendingForcedScenarioId: null,
   forcedMonsterId: null,
   recentBroadcasts: [],
@@ -200,6 +268,22 @@ const DEFAULT_PLAYER_PROFILE: PlayerProfile = {
   losses: 0,
 };
 
+const ADMIN_IDENTITY_IDS = new Set([
+  'tg-admin-dokkaebi',
+  'admin-dokkaebi-01',
+]);
+
+function getInitialUrlAdminParams(): { adminId: string; wantsAdminView: boolean } {
+  if (typeof window === 'undefined') {
+    return { adminId: '', wantsAdminView: false };
+  }
+  const params = new URLSearchParams(window.location.search);
+  return {
+    adminId: (params.get('adminId') ?? '').trim(),
+    wantsAdminView: params.get('admin') === '1',
+  };
+}
+
 function normalizePlayerProfile(
   raw: Partial<PlayerProfile> | null | undefined,
   fallback: PlayerProfile = DEFAULT_PLAYER_PROFILE
@@ -245,6 +329,10 @@ interface PersistedCharacterState {
   marketListings?: MarketListing[];
   recentGifts?: GiftRecord[];
   skillProgressById?: Record<string, SkillCardProgress>;
+  alignment?: AlignmentState;
+  weeklyBiography?: WeeklyBiography;
+  dailyScenarios?: DailyScenarioState;
+  storyState?: StoryState;
 }
 
 function ensureStarterCursedInInventory(cards?: SkillCardData[]): SkillCardData[] | undefined {
@@ -265,6 +353,9 @@ function loadPersistedCharacterState(): PersistedCharacterState {
       pvmVictories: 0,
       unlockedMonsterSkills: [],
       skillProgressById: {},
+      alignment: INITIAL_ALIGNMENT_STATE,
+      dailyScenarios: createDailyScenariosForDate(),
+      storyState: normalizeStoryState(INITIAL_STORY_STATE),
     };
   }
   try {
@@ -279,6 +370,9 @@ function loadPersistedCharacterState(): PersistedCharacterState {
         pvmVictories: 0,
         unlockedMonsterSkills: [],
         skillProgressById: {},
+        alignment: INITIAL_ALIGNMENT_STATE,
+        dailyScenarios: createDailyScenariosForDate(),
+        storyState: normalizeStoryState(INITIAL_STORY_STATE),
       };
     }
     const parsed = JSON.parse(raw) as Partial<PersistedCharacterState>;
@@ -349,6 +443,28 @@ function loadPersistedCharacterState(): PersistedCharacterState {
       parsed.skillProgressById && typeof parsed.skillProgressById === 'object'
         ? parsed.skillProgressById
         : {};
+    const alignment =
+      parsed.alignment && typeof parsed.alignment === 'object'
+        ? {
+            ...INITIAL_ALIGNMENT_STATE,
+            ...parsed.alignment,
+            shatteredNftIds: Array.isArray(parsed.alignment.shatteredNftIds)
+              ? parsed.alignment.shatteredNftIds
+              : [],
+            recentJudgments: Array.isArray(parsed.alignment.recentJudgments)
+              ? parsed.alignment.recentJudgments
+              : [],
+          }
+        : INITIAL_ALIGNMENT_STATE;
+    const weeklyBiography =
+      parsed.weeklyBiography && typeof parsed.weeklyBiography === 'object'
+        ? parsed.weeklyBiography
+        : undefined;
+    const dailyScenarios =
+      parsed.dailyScenarios && typeof parsed.dailyScenarios === 'object'
+        ? syncDailyScenarioDate(parsed.dailyScenarios)
+        : createDailyScenariosForDate();
+    const storyState = normalizeStoryState(parsed.storyState);
     return {
       statSystemVersion: 2,
       ownedCharacterIds: ownedIds,
@@ -367,6 +483,10 @@ function loadPersistedCharacterState(): PersistedCharacterState {
       marketListings,
       recentGifts,
       skillProgressById,
+      alignment,
+      weeklyBiography,
+      dailyScenarios,
+      storyState,
     };
   } catch {
     return {
@@ -378,6 +498,9 @@ function loadPersistedCharacterState(): PersistedCharacterState {
       pvmVictories: 0,
       unlockedMonsterSkills: [],
       skillProgressById: {},
+      alignment: INITIAL_ALIGNMENT_STATE,
+      dailyScenarios: createDailyScenariosForDate(),
+      storyState: normalizeStoryState(INITIAL_STORY_STATE),
     };
   }
 }
@@ -386,7 +509,19 @@ export default function App() {
   const [initialCharState] = useState<PersistedCharacterState>(() =>
     loadPersistedCharacterState()
   );
-  const [screen, setScreen] = useState<'dashboard' | 'arena'>('dashboard');
+  const [urlAdminContext] = useState<{
+    adminId: string;
+    wantsAdminView: boolean;
+  }>(() => getInitialUrlAdminParams());
+  const [isAdminUser, setIsAdminUser] = useState<boolean>(() =>
+    ADMIN_IDENTITY_IDS.has(urlAdminContext.adminId)
+  );
+  const [screen, setScreen] = useState<'dashboard' | 'arena' | 'admin'>(() =>
+    urlAdminContext.wantsAdminView &&
+    ADMIN_IDENTITY_IDS.has(urlAdminContext.adminId)
+      ? 'admin'
+      : 'dashboard'
+  );
   const [showSystemWindow, setShowSystemWindow] = useState(false);
   const [showPvpRadar, setShowPvpRadar] = useState(false);
   const [pvpMatchedOpponent, setPvpMatchedOpponent] = useState<Character | null>(null);
@@ -431,7 +566,7 @@ export default function App() {
   const [buyingListingId, setBuyingListingId] = useState<string | null>(null);
   const [marketNotice, setMarketNotice] = useState<string | null>(null);
 
-  // Live Admin Bot Config State (Controlled Externally at /admin or Telegram Bot)
+  // Live Admin Bot Config State (Controlled Externally at /admin, Card Forge, or Telegram Bot)
   const [gameConfig, setGameConfig] = useState<GameConfigPayload>(
     DEFAULT_GAME_CONFIG_PAYLOAD
   );
@@ -439,6 +574,19 @@ export default function App() {
   useEffect(() => {
     gameConfigRef.current = gameConfig;
   }, [gameConfig]);
+
+  const globalEventModifiers = useMemo(
+    () => computeGlobalEventModifiers(gameConfig.systemEvents),
+    [gameConfig.systemEvents]
+  );
+
+  const syncedForgeMarketIdsRef = useRef<Set<string>>(
+    new Set(
+      (initialCharState.marketListings ?? SEED_MARKET_LISTINGS)
+        .filter((l) => l.id.startsWith('mkt-forge-'))
+        .map((l) => l.card.baseCardId || l.card.id)
+    )
+  );
 
   // Persistent Skill Card Auto-Leveling Progress
   const [skillProgressById, setSkillProgressById] = useState<
@@ -452,6 +600,44 @@ export default function App() {
   const [pvmVictories, setPvmVictories] = useState<number>(
     initialCharState.pvmVictories ?? 0
   );
+  const [alignment, setAlignment] = useState<AlignmentState>(
+    initialCharState.alignment ?? INITIAL_ALIGNMENT_STATE
+  );
+  const [dailyScenarios, setDailyScenarios] = useState<DailyScenarioState>(
+    () => initialCharState.dailyScenarios ?? createDailyScenariosForDate()
+  );
+  const [storyState, setStoryState] = useState<StoryState>(() =>
+    normalizeStoryState(initialCharState.storyState ?? INITIAL_STORY_STATE)
+  );
+  const storyStateRef = useRef<StoryState>(storyState);
+  useEffect(() => {
+    storyStateRef.current = storyState;
+  }, [storyState]);
+
+  const storyStatBonuses = useMemo(
+    () => computeGiantStoryStatBonuses(storyState.unlockedGiantStoryIds),
+    [storyState.unlockedGiantStoryIds]
+  );
+
+  const [weeklyBiography, setWeeklyBiography] = useState<WeeklyBiography>(() =>
+    initialCharState.weeklyBiography ??
+    generateWeeklyBiography({
+      alignment: initialCharState.alignment ?? INITIAL_ALIGNMENT_STATE,
+      wins: initialCharState.wins ?? 0,
+      losses: initialCharState.losses ?? 0,
+      pvmVictories: initialCharState.pvmVictories ?? 0,
+      dailyCompleted: initialCharState.dailyScenarios?.completedTotal ?? 0,
+    })
+  );
+  const [pendingJudgment, setPendingJudgment] = useState<{
+    opponent: Pick<Character, 'id' | 'name' | 'level'>;
+    droppedCoins: number;
+  } | null>(null);
+  const [earnedStoryGrant, setEarnedStoryGrant] = useState<{
+    grant: GrantedFragmentRecord;
+    readyToUnlock: boolean;
+    forgedStoryTitle?: string;
+  } | null>(null);
   const [inventoryCards, setInventoryCards] = useState<SkillCardData[]>(
     () =>
       initialCharState.inventoryCards ?? [
@@ -478,6 +664,46 @@ export default function App() {
     [inventoryCards, skillProgressById]
   );
 
+  const combinedMonsterRoster = useMemo(
+    () => [...(gameConfig.customMonsters ?? []), ...MONSTER_ROSTER],
+    [gameConfig.customMonsters]
+  );
+
+  const availableCardNames = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...resolvedInventoryCards.map((c) => c.name),
+          ...gameConfig.customSkillCards.map((c) => c.name),
+        ])
+      ),
+    [resolvedInventoryCards, gameConfig.customSkillCards]
+  );
+
+  // Study Tab Behavioral Telemetry & Live Prediction State
+  const [playerBehaviorHistory, setPlayerBehaviorHistory] = useState<
+    PlayerTelemetryTurn[]
+  >(() => loadBehaviorHistory());
+  const playerBehaviorHistoryRef = useRef<PlayerTelemetryTurn[]>(
+    playerBehaviorHistory
+  );
+  useEffect(() => {
+    playerBehaviorHistoryRef.current = playerBehaviorHistory;
+    try {
+      window.localStorage.setItem(
+        TELEMETRY_STORAGE_KEY,
+        JSON.stringify(playerBehaviorHistory.slice(-20))
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [playerBehaviorHistory]);
+
+  const currentPrediction = useMemo(
+    () => predictPlayerMove(playerBehaviorHistory),
+    [playerBehaviorHistory]
+  );
+
   // PVM & Dynamic 10-Arena Scenario State
   const [battleMode, setBattleMode] = useState<BattleMode>('pvp');
   const [showPvmModal, setShowPvmModal] = useState(false);
@@ -493,6 +719,15 @@ export default function App() {
   const [monsterDropCard, setMonsterDropCard] = useState<SkillCardData | null>(null);
   const [arenaStatusNote, setArenaStatusNote] = useState<string | null>(null);
   const [skillLevelUpCount, setSkillLevelUpCount] = useState(0);
+
+  // Script & Tactical Status Effects in Arena
+  const [opponentBurnDamage, setOpponentBurnDamage] = useState(0);
+  const [opponentStunnedTurns, setOpponentStunnedTurns] = useState(0);
+  const [inMatchStatBuffs, setInMatchStatBuffs] = useState<Partial<PlayerStats>>({});
+  const [activeSummon, setActiveSummon] = useState<{ hp: number; dmg: number } | null>(
+    null
+  );
+  const [studyCounterReason, setStudyCounterReason] = useState<string | null>(null);
 
   const [opponent, setOpponent] = useState<ArenaFighterState>(INITIAL_OPPONENT);
   const [player, setPlayer] = useState<ArenaFighterState>(INITIAL_PLAYER);
@@ -550,14 +785,33 @@ export default function App() {
 
   const timersRef = useRef<number[]>([]);
   const oppSkillCounterRef = useRef(0);
+  const turnStartTimeRef = useRef<number>(Date.now());
+  const opponentBurnDamageRef = useRef(0);
+  const opponentStunnedTurnsRef = useRef(0);
+  const opponentSkillCooldownsRef = useRef<Record<string, number>>({});
+  const inMatchStatBuffsRef = useRef<Partial<PlayerStats>>({});
   const playerDeckRef = useRef<SkillCardData[]>(playerDeck);
   const usedCardsInBattleRef = useRef<SkillCardData[]>([]);
   const banishedCursedIdsRef = useRef<Set<string>>(new Set());
   const ackInFlightScenarioRef = useRef<string | null>(null);
+  const matchTelemetryRef = useRef({
+    guardsUsed: 0,
+    blocksLanded: 0,
+    attacksUsed: 0,
+    critsLanded: 0,
+    skillsUsed: 0,
+    cursedCardsPlayed: 0,
+  });
 
   useEffect(() => {
     playerDeckRef.current = playerDeck;
   }, [playerDeck]);
+
+  useEffect(() => {
+    if (screen === 'arena' && turn === 'PLAYER_TURN' && !matchResult) {
+      turnStartTimeRef.current = Date.now();
+    }
+  }, [screen, turn, matchResult, turnNumber]);
 
   const scheduleTimeout = (fn: () => void, ms: number) => {
     const id = window.setTimeout(fn, ms);
@@ -565,16 +819,16 @@ export default function App() {
     return id;
   };
 
-  const clearAllTimers = () => {
+  const clearAllTimers = useCallback(() => {
     timersRef.current.forEach((id) => window.clearTimeout(id));
     timersRef.current = [];
-  };
+  }, []);
 
   useEffect(() => {
     return () => clearAllTimers();
-  }, []);
+  }, [clearAllTimers]);
 
-  const refreshMarketListings = async () => {
+  const refreshMarketListings = useCallback(async () => {
     setIsLoadingListings(true);
     try {
       const listings = await getMarketListings();
@@ -591,15 +845,21 @@ export default function App() {
     } finally {
       setIsLoadingListings(false);
     }
-  };
+  }, []);
 
   // Authenticate with Express /api/auth/login on app load
   useEffect(() => {
     let active = true;
     async function bootstrapSession() {
+      const urlAdminId = urlAdminContext.adminId;
+      const hasKnownAdminUrl = ADMIN_IDENTITY_IDS.has(urlAdminId);
       try {
         const authData = await loginPlayer();
         if (!active) return;
+        const normalizedPlayer = normalizePlayerProfile(
+          authData?.player,
+          DEFAULT_PLAYER_PROFILE
+        );
         setPlayerProfile((prev) => normalizePlayerProfile(authData?.player, prev));
         const cards = Array.isArray(authData?.cards) ? authData.cards : [];
         if (cards.length > 0) {
@@ -619,10 +879,32 @@ export default function App() {
                 ]
           );
         }
+        let verifiedAdmin =
+          Boolean(authData?.isAdmin) ||
+          ADMIN_IDENTITY_IDS.has(normalizedPlayer.telegram_id) ||
+          ADMIN_IDENTITY_IDS.has(normalizedPlayer.id) ||
+          hasKnownAdminUrl;
+        if (!verifiedAdmin && urlAdminId) {
+          verifiedAdmin = await checkIsAdminApi(urlAdminId, normalizedPlayer.id);
+        }
+        if (!active) return;
+        setIsAdminUser(verifiedAdmin);
+        if (verifiedAdmin && urlAdminContext.wantsAdminView) {
+          setScreen('admin');
+        }
         setBackendNotice(null);
         await refreshMarketListings();
       } catch (err) {
         if (!active) return;
+        let verifiedAdmin = hasKnownAdminUrl;
+        if (!verifiedAdmin && urlAdminId) {
+          verifiedAdmin = await checkIsAdminApi(urlAdminId, DEFAULT_PLAYER_PROFILE.id);
+        }
+        if (!active) return;
+        setIsAdminUser(verifiedAdmin);
+        if (verifiedAdmin && urlAdminContext.wantsAdminView) {
+          setScreen('admin');
+        }
         if (err instanceof ApiError && err.code === 'SUPABASE_NOT_CONFIGURED') {
           setBackendNotice(null);
         } else {
@@ -636,7 +918,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [initialCharState.unlockedMonsterSkills]);
+  }, [initialCharState.unlockedMonsterSkills, urlAdminContext]);
 
   // Live Polling of Admin Bot Game Config (UI, Engine, Custom Scenarios, Forced Scenario Trigger)
   useEffect(() => {
@@ -660,6 +942,20 @@ export default function App() {
           customSkillCards: Array.isArray(data.customSkillCards)
             ? data.customSkillCards
             : prev.customSkillCards,
+          customMonsters: Array.isArray(data.customMonsters)
+            ? data.customMonsters
+            : prev.customMonsters,
+          systemEvents: Array.isArray(data.systemEvents)
+            ? data.systemEvents
+            : prev.systemEvents,
+          systemOverride: data.systemOverride
+            ? mergeSystemOverride(data.systemOverride)
+            : prev.systemOverride,
+          studySettings: data.studySettings ?? prev.studySettings,
+          playerTelemetry:
+            data.playerTelemetry && typeof data.playerTelemetry === 'object'
+              ? data.playerTelemetry
+              : prev.playerTelemetry,
           pendingForcedScenarioId:
             typeof data.pendingForcedScenarioId === 'string'
               ? data.pendingForcedScenarioId
@@ -682,25 +978,336 @@ export default function App() {
     };
   }, []);
 
-  // Auto-sync Admin-forged Skill Cards into the player's Skill Vault
+  // Auto-sync Admin-forged Skill Cards into the player's Deck Vault AND P2P Market
   useEffect(() => {
-    const grantedTemplates = gameConfig.customSkillCards.filter(
+    const allTemplates = gameConfig.customSkillCards;
+    if (allTemplates.length === 0) return;
+
+    const grantedTemplates = allTemplates.filter(
       (tpl) => tpl.autoGrantToPlayers !== false
     );
-    if (grantedTemplates.length === 0) return;
-    setInventoryCards((prev) => {
-      const existingKeys = new Set(prev.map((c) => c.baseCardId || c.id));
-      const missing = grantedTemplates
-        .filter((tpl) => !existingKeys.has(tpl.id))
-        .map((tpl) => ({
-          ...tpl,
-          id: tpl.id,
-          baseCardId: tpl.id,
-        }));
-      if (missing.length === 0) return prev;
-      return [...missing, ...prev];
-    });
+    if (grantedTemplates.length > 0) {
+      setInventoryCards((prev) => {
+        const existingKeys = new Set(prev.map((c) => c.baseCardId || c.id));
+        const missing = grantedTemplates
+          .filter((tpl) => !existingKeys.has(tpl.id))
+          .map((tpl) => ({
+            ...tpl,
+            id: tpl.id,
+            baseCardId: tpl.id,
+          }));
+        if (missing.length === 0) return prev;
+        return [...missing, ...prev];
+      });
+    }
+
+    const newlyMarketed = allTemplates.filter(
+      (tpl) => !syncedForgeMarketIdsRef.current.has(tpl.id)
+    );
+    if (newlyMarketed.length > 0) {
+      newlyMarketed.forEach((tpl) => syncedForgeMarketIdsRef.current.add(tpl.id));
+      setMarketListings((prev) => {
+        const existingListingCardIds = new Set(
+          prev.map((l) => l.card.baseCardId || l.card.id)
+        );
+        const toPrepend = newlyMarketed
+          .filter((tpl) => !existingListingCardIds.has(tpl.id))
+          .map((tpl, idx) => createForgedMarketListing(tpl, idx));
+        if (toPrepend.length === 0) return prev;
+        return [...toPrepend, ...prev];
+      });
+    }
   }, [gameConfig.customSkillCards]);
+
+  const handleForgeCardFromAdmin = async (
+    input: CardForgeFormInput,
+    adminToken: string
+  ): Promise<{ ok: boolean; message: string }> => {
+    try {
+      const res = await forgeCardServerSide(input, adminToken);
+      const nextConfig = res?.config;
+      if (nextConfig) {
+        setGameConfig((prev) => ({
+          ...prev,
+          ...nextConfig,
+          ui: { ...DEFAULT_UI_CONFIG, ...(nextConfig.ui ?? {}) },
+          engine: mergeEngineConfig(nextConfig.engine),
+        }));
+      } else if (res?.card) {
+        setGameConfig((prev) => ({
+          ...prev,
+          customSkillCards: [res.card, ...prev.customSkillCards],
+        }));
+      }
+      return {
+        ok: true,
+        message: `Server Forged "${res?.card?.name ?? input.name}" and deployed to Deck Builder & Market!`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Unauthorized: Server rejected card forge request.',
+      };
+    }
+  };
+
+  const handleDeleteForgedCardFromAdmin = async (
+    cardId: string,
+    adminToken: string
+  ): Promise<{ ok: boolean; message: string }> => {
+    const removeLocalState = () => {
+      setInventoryCards((prev) =>
+        prev.filter((c) => c.id !== cardId && c.baseCardId !== cardId)
+      );
+      setActiveDeckIds((prev) => prev.filter((id) => id !== cardId));
+      setMarketListings((prev) =>
+        prev.filter((l) => l.card.id !== cardId && l.card.baseCardId !== cardId)
+      );
+    };
+
+    try {
+      const res = await deleteForgedCardApi(cardId, adminToken);
+      const nextConfig = res?.config;
+      if (nextConfig) {
+        setGameConfig((prev) => ({
+          ...prev,
+          ...nextConfig,
+          ui: { ...DEFAULT_UI_CONFIG, ...(nextConfig.ui ?? {}) },
+          engine: mergeEngineConfig(nextConfig.engine),
+        }));
+      } else {
+        setGameConfig((prev) => ({
+          ...prev,
+          customSkillCards: prev.customSkillCards.filter((c) => c.id !== cardId),
+        }));
+      }
+      removeLocalState();
+      return { ok: true, message: 'Removed forged card from global catalog.' };
+    } catch (err) {
+      return {
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Unauthorized: Failed to remove forged card.',
+      };
+    }
+  };
+
+  const handleDeploySystemEventFromAdmin = async (
+    input: GlobalSystemEventInput,
+    adminToken: string
+  ): Promise<{ ok: boolean; message: string }> => {
+    try {
+      const res = await deploySystemEventApi(
+        input as unknown as Record<string, unknown>,
+        adminToken
+      );
+      const nextConfig = res?.config;
+      if (nextConfig) {
+        setGameConfig((prev) => ({
+          ...prev,
+          ...nextConfig,
+          ui: { ...DEFAULT_UI_CONFIG, ...(nextConfig.ui ?? {}) },
+          engine: mergeEngineConfig(nextConfig.engine),
+        }));
+      } else if (res?.event) {
+        setGameConfig((prev) => ({
+          ...prev,
+          systemEvents: [res.event, ...(prev.systemEvents ?? [])],
+        }));
+      }
+      return {
+        ok: true,
+        message: `System Event "${res?.event?.title ?? input.title}" is now live on every player's Dashboard!`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Unauthorized: Failed to deploy System Event.',
+      };
+    }
+  };
+
+  const handleDeleteSystemEventFromAdmin = async (
+    eventId: string,
+    adminToken: string
+  ): Promise<{ ok: boolean; message: string }> => {
+    try {
+      const res = await deleteSystemEventApi(eventId, adminToken);
+      const nextConfig = res?.config;
+      if (nextConfig) {
+        setGameConfig((prev) => ({
+          ...prev,
+          ...nextConfig,
+          ui: { ...DEFAULT_UI_CONFIG, ...(nextConfig.ui ?? {}) },
+          engine: mergeEngineConfig(nextConfig.engine),
+        }));
+      } else {
+        setGameConfig((prev) => ({
+          ...prev,
+          systemEvents: (prev.systemEvents ?? []).filter((e) => e.id !== eventId),
+        }));
+      }
+      return { ok: true, message: 'System Event revoked.' };
+    } catch (err) {
+      return {
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Unauthorized: Failed to revoke System Event.',
+      };
+    }
+  };
+
+  const handleCreateMonsterFromAdmin = async (
+    payload: Record<string, unknown>,
+    adminToken: string
+  ): Promise<{ ok: boolean; message: string }> => {
+    try {
+      const res = await createCustomMonsterApi(payload, adminToken);
+      if (res?.config) {
+        setGameConfig((prev) => ({
+          ...prev,
+          ...res.config,
+          ui: { ...DEFAULT_UI_CONFIG, ...(res.config?.ui ?? {}) },
+          engine: mergeEngineConfig(res.config?.engine),
+          systemOverride: mergeSystemOverride(res.config?.systemOverride),
+        }));
+      } else if (res?.monster) {
+        setGameConfig((prev) => ({
+          ...prev,
+          customMonsters: [res.monster, ...(prev.customMonsters ?? [])],
+        }));
+      }
+      return {
+        ok: true,
+        message: `MONSTER ADDED TO THE STAR STREAM: "${res?.monster?.character?.name ?? String(payload.name || 'Custom Monster')}"`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Unauthorized: Failed to unleash custom monster.',
+      };
+    }
+  };
+
+  const handleDeleteMonsterFromAdmin = async (
+    monsterId: string,
+    adminToken: string
+  ): Promise<{ ok: boolean; message: string }> => {
+    try {
+      const res = await deleteCustomMonsterApi(monsterId, adminToken);
+      if (res?.config) {
+        setGameConfig((prev) => ({
+          ...prev,
+          ...res.config,
+          ui: { ...DEFAULT_UI_CONFIG, ...(res.config?.ui ?? {}) },
+          engine: mergeEngineConfig(res.config?.engine),
+        }));
+      } else {
+        setGameConfig((prev) => ({
+          ...prev,
+          customMonsters: (prev.customMonsters ?? []).filter((m) => m.id !== monsterId),
+        }));
+      }
+      return { ok: true, message: 'Removed monster from Star Stream roster.' };
+    } catch (err) {
+      return {
+        ok: false,
+        message:
+          err instanceof Error ? err.message : 'Unauthorized: Failed to delete monster.',
+      };
+    }
+  };
+
+  const handleApplySystemOverrideFromAdmin = async (
+    override: SystemOverrideConfig,
+    adminToken: string
+  ): Promise<{ ok: boolean; message: string }> => {
+    try {
+      const res = await applySystemOverrideApi(override, adminToken);
+      if (res?.config) {
+        setGameConfig((prev) => ({
+          ...prev,
+          ...res.config,
+          ui: { ...DEFAULT_UI_CONFIG, ...(res.config?.ui ?? {}) },
+          engine: mergeEngineConfig(res.config?.engine),
+          systemOverride: mergeSystemOverride(res.config?.systemOverride ?? override),
+        }));
+      } else {
+        setGameConfig((prev) => ({
+          ...prev,
+          systemOverride: mergeSystemOverride(res?.systemOverride ?? override),
+          engine: {
+            ...prev.engine,
+            coinRewardMultiplier: override.coinMultiplier,
+            xpRewardMultiplier: override.xpMultiplier,
+            marketFeeRate: override.taxRatePct / 100,
+          },
+        }));
+      }
+      return {
+        ok: true,
+        message: '[SYSTEM OVERRIDE DEPLOYED] The Star Stream rules have been altered.',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Unauthorized: Failed to deploy System Override.',
+      };
+    }
+  };
+
+  const handleUpdateStudySettingsFromAdmin = async (
+    settings: StudyConfig,
+    adminToken: string
+  ): Promise<{ ok: boolean; message: string }> => {
+    try {
+      const res = await updateStudyConfigApi(settings, adminToken);
+      if (res?.config) {
+        setGameConfig((prev) => ({
+          ...prev,
+          ...res.config,
+          ui: { ...DEFAULT_UI_CONFIG, ...(res.config?.ui ?? {}) },
+          engine: mergeEngineConfig(res.config?.engine),
+          studySettings: res.config?.studySettings ?? settings,
+        }));
+      } else {
+        setGameConfig((prev) => ({
+          ...prev,
+          studySettings: res?.studySettings ?? settings,
+        }));
+      }
+      return {
+        ok: true,
+        message: settings.applyAiPredictionsToEnemy
+          ? 'Enemy AI now actively counters Study behavioral predictions.'
+          : 'Enemy AI returned to standard behavior.',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Unauthorized: Failed to update Study AI setting.',
+      };
+    }
+  };
 
   // Apply Admin Force-Triggered Scenario Mid-Battle Automatically
   useEffect(() => {
@@ -765,6 +1372,10 @@ export default function App() {
         marketListings,
         recentGifts,
         skillProgressById,
+        alignment,
+        weeklyBiography,
+        dailyScenarios,
+        storyState,
       };
       window.localStorage.setItem(CHARACTER_STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -787,7 +1398,75 @@ export default function App() {
     marketListings,
     recentGifts,
     skillProgressById,
+    alignment,
+    weeklyBiography,
+    dailyScenarios,
+    storyState,
   ]);
+
+  const handleRefreshBiography = () => {
+    setWeeklyBiography(
+      generateWeeklyBiography({
+        alignment,
+        wins: playerProfile.wins,
+        losses: playerProfile.losses,
+        pvmVictories,
+        dailyCompleted: dailyScenarios.completedTotal,
+      })
+    );
+  };
+
+  const handleClaimDailyScenario = (taskId: string) => {
+    const res = claimDailyScenarioReward(dailyScenarios, taskId);
+    if (!res.ok) return;
+    setDailyScenarios(res.nextState);
+    setPlayerProfile((prev) => ({
+      ...prev,
+      coins: prev.coins + res.rewardCoins,
+      xp: prev.xp + res.rewardXp,
+    }));
+    setProgressByCharacter((prev) => {
+      const current = prev[activeCharacterId] ?? createInitialCharacterProgress(1);
+      const gained = applyCharacterXpGain(current, res.rewardXp, gameConfig.engine);
+      return {
+        ...prev,
+        [activeCharacterId]: gained.nextProgress,
+      };
+    });
+  };
+
+  const handleForgeGiantStory = (giantStoryId: string) => {
+    const res = forgeGiantStory(storyStateRef.current, giantStoryId);
+    if (!res.ok) {
+      return { ok: false, message: res.error };
+    }
+    storyStateRef.current = res.nextState;
+    setStoryState(res.nextState);
+
+    if (res.unlockedSkillCard) {
+      const unlockedCard = res.unlockedSkillCard;
+      setInventoryCards((prev) => {
+        const exists = prev.some(
+          (c) => c.id === unlockedCard.id || c.name === unlockedCard.name
+        );
+        return exists ? prev : [unlockedCard, ...prev];
+      });
+      setActiveDeckIds((prev) =>
+        prev.includes(unlockedCard.id) ? prev : [...prev, unlockedCard.id]
+      );
+    }
+
+    setEarnedStoryGrant((prev) =>
+      prev && prev.grant.giantStoryId === giantStoryId
+        ? { ...prev, readyToUnlock: false, forgedStoryTitle: res.story.title }
+        : prev
+    );
+
+    return {
+      ok: true,
+      message: `Awakened "${res.story.title}" — ${res.story.rewardSummary}`,
+    };
+  };
 
   const handlePurchaseCharacter = (characterId: string) => {
     const result = purchaseCatalogCharacter({
@@ -818,9 +1497,9 @@ export default function App() {
     };
   };
 
-  const handleEquipCharacter = (characterId: string) => {
+  const handleEquipCharacter = useCallback((characterId: string) => {
     setActiveCharacterId(characterId);
-  };
+  }, []);
 
   const handleCreateCustomCharacter = (input: CustomCharacterInput) => {
     const result = createCustomCharacterCard({
@@ -853,24 +1532,24 @@ export default function App() {
     };
   };
 
-  const handleUpgradeCharacterStat = (
-    characterId: string,
-    statKey: keyof PlayerStats
-  ) => {
-    setProgressByCharacter((prev) => {
-      const current = prev[characterId] ?? createInitialCharacterProgress(1);
-      const upgraded = allocateCharacterStatPoint({
-        progress: current,
-        statKey,
-        amount: 1,
+  const handleUpgradeCharacterStat = useCallback(
+    (characterId: string, statKey: keyof PlayerStats) => {
+      setProgressByCharacter((prev) => {
+        const current = prev[characterId] ?? createInitialCharacterProgress(1);
+        const upgraded = allocateCharacterStatPoint({
+          progress: current,
+          statKey,
+          amount: 1,
+        });
+        if (!upgraded.ok) return prev;
+        return {
+          ...prev,
+          [characterId]: upgraded.nextProgress,
+        };
       });
-      if (!upgraded.ok) return prev;
-      return {
-        ...prev,
-        [characterId]: upgraded.nextProgress,
-      };
-    });
-  };
+    },
+    []
+  );
 
   const handleToggleDeckCard = async (cardId: string) => {
     const targetCard = resolvedInventoryCards.find((c) => c.id === cardId);
@@ -897,7 +1576,48 @@ export default function App() {
     }
   };
 
+  const handleUpgradeSkillCard = (
+    cardId: string,
+    mode: 'coins' | 'fuse'
+  ): { ok: boolean; message: string } => {
+    const targetCard = resolvedInventoryCards.find((c) => c.id === cardId);
+    if (!targetCard) {
+      return { ok: false, message: 'Skill card not found in Vault.' };
+    }
+
+    const res = fuseOrUpgradeSkillCard({
+      card: targetCard,
+      inventoryCards: resolvedInventoryCards,
+      activeDeckIds,
+      progressMap: skillProgressById,
+      coins: playerProfile.coins,
+      mode,
+    });
+
+    if (!res.ok) {
+      return { ok: false, message: res.error };
+    }
+
+    setSkillProgressById(res.nextProgressMap);
+    if (res.nextInventoryCards.length !== inventoryCards.length) {
+      const keptIds = new Set(res.nextInventoryCards.map((c) => c.id));
+      setInventoryCards((prev) => prev.filter((c) => keptIds.has(c.id)));
+    }
+    if (res.nextActiveDeckIds.length !== activeDeckIds.length) {
+      setActiveDeckIds(res.nextActiveDeckIds);
+    }
+    if (res.nextCoins !== playerProfile.coins) {
+      setPlayerProfile((prev) => ({
+        ...prev,
+        coins: res.nextCoins,
+      }));
+    }
+
+    return { ok: true, message: res.message };
+  };
+
   const handleOpenPack = async (): Promise<SkillCardData[]> => {
+    setDailyScenarios((prev) => incrementDailyScenarioProgress(prev, 'pack_opens', 1));
     if (hasSessionToken()) {
       try {
         const serverCards = await openPackApi();
@@ -1034,7 +1754,7 @@ export default function App() {
     );
   };
 
-  const handleDeclineIncomingOffer = (listingId: string, offerId: string) => {
+  const handleDeclineIncomingOffer = useCallback((listingId: string, offerId: string) => {
     setMarketListings((prev) =>
       prev.map((l) =>
         l.id === listingId
@@ -1048,17 +1768,17 @@ export default function App() {
       )
     );
     setMarketNotice('Declined buyer offer.');
-  };
+  }, []);
 
-  const handleCancelPlayerListing = (listingId: string) => {
-    const target = marketListings.find(
-      (l) => l.id === listingId && l.isPlayerListing
-    );
-    if (!target) return;
-    setMarketListings((prev) => prev.filter((l) => l.id !== listingId));
-    setInventoryCards((prev) => [target.card, ...prev]);
-    setMarketNotice(`Returned ${target.card.name} from Market to your Vault.`);
-  };
+  const handleCancelPlayerListing = useCallback((listingId: string) => {
+    setMarketListings((prev) => {
+      const target = prev.find((l) => l.id === listingId && l.isPlayerListing);
+      if (!target) return prev;
+      setInventoryCards((cards) => [target.card, ...cards]);
+      setMarketNotice(`Returned ${target.card.name} from Market to your Vault.`);
+      return prev.filter((l) => l.id !== listingId);
+    });
+  }, []);
 
   const handleGiftCardToAlly = (cardId: string, recipientName: string) => {
     const res = giftSkillCardToAlly({
@@ -1079,18 +1799,56 @@ export default function App() {
     };
   };
 
-  // Auto-Draw Phase at the start of the player's turn
+  // Auto-Draw Phase at the start of the player's turn (honors System Override Rigged RNG)
   useEffect(() => {
     if (screen !== 'arena' || turn !== 'DRAW_PHASE' || matchResult) return;
 
     const startTimer = window.setTimeout(() => {
       const currentDeck = playerDeckRef.current;
-      if (currentDeck.length === 0) {
+      const override = mergeSystemOverride(gameConfigRef.current.systemOverride);
+      const forcedName =
+        override.riggedRngEnabled && override.forcedNextCardName
+          ? override.forcedNextCardName.trim().toLowerCase()
+          : '';
+
+      if (currentDeck.length === 0 && !forcedName) {
         setTurn('PLAYER_TURN');
         return;
       }
 
-      const [drawnCard, ...restDeck] = currentDeck;
+      let drawnCard: SkillCardData | undefined;
+      let restDeck = currentDeck;
+
+      if (forcedName) {
+        const deckIdx = currentDeck.findIndex(
+          (c) => c.name.toLowerCase() === forcedName
+        );
+        if (deckIdx >= 0) {
+          drawnCard = currentDeck[deckIdx];
+          restDeck = [
+            ...currentDeck.slice(0, deckIdx),
+            ...currentDeck.slice(deckIdx + 1),
+          ];
+        } else {
+          const catalogCard =
+            resolvedInventoryCards.find((c) => c.name.toLowerCase() === forcedName) ??
+            gameConfigRef.current.customSkillCards.find(
+              (c) => c.name.toLowerCase() === forcedName
+            );
+          if (catalogCard) {
+            drawnCard = catalogCard;
+          }
+        }
+      }
+
+      if (!drawnCard) {
+        if (currentDeck.length === 0) {
+          setTurn('PLAYER_TURN');
+          return;
+        }
+        [drawnCard, ...restDeck] = currentDeck;
+      }
+
       playerDeckRef.current = restDeck;
       setPlayerDeck(restDeck);
       setPlayer((prev) => ({
@@ -1101,11 +1859,11 @@ export default function App() {
 
       const landTimer = window.setTimeout(() => {
         setIsDrawingCard(false);
-        const baseKey = getSkillProgressKey(drawnCard);
+        const baseKey = getSkillProgressKey(drawnCard!);
         setHand((prev) => [
           ...prev,
           {
-            ...drawnCard,
+            ...drawnCard!,
             baseCardId: baseKey,
             id: `${baseKey}-match-${Date.now()}`,
           },
@@ -1119,7 +1877,7 @@ export default function App() {
     return () => {
       window.clearTimeout(startTimer);
     };
-  }, [screen, turn, matchResult]);
+  }, [screen, turn, matchResult, resolvedInventoryCards]);
 
   const getArenaRelativeCenter = (
     targetEl: HTMLElement | null,
@@ -1181,39 +1939,124 @@ export default function App() {
     let resolvedPlayerVit = currentPlayerVit;
     let didFleeBattle = false;
 
+    // Record live Study behavioral telemetry on action lock-in
+    const reactionTimeMs = Math.max(
+      200,
+      Math.round(Date.now() - turnStartTimeRef.current)
+    );
+    const playerHpSnapshot = Math.max(
+      0,
+      Math.round((currentPlayerVit / Math.max(1, player.character.maxVit)) * 100)
+    );
+    const oppHpSnapshot = Math.max(
+      0,
+      Math.round((currentOppVit / Math.max(1, opponent.character.maxVit)) * 100)
+    );
+    const newTelemetryTurn: PlayerTelemetryTurn = {
+      turnNumber,
+      action: playerAction,
+      playedCard: Boolean(roundPlayerSkill),
+      cardName: roundPlayerSkill?.name,
+      reactionTime: reactionTimeMs,
+      playerHpPct: playerHpSnapshot,
+      opponentHpPct: oppHpSnapshot,
+      timestamp: new Date().toISOString(),
+    };
+    const nextHistory = [...playerBehaviorHistoryRef.current, newTelemetryTurn].slice(
+      -20
+    );
+    playerBehaviorHistoryRef.current = nextHistory;
+    setPlayerBehaviorHistory(nextHistory);
+    const livePrediction = predictPlayerMove(nextHistory);
+    void submitStudyTelemetryApi({
+      playerId: playerProfile.id,
+      playerName: playerProfile.username,
+      turnNumber,
+      action: playerAction,
+      playedCardName: roundPlayerSkill?.name ?? null,
+      reactionTimeMs,
+      hpPct: playerHpSnapshot,
+    });
+
     // PHASE 2: OPPONENT_THINKING
     setTurn('OPPONENT_THINKING');
     setOpponentLockedIn(false);
 
     // After 1.5s thinking delay, AI picks action & plays a Skill Card into OPPONENT SKILL ZONE
     scheduleTimeout(() => {
-      const aiChoice: 'ATTACK' | 'GUARD' =
-        Math.random() < 0.54 ? 'ATTACK' : 'GUARD';
-      oppSkillCounterRef.current += 1;
-      const roundOppSkill: SkillCardData =
-        battleMode === 'pvm' && activeMonster
-          ? pickMonsterExclusiveSkill(
-              activeMonster,
-              Math.random,
-              oppSkillCounterRef.current
-            )
-          : (() => {
-              const oppTemplate =
-                OPPONENT_SKILL_POOL[
-                  Math.floor(Math.random() * OPPONENT_SKILL_POOL.length)
-                ];
-              return {
-                ...oppTemplate,
-                id: `opp-skill-${Date.now()}-${oppSkillCounterRef.current}`,
-              };
-            })();
+      const liveOverride = mergeSystemOverride(gameConfigRef.current.systemOverride);
+      const applyAiPredictions = Boolean(
+        gameConfigRef.current.studySettings?.applyAiPredictionsToEnemy
+      );
 
+      // Tick down existing opponent skill cooldowns each turn
+      const nextCooldowns: Record<string, number> = {};
+      for (const [k, v] of Object.entries(opponentSkillCooldownsRef.current)) {
+        if (v > 1) nextCooldowns[k] = v - 1;
+      }
+      opponentSkillCooldownsRef.current = nextCooldowns;
+
+      const isOppStunned = opponentStunnedTurnsRef.current > 0;
+      if (isOppStunned) {
+        opponentStunnedTurnsRef.current = Math.max(
+          0,
+          opponentStunnedTurnsRef.current - 1
+        );
+        setOpponentStunnedTurns(opponentStunnedTurnsRef.current);
+      }
+
+      oppSkillCounterRef.current += 1;
+      let aiChoice: 'ATTACK' | 'GUARD' = 'GUARD';
+      let roundOppSkill: SkillCardData | null = null;
+      let aiDecisionNote: string | null = null;
+
+      if (isOppStunned) {
+        aiDecisionNote = '⚡ Opponent Stunned — Turn Skipped';
+      } else {
+        const combatPlan = chooseOpponentCombatPlan({
+          monster: battleMode === 'pvm' ? activeMonster : null,
+          opponentHpPct: oppHpSnapshot,
+          playerHpPct: playerHpSnapshot,
+          turnNumber,
+          systemOverride: liveOverride,
+          applyAiPredictionsToEnemy: applyAiPredictions,
+          prediction: livePrediction,
+          cooldowns: opponentSkillCooldownsRef.current,
+          counter: oppSkillCounterRef.current,
+        });
+        aiChoice = combatPlan.action;
+        roundOppSkill = combatPlan.skill;
+        if (applyAiPredictions) {
+          aiDecisionNote = combatPlan.reason;
+        }
+        if (battleMode === 'pvp' && !roundOppSkill) {
+          const skillRoll = Math.random() * 100;
+          if (skillRoll <= liveOverride.monsterSkillUsageRate) {
+            const oppTemplate =
+              OPPONENT_SKILL_POOL[
+                Math.floor(Math.random() * OPPONENT_SKILL_POOL.length)
+              ];
+            roundOppSkill = {
+              ...oppTemplate,
+              id: `opp-skill-${Date.now()}-${oppSkillCounterRef.current}`,
+            };
+          }
+        }
+        if (roundOppSkill?.cooldown && roundOppSkill.cooldown > 0) {
+          opponentSkillCooldownsRef.current[roundOppSkill.name] =
+            roundOppSkill.cooldown;
+        }
+      }
+
+      setStudyCounterReason(aiDecisionNote);
       setOpponentAction(aiChoice);
       setOpponentZoneSkill(roundOppSkill);
-      setOpponent((prev) => ({
-        ...prev,
-        handCount: Math.max(0, prev.handCount - 1),
-      }));
+      if (roundOppSkill) {
+        setOpponent((prev) => ({
+          ...prev,
+          handCount: Math.max(0, prev.handCount - 1),
+        }));
+      }
       setOpponentLockedIn(true);
 
       // Brief beat showing 'OPPONENT LOCKED IN' + glowing red border before clash begins
@@ -1239,10 +2082,20 @@ export default function App() {
           scheduleTimeout(() => setIsClashFlash(false), 260);
 
           const liveEngine = gameConfigRef.current.engine;
+          const buffs = inMatchStatBuffsRef.current;
+          const effectivePlayerStats: PlayerStats = {
+            str: player.character.stats.str + (buffs.str ?? 0),
+            agi: player.character.stats.agi + (buffs.agi ?? 0),
+            wis: player.character.stats.wis + (buffs.wis ?? 0),
+            vit: player.character.stats.vit + (buffs.vit ?? 0),
+            cha: player.character.stats.cha + (buffs.cha ?? 0),
+            luk: player.character.stats.luk + (buffs.luk ?? 0),
+          };
+
           const turnResult = resolveCombatTurn({
             playerAction,
             opponentAction: aiChoice,
-            playerStats: player.character.stats,
+            playerStats: effectivePlayerStats,
             opponentStats: opponent.character.stats,
             playerSkill: roundPlayerSkill,
             opponentSkill: roundOppSkill,
@@ -1251,15 +2104,40 @@ export default function App() {
             opponentCurrentHp: currentOppVit,
             opponentMaxHp: opponent.character.maxVit,
             engineConfig: liveEngine,
+            systemOverride: liveOverride,
+            opponentStunned: isOppStunned,
             scenarioDamageMultiplier: activeArena.damageMultiplier ?? 1,
           });
 
           didFleeBattle = turnResult.fled;
-          resolvedOppVit = turnResult.nextOpponentHp;
+          const activeBurnTick =
+            !didFleeBattle && opponentBurnDamageRef.current > 0
+              ? opponentBurnDamageRef.current
+              : 0;
+          resolvedOppVit = Math.max(0, turnResult.nextOpponentHp - activeBurnTick);
           resolvedPlayerVit = turnResult.nextPlayerHp;
 
+          if (playerAction === 'GUARD') {
+            matchTelemetryRef.current.guardsUsed += 1;
+            if (aiChoice === 'ATTACK' && !turnResult.playerDodged) {
+              matchTelemetryRef.current.blocksLanded += 1;
+            }
+          } else if (playerAction === 'ATTACK') {
+            matchTelemetryRef.current.attacksUsed += 1;
+          }
+          if (turnResult.playerCrit && turnResult.dmgToOpponent > 0) {
+            matchTelemetryRef.current.critsLanded += 1;
+          }
+
           if (roundPlayerSkill) {
+            matchTelemetryRef.current.skillsUsed += 1;
+            if (roundPlayerSkill.isCursed) {
+              matchTelemetryRef.current.cursedCardsPlayed += 1;
+            }
             usedCardsInBattleRef.current.push(roundPlayerSkill);
+            setDailyScenarios((prev) =>
+              incrementDailyScenarioProgress(prev, 'skill_uses', 1)
+            );
             if (roundPlayerSkill.isCursed) {
               const cursedKey = getSkillProgressKey(roundPlayerSkill);
               banishedCursedIdsRef.current.add(cursedKey);
@@ -1274,12 +2152,80 @@ export default function App() {
             }
           }
 
+          // Script & Skill Extra Card Draws
+          if (turnResult.drawCardsCount > 0) {
+            const count = Math.min(
+              turnResult.drawCardsCount,
+              playerDeckRef.current.length
+            );
+            if (count > 0) {
+              const extraDrawn = playerDeckRef.current
+                .slice(0, count)
+                .map((c, idx) => {
+                  const baseKey = getSkillProgressKey(c);
+                  return {
+                    ...c,
+                    baseCardId: baseKey,
+                    id: `${baseKey}-fx-${Date.now()}-${idx}`,
+                  };
+                });
+              const nextDeck = playerDeckRef.current.slice(count);
+              playerDeckRef.current = nextDeck;
+              setPlayerDeck(nextDeck);
+              setPlayer((prev) => ({ ...prev, deckCount: nextDeck.length }));
+              setHand((prev) => [...prev, ...extraDrawn]);
+            }
+          }
+
+          // Script Engine Status Applications (Burn, Stun, Discard, Summon, Buffs)
+          if (turnResult.burnAppliedToOpponent > 0) {
+            opponentBurnDamageRef.current += turnResult.burnAppliedToOpponent;
+            setOpponentBurnDamage(opponentBurnDamageRef.current);
+          }
+          if (turnResult.stunAppliedToOpponent) {
+            opponentStunnedTurnsRef.current += 1;
+            setOpponentStunnedTurns(opponentStunnedTurnsRef.current);
+          }
+          if (turnResult.opponentDiscardCount > 0) {
+            setOpponent((prev) => ({
+              ...prev,
+              handCount: Math.max(
+                0,
+                prev.handCount - turnResult.opponentDiscardCount
+              ),
+            }));
+          }
+          if (turnResult.summonSpawned) {
+            setActiveSummon(turnResult.summonSpawned);
+          }
+          if (Object.keys(turnResult.playerStatBuffs).length > 0) {
+            const nextBuffs: Partial<PlayerStats> = { ...inMatchStatBuffsRef.current };
+            for (const [key, val] of Object.entries(turnResult.playerStatBuffs)) {
+              const statKey = key as keyof PlayerStats;
+              nextBuffs[statKey] = (nextBuffs[statKey] ?? 0) + Number(val || 0);
+            }
+            inMatchStatBuffsRef.current = nextBuffs;
+            setInMatchStatBuffs(nextBuffs);
+          }
+
+          const noteParts: string[] = [];
           if (turnResult.cursedSummary) {
-            setArenaStatusNote(
+            noteParts.push(
               roundPlayerSkill?.isCursed
                 ? `${turnResult.cursedSummary} · Cursed Card Banished (1X)`
                 : turnResult.cursedSummary
             );
+          }
+          if (activeBurnTick > 0) {
+            noteParts.push(`🔥 Burn -${activeBurnTick} HP`);
+          }
+          if (turnResult.scriptNotes.length > 0) {
+            noteParts.push(turnResult.scriptNotes.slice(0, 2).join(' · '));
+          } else if (aiDecisionNote) {
+            noteParts.push(aiDecisionNote);
+          }
+          if (noteParts.length > 0) {
+            setArenaStatusNote(noteParts.join(' · '));
             scheduleTimeout(() => setArenaStatusNote(null), 2600);
           }
 
@@ -1339,8 +2285,11 @@ export default function App() {
           const stamp = Date.now();
           setOpponentPop({
             id: stamp + 1,
-            text: turnResult.opponentPopText,
-            tone: turnResult.opponentPopTone,
+            text:
+              activeBurnTick > 0 && turnResult.dmgToOpponent === 0
+                ? `BURN -${activeBurnTick}`
+                : turnResult.opponentPopText,
+            tone: activeBurnTick > 0 ? 'damage' : turnResult.opponentPopTone,
           });
           setPlayerPop({
             id: stamp + 2,
@@ -1378,8 +2327,8 @@ export default function App() {
           setOpponentZoneSkill(null);
           setOpponent((prev) => ({
             ...prev,
-            graveyardCount: prev.graveyardCount + 1,
-            deckCount: Math.max(0, prev.deckCount - 1),
+            graveyardCount: prev.graveyardCount + (roundOppSkill ? 1 : 0),
+            deckCount: Math.max(0, prev.deckCount - (roundOppSkill ? 1 : 0)),
             handCount: 3,
           }));
 
@@ -1472,9 +2421,15 @@ export default function App() {
                   hadScenarioTrigger,
                   liveEngine
                 );
-                coinsEarned = pvmReward.grossCoins;
-                taxDeducted = pvmReward.taxDeducted;
-                netCoins = pvmReward.netCoins;
+                const pvmEventMult = computeGlobalEventModifiers(
+                  gameConfigRef.current.systemEvents
+                ).pvmCoinMultiplier;
+                coinsEarned = Math.round(pvmReward.grossCoins * pvmEventMult);
+                taxDeducted = calculateMarketFee(
+                  coinsEarned,
+                  liveEngine.marketFeeRate
+                );
+                netCoins = Math.max(0, coinsEarned - taxDeducted);
                 xpEarned = pvmReward.xpAwarded;
 
                 if (didWin) {
@@ -1562,9 +2517,54 @@ export default function App() {
 
               if (battleMode === 'pvm') {
                 setPvmEncounterLocked(false);
+                if (didWin) {
+                  setDailyScenarios((prev) =>
+                    incrementDailyScenarioProgress(prev, 'pvm_slays', 1)
+                  );
+                }
+              } else if (didWin) {
+                setDailyScenarios((prev) =>
+                  incrementDailyScenarioProgress(prev, 'pvp_wins', 1)
+                );
+              }
+
+              if (didWin) {
+                const storyEval = evaluatePostMatchStoryFragment({
+                  didWin: true,
+                  guardsUsed: matchTelemetryRef.current.guardsUsed,
+                  blocksLanded: matchTelemetryRef.current.blocksLanded,
+                  attacksUsed: matchTelemetryRef.current.attacksUsed,
+                  critsLanded: matchTelemetryRef.current.critsLanded,
+                  skillsUsed: matchTelemetryRef.current.skillsUsed,
+                  cursedCardsPlayed: matchTelemetryRef.current.cursedCardsPlayed,
+                  scenarioTriggered: hadScenarioTrigger,
+                });
+                if (storyEval) {
+                  const granted = grantStoryFragment({
+                    state: storyStateRef.current,
+                    fragmentId: storyEval.fragmentId,
+                    reason: storyEval.reason,
+                  });
+                  storyStateRef.current = granted.nextState;
+                  setStoryState(granted.nextState);
+                  setEarnedStoryGrant({
+                    grant: granted.grant,
+                    readyToUnlock: granted.readyToUnlock,
+                  });
+                }
               }
 
               scheduleTimeout(() => {
+                if (didWin && battleMode === 'pvp') {
+                  setPendingJudgment({
+                    opponent: {
+                      id: opponent.character.id,
+                      name: opponent.character.name,
+                      level: opponent.character.level,
+                    },
+                    droppedCoins: Math.max(80, Math.round(coinsEarned * 0.4)),
+                  });
+                }
                 setMatchResult(didWin ? 'VICTORY' : 'DEFEAT');
               }, 750);
             } else {
@@ -1609,10 +2609,10 @@ export default function App() {
   const resolveMonsterWithAdminOverride = () => {
     const forcedId = gameConfig.forcedMonsterId;
     if (forcedId) {
-      const found = MONSTER_ROSTER.find((m) => m.id === forcedId);
+      const found = combinedMonsterRoster.find((m) => m.id === forcedId);
       if (found) return found;
     }
-    return rollMonsterEncounter();
+    return rollMonsterEncounter(Math.random, combinedMonsterRoster);
   };
 
   const resolvePvpArenaWithAdminOverride = (): ArenaBackdropConfig => {
@@ -1634,8 +2634,26 @@ export default function App() {
   ) => {
     clearAllTimers();
     oppSkillCounterRef.current = 0;
+    opponentBurnDamageRef.current = 0;
+    opponentStunnedTurnsRef.current = 0;
+    opponentSkillCooldownsRef.current = {};
+    inMatchStatBuffsRef.current = {};
+    setOpponentBurnDamage(0);
+    setOpponentStunnedTurns(0);
+    setInMatchStatBuffs({});
+    setActiveSummon(null);
+    setStudyCounterReason(null);
     usedCardsInBattleRef.current = [];
     banishedCursedIdsRef.current = new Set();
+    matchTelemetryRef.current = {
+      guardsUsed: 0,
+      blocksLanded: 0,
+      attacksUsed: 0,
+      critsLanded: 0,
+      skillsUsed: 0,
+      cursedCardsPlayed: 0,
+    };
+    setEarnedStoryGrant(null);
     setShowArenaForfeitConfirm(false);
 
     const equipped = resolvedInventoryCards.filter((c) =>
@@ -1675,6 +2693,8 @@ export default function App() {
       ownedIds: ownedCharacterIds,
       customCharacters,
       progressByCharacter,
+      storyStatBonuses,
+      vitBonusPct: globalEventModifiers.vitPercentBonus,
       profileLevel: playerProfile.level,
       engineConfig: liveEngine,
     });
@@ -1737,8 +2757,40 @@ export default function App() {
     setShieldImpactId(null);
     setIsSkillWarpActive(false);
     resetHover();
+    setPendingJudgment(null);
     setBattleRewards(null);
     setMatchResult(null);
+  };
+
+  const handleResolveJudgment = (choice: JudgmentChoice) => {
+    if (!pendingJudgment) return;
+    const res = resolveJudgmentChoice({
+      alignment,
+      opponent: pendingJudgment.opponent,
+      droppedCoins: pendingJudgment.droppedCoins,
+      marketFeeRate: gameConfig.engine.marketFeeRate,
+      choice,
+    });
+    setAlignment(res.nextAlignment);
+    setDailyScenarios((prev) =>
+      incrementDailyScenarioProgress(prev, 'judgments', 1)
+    );
+    if (res.netCoins > 0) {
+      setPlayerProfile((prev) => ({
+        ...prev,
+        coins: prev.coins + res.netCoins,
+      }));
+    }
+    setPendingJudgment(null);
+    setWeeklyBiography(
+      generateWeeklyBiography({
+        alignment: res.nextAlignment,
+        wins: playerProfile.wins,
+        losses: playerProfile.losses,
+        pvmVictories,
+        dailyCompleted: dailyScenarios.completedTotal,
+      })
+    );
   };
 
   const handlePlayAgain = () => {
@@ -1802,6 +2854,8 @@ export default function App() {
       ownedIds: ownedCharacterIds,
       customCharacters,
       progressByCharacter,
+      storyStatBonuses,
+      vitBonusPct: globalEventModifiers.vitPercentBonus,
       profileLevel: playerProfile.level,
       engineConfig: gameConfig.engine,
     });
@@ -1872,7 +2926,7 @@ export default function App() {
     setScreen('arena');
   };
 
-  const handleReturnToDashboard = () => {
+  const handleReturnToDashboard = useCallback(() => {
     clearAllTimers();
     setShowSystemWindow(false);
     setShowPvpRadar(false);
@@ -1886,7 +2940,15 @@ export default function App() {
     setShieldImpactId(null);
     setIsSkillWarpActive(false);
     setScreen('dashboard');
-  };
+  }, [clearAllTimers]);
+
+  const handleOpenAdminScreen = useCallback(() => {
+    setScreen('admin');
+  }, []);
+
+  const handleCloseAdminScreen = useCallback(() => {
+    setScreen('dashboard');
+  }, []);
 
   const handleArenaHubButtonClick = () => {
     if (battleMode === 'pvm' && !matchResult) {
@@ -1905,6 +2967,34 @@ export default function App() {
     handleReturnToDashboard();
   };
 
+  if (screen === 'admin' && isAdminUser) {
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-black" />}>
+        <AdminPanel
+          customSkillCards={gameConfig.customSkillCards}
+          customMonsters={gameConfig.customMonsters ?? []}
+          systemEvents={gameConfig.systemEvents ?? []}
+          systemOverride={mergeSystemOverride(gameConfig.systemOverride)}
+          studySettings={gameConfig.studySettings ?? { applyAiPredictionsToEnemy: false }}
+          availableCardNames={availableCardNames}
+          livePlayerId={playerProfile.id}
+          livePlayerName={playerProfile.username}
+          livePlayerHistory={playerBehaviorHistory}
+          serverTelemetryByPlayer={gameConfig.playerTelemetry}
+          onForgeCard={handleForgeCardFromAdmin}
+          onDeleteForgedCard={handleDeleteForgedCardFromAdmin}
+          onDeploySystemEvent={handleDeploySystemEventFromAdmin}
+          onDeleteSystemEvent={handleDeleteSystemEventFromAdmin}
+          onCreateMonster={handleCreateMonsterFromAdmin}
+          onDeleteMonster={handleDeleteMonsterFromAdmin}
+          onApplySystemOverride={handleApplySystemOverrideFromAdmin}
+          onUpdateStudySettings={handleUpdateStudySettingsFromAdmin}
+          onClose={handleCloseAdminScreen}
+        />
+      </Suspense>
+    );
+  }
+
   if (screen === 'dashboard') {
     const safeProfile = normalizePlayerProfile(playerProfile);
     const totalMatches = safeProfile.wins + safeProfile.losses;
@@ -1918,6 +3008,8 @@ export default function App() {
       ownedIds: ownedCharacterIds,
       customCharacters,
       progressByCharacter,
+      storyStatBonuses,
+      vitBonusPct: globalEventModifiers.vitPercentBonus,
       profileLevel: safeProfile.level,
       engineConfig: gameConfig.engine,
     });
@@ -1965,6 +3057,15 @@ export default function App() {
           uiConfig={gameConfig.ui}
           engineConfig={gameConfig.engine}
           customCategories={gameConfig.customCategories}
+          systemEvents={gameConfig.systemEvents ?? []}
+          pvmVictories={pvmVictories}
+          alignment={alignment}
+          weeklyBiography={weeklyBiography}
+          dailyScenarios={dailyScenarios}
+          storyState={storyState}
+          onForgeGiantStory={handleForgeGiantStory}
+          onRefreshBiography={handleRefreshBiography}
+          onClaimDailyScenario={handleClaimDailyScenario}
           onRefreshListings={refreshMarketListings}
           onBuyListing={handleBuyListing}
           onNegotiateListing={handleNegotiateListing}
@@ -1972,6 +3073,7 @@ export default function App() {
           onDeclineIncomingOffer={handleDeclineIncomingOffer}
           onCancelPlayerListing={handleCancelPlayerListing}
           onToggleDeckCard={handleToggleDeckCard}
+          onUpgradeSkillCard={handleUpgradeSkillCard}
           onSellCardToMarket={handleSellCardToMarket}
           onGiftCardToAlly={handleGiftCardToAlly}
           onUpgradeCharacterStat={handleUpgradeCharacterStat}
@@ -1981,1392 +3083,145 @@ export default function App() {
           onCreateCustomCharacter={handleCreateCustomCharacter}
           onFindMatch={handleFindMatch}
           onHuntMonster={handleOpenPvmHunt}
+          onOpenAdminPanel={isAdminUser ? handleOpenAdminScreen : undefined}
         />
 
         <AnimatePresence>
           {showPvpRadar && pvpMatchedOpponent && (
-            <PvpMatchmakingModal
-              playerCharacter={contenderCharacter}
-              matchedOpponent={pvpMatchedOpponent}
-              onMatchReady={() => {
-                setShowPvpRadar(false);
-                setShowSystemWindow(true);
-              }}
-              onCancel={() => {
-                setShowPvpRadar(false);
-                setPvpMatchedOpponent(null);
-              }}
-            />
+            <Suspense fallback={null}>
+              <PvpMatchmakingModal
+                playerCharacter={contenderCharacter}
+                matchedOpponent={pvpMatchedOpponent}
+                onMatchReady={() => {
+                  setShowPvpRadar(false);
+                  setShowSystemWindow(true);
+                }}
+                onCancel={() => {
+                  setShowPvpRadar(false);
+                  setPvpMatchedOpponent(null);
+                }}
+              />
+            </Suspense>
           )}
         </AnimatePresence>
 
         <AnimatePresence>
           {showSystemWindow && (
-            <OrvSystemWindow
-              lines={[
-                { label: 'CATEGORY', value: 'Main PVP Duel' },
-                {
-                  label: 'OPPONENT',
-                  value: pvpMatchedOpponent
-                    ? `${pvpMatchedOpponent.name} (${pvpMatchedOpponent.stats.vit} HP)`
-                    : 'Online Contender',
-                },
-                { label: 'CLEAR CONDITION', value: 'Defeat the opponent' },
-                { label: 'FAILURE', value: 'Defeat' },
-              ]}
-              onAccept={handleAcceptScenario}
-              onClose={() => setShowSystemWindow(false)}
-            />
+            <Suspense fallback={null}>
+              <OrvSystemWindow
+                lines={[
+                  { label: 'CATEGORY', value: 'Main PVP Duel' },
+                  {
+                    label: 'OPPONENT',
+                    value: pvpMatchedOpponent
+                      ? `${pvpMatchedOpponent.name} (${pvpMatchedOpponent.stats.vit} HP)`
+                      : 'Online Contender',
+                  },
+                  { label: 'CLEAR CONDITION', value: 'Defeat the opponent' },
+                  { label: 'FAILURE', value: 'Defeat' },
+                ]}
+                onAccept={handleAcceptScenario}
+                onClose={() => setShowSystemWindow(false)}
+              />
+            </Suspense>
           )}
         </AnimatePresence>
 
         <AnimatePresence>
           {showPvmModal && (
-            <PvmEncounterModal
-              encounterMonster={pvmOmenMonster}
-              pvmVictories={pvmVictories}
-              playerCoins={safeProfile.coins}
-              onStartPvmBattle={handleStartPvmBattle}
-              onAbandonWithPenalty={handleAbandonPvmEncounter}
-            />
+            <Suspense fallback={null}>
+              <PvmEncounterModal
+                encounterMonster={pvmOmenMonster}
+                customMonsters={gameConfig.customMonsters ?? []}
+                pvmVictories={pvmVictories}
+                playerCoins={safeProfile.coins}
+                onStartPvmBattle={handleStartPvmBattle}
+                onAbandonWithPenalty={handleAbandonPvmEncounter}
+              />
+            </Suspense>
           )}
         </AnimatePresence>
       </>
     );
   }
 
-  const isBattleCameraActive =
-    turn === 'OPPONENT_THINKING' || turn === 'RESOLVING';
-  const showPlayerHexShield =
-    playerAction === 'GUARD' &&
-    (turn === 'OPPONENT_THINKING' || turn === 'RESOLVING');
-  const showOpponentHexShield =
-    opponentAction === 'GUARD' && turn === 'RESOLVING';
-
   return (
-    <div
-      style={{ perspective: '1200px' }}
-      className="font-ios h-[100dvh] max-h-[100dvh] bg-black text-white flex items-center justify-center sm:py-2 overflow-hidden"
-    >
-      {/* Hidden SVG Chromatic Aberration Filter (feColorMatrix + feOffset RGB Split) */}
-      <svg className="absolute w-0 h-0 pointer-events-none" aria-hidden="true">
-        <defs>
-          <filter
-            id="arena-chromatic-aberration"
-            x="-10%"
-            y="-10%"
-            width="120%"
-            height="120%"
-          >
-            <feColorMatrix
-              in="SourceGraphic"
-              type="matrix"
-              values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"
-              result="redOnly"
-            />
-            <feOffset in="redOnly" dx="-7" dy="-2" result="redShifted" />
-            <feColorMatrix
-              in="SourceGraphic"
-              type="matrix"
-              values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0"
-              result="greenOnly"
-            />
-            <feColorMatrix
-              in="SourceGraphic"
-              type="matrix"
-              values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0"
-              result="blueOnly"
-            />
-            <feOffset in="blueOnly" dx="7" dy="2" result="blueShifted" />
-            <feBlend in="redShifted" in2="greenOnly" mode="screen" result="rgBlend" />
-            <feBlend in="rgBlend" in2="blueShifted" mode="screen" />
-          </filter>
-        </defs>
-      </svg>
-
-      {/* Pure Black Arena Pit with Chromatic Aberration, Camera Zoom/Tilt & Impact Shake */}
-      <motion.div
-        ref={arenaPitRef}
-        animate={{
-          scale: isBattleCameraActive ? 1.1 : 1,
-          rotateX: isBattleCameraActive ? 5 : 0,
-          rotateZ: isBattleCameraActive ? -2 : 0,
-          x: isShaking ? [-10, 10, -10, 10, 0] : 0,
-          y: isShaking ? [3, -4, 3, -3, 0] : 0,
-        }}
-        transition={{
-          scale: { duration: 0.62, ease: [0.16, 1, 0.3, 1] },
-          rotateX: { duration: 0.62, ease: [0.16, 1, 0.3, 1] },
-          rotateZ: { duration: 0.62, ease: [0.16, 1, 0.3, 1] },
-          x: { duration: 0.36, ease: 'easeOut' },
-          y: { duration: 0.36, ease: 'easeOut' },
-        }}
-        className="w-full max-w-[404px] h-[100dvh] max-h-[100dvh] sm:h-[min(844px,95dvh)] sm:max-h-[844px] sm:rounded-[32px] sm:border sm:border-white/15 bg-black flex flex-col justify-between px-3 pt-1.5 pb-1.5 relative overflow-hidden will-change-transform"
-        style={{
-          transformStyle: 'preserve-3d',
-          filter: isChromaticAberration
-            ? 'url(#arena-chromatic-aberration)'
-            : undefined,
-          boxShadow:
-            'inset 0 0 80px rgba(0, 0, 0, 0.92), 0 30px 80px rgba(0, 0, 0, 0.95)',
-        }}
-      >
-        {/* Dynamic 10-Stage Arena Backdrop (Default, 5 PVM Bad Omens, 5 Hidden Scenario Auto-Shifts) */}
-        <ArenaBackdropLayer arena={activeArena} />
-
-        {/* Arena Status / Cursed Backlash Toast */}
-        <AnimatePresence>
-          {arenaStatusNote && (
-            <motion.div
-              key="arena-status-note"
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              className="pointer-events-none absolute top-2 inset-x-4 z-[93] rounded-full bg-rose-950/90 border border-rose-400/70 px-3 py-1 text-center font-mono text-[10px] font-bold text-rose-100 shadow-xl"
-            >
-              {arenaStatusNote}
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Dynamic Mid-Battle Scenario Trigger / Arena Environment Alert */}
-        <AnimatePresence>
-          {scenarioTriggerBanner && (
-            <motion.div
-              key={`scenario-banner-${scenarioTriggerBanner.id}`}
-              initial={{ opacity: 0, y: -18, scale: 0.92 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -14, scale: 0.95 }}
-              transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-              className="pointer-events-none absolute top-[32%] inset-x-4 z-[92] rounded-2xl bg-black/90 backdrop-blur-xl border-2 border-red-400/80 px-3.5 py-2 text-center shadow-[0_0_32px_rgba(239,68,68,0.55)]"
-            >
-              <span className="block font-mono text-[9px] font-black uppercase tracking-[0.24em] text-red-300">
-                {scenarioTriggerBanner.scenarioCode ?? 'HIDDEN SCENARIO TRIGGERED'}
-              </span>
-              <span className="mt-0.5 block font-crest text-base font-extrabold uppercase tracking-[0.14em] text-white">
-                {scenarioTriggerBanner.name}
-              </span>
-              <span className="mt-0.5 block text-[10px] text-white/75">
-                {scenarioTriggerBanner.subtitle}
-              </span>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* 60FPS HTML5 Canvas VFX Layer (Crit Red Shards + Block Sparks) */}
-        <ArenaVfxCanvas ref={vfxCanvasRef} />
-
-        {/* Skill Activation Lens Distortion Overlay (0.5s Backdrop Warp on Arena BG) */}
-        <AnimatePresence>
-          {isSkillWarpActive && (
-            <motion.div
-              key="skill-lens-warp"
-              aria-hidden="true"
-              initial={{ opacity: 0, scale: 1.06 }}
-              animate={{ opacity: [0, 1, 0.85, 0], scale: [1.06, 1.01, 1] }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-              className="pointer-events-none absolute inset-0 z-[12]"
-              style={{
-                backdropFilter: 'blur(2px) brightness(1.2)',
-                WebkitBackdropFilter: 'blur(2px) brightness(1.2)',
-                background:
-                  'radial-gradient(circle at 50% 52%, rgba(34,211,238,0.16) 0%, transparent 64%)',
-              }}
-            />
-          )}
-        </AnimatePresence>
-
-        {/* Dramatic Pulsing Vignette (Intensifies During Clash) */}
-        <motion.div
-          aria-hidden="true"
-          animate={
-            isBattleCameraActive
-              ? { opacity: [0.75, 1, 0.78] }
-              : { opacity: 0.65 }
-          }
-          transition={
-            isBattleCameraActive
-              ? { duration: 1.2, repeat: Infinity, ease: 'easeInOut' }
-              : { duration: 0.5 }
-          }
-          className="pointer-events-none absolute inset-0 z-[70]"
-          style={{
-            background: isBattleCameraActive
-              ? 'radial-gradient(circle at 50% 48%, transparent 28%, rgba(0,0,0,0.72) 68%, rgba(0,0,0,0.96) 100%)'
-              : 'radial-gradient(circle at 50% 50%, rgba(255,255,255,0.06) 0%, rgba(0,0,0,0.58) 58%, rgba(0,0,0,0.88) 100%)',
-          }}
-        />
-
-        {/* Clash Impact Light Flash */}
-        <AnimatePresence>
-          {isClashFlash && (
-            <motion.div
-              key="clash-impact-flash"
-              aria-hidden="true"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: [0, 0.85, 0] }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.24, ease: 'easeOut' }}
-              className="pointer-events-none absolute inset-0 z-[85]"
-              style={{
-                background:
-                  'radial-gradient(circle at 50% 48%, rgba(255,255,255,0.92) 0%, rgba(248,113,113,0.55) 42%, transparent 80%)',
-              }}
-            />
-          )}
-        </AnimatePresence>
-
-        {/* Critical Hit 1-Frame Deep Crimson Screen Flash */}
-        <AnimatePresence>
-          {isCritCrimsonFlash && (
-            <motion.div
-              key="crit-crimson-flash"
-              aria-hidden="true"
-              initial={{ opacity: 1 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.04, ease: 'linear' }}
-              className="pointer-events-none absolute inset-0 z-[89] bg-red-600/30"
-            />
-          )}
-        </AnimatePresence>
-
-        {/* 1. OPPONENT AREA (TOP) */}
-        <section
-          aria-label="Opponent Area"
-          className="relative z-10 flex flex-col items-center shrink-0"
-        >
-          {/* Opponent Name, Active Arena Stage & HP Bar */}
-          <div className="w-full px-1 mb-1">
-            <div className="flex items-center justify-between gap-2 mb-0.5">
-              <span className="font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-white/65 truncate">
-                {activeArena.name}
-              </span>
-              {activeMonster && (
-                <span className="font-mono text-[9px] font-black uppercase tracking-wider text-rose-300 shrink-0">
-                  PVM · {activeMonster.tier}
-                </span>
-              )}
-            </div>
-            <div className="flex items-baseline justify-between gap-2 mb-0.5">
-              <span className="font-crest text-xs min-[390px]:text-sm font-extrabold uppercase tracking-[0.08em] text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] truncate">
-                {opponent.character.name}
-              </span>
-              <span className="font-crest italic text-[11px] min-[390px]:text-xs font-extrabold tabular-nums text-sky-300 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] shrink-0">
-                {oppHpHidden
-                  ? '?? / ?? HP'
-                  : `${opponent.character.currentVit}/${opponent.character.maxVit} HP`}
-              </span>
-            </div>
-
-            <div className="w-full h-2 bg-black/80 border border-white/25 rounded-full overflow-hidden shadow-md">
-              {oppHpHidden ? (
-                <motion.div
-                  animate={{ opacity: [0.55, 1, 0.55] }}
-                  transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
-                  className="h-full w-full rounded-full bg-gradient-to-r from-purple-600 via-rose-500 to-amber-400 shadow-[0_0_12px_rgba(244,63,94,0.65)]"
-                />
-              ) : (
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-sky-600 to-sky-400 shadow-[0_0_10px_rgba(56,189,248,0.6)] transition-all duration-300"
-                  style={{ width: `${oppHpPct}%` }}
-                />
-              )}
-            </div>
-          </div>
-
-          <div className="w-full grid grid-cols-[1fr_auto_1fr] items-start gap-2">
-            {/* Turn Phase Indicator & Back to Dashboard */}
-            <div className="pt-0.5 flex flex-col items-start gap-1">
-              <button
-                type="button"
-                onClick={handleArenaHubButtonClick}
-                className="bg-white/10 backdrop-blur-md border border-white/25 hover:border-white/50 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white inline-flex items-center gap-1 shadow-lg transition-colors cursor-pointer"
-              >
-                <ArrowLeft className="w-3 h-3" aria-hidden="true" />
-                {battleMode === 'pvm' && !matchResult ? 'Forfeit' : 'Hub'}
-              </button>
-              <div className="bg-black/75 backdrop-blur-md border border-white/20 rounded-xl px-2 py-1 shadow-lg">
-                <span className="block font-crest text-[8px] font-bold tracking-[0.14em] uppercase text-zinc-400 leading-none">
-                  PHASE
-                </span>
-                <span className="mt-0.5 block font-crest text-[11px] font-extrabold tracking-wider uppercase text-white leading-none">
-                  {turnBadgeText}
-                </span>
-                {opponentAction && (
-                  <span className="mt-0.5 block font-crest text-[10px] font-extrabold uppercase tracking-wider text-red-400 leading-none">
-                    AI: {opponentAction}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Opponent Character Card with Time Dilation Hang, Slam, Crit Shockwave & Hex Shield */}
-            <motion.div
-              ref={opponentCardBoxRef}
-              animate={{
-                y:
-                  turn === 'RESOLVING'
-                    ? isTimeDilation
-                      ? 36
-                      : 70
-                    : 0,
-                scale:
-                  turn === 'RESOLVING'
-                    ? isTimeDilation
-                      ? 1.07
-                      : 1.05
-                    : 1,
-              }}
-              transition={
-                isTimeDilation
-                  ? { type: 'spring', stiffness: 48, damping: 18, mass: 2.3 }
-                  : { type: 'spring', stiffness: 520, damping: 20, mass: 0.78 }
-              }
-              className={`relative w-[84px] min-[390px]:w-[96px] sm:w-[104px] z-30 rounded-xl transition-shadow duration-150 ${
-                opponentLockedIn
-                  ? 'ring-2 ring-red-500 shadow-[0_0_32px_rgba(239,68,68,0.95)]'
-                  : ''
-              }`}
-            >
-              <CharacterCard
-                character={opponent.character}
-                stats={opponent.character.stats}
-                isDefeated={oppDefeated}
-              />
-
-              {/* Critical Hit Rapidly Expanding White SVG Shockwave Circle (Scale 0 -> 5) */}
-              <AnimatePresence>
-                {critShockwaveId !== null && (
-                  <motion.svg
-                    key={critShockwaveId}
-                    viewBox="0 0 120 120"
-                    aria-hidden="true"
-                    initial={{ scale: 0, opacity: 1 }}
-                    animate={{ scale: 5, opacity: 0 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.52, ease: [0.16, 1, 0.3, 1] }}
-                    className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 z-50 overflow-visible"
-                  >
-                    <circle
-                      cx="60"
-                      cy="60"
-                      r="36"
-                      fill="none"
-                      stroke="#ffffff"
-                      strokeWidth="5"
-                      style={{
-                        filter:
-                          'drop-shadow(0 0 14px rgba(255,255,255,0.95)) drop-shadow(0 0 24px rgba(239,68,68,0.8))',
-                      }}
-                    />
-                    <circle
-                      cx="60"
-                      cy="60"
-                      r="26"
-                      fill="none"
-                      stroke="rgba(255, 255, 255, 0.7)"
-                      strokeWidth="2"
-                    />
-                  </motion.svg>
-                )}
-              </AnimatePresence>
-
-              {/* Opponent Glowing Blue Hexagonal Shield Overlay */}
-              <AnimatePresence>
-                {showOpponentHexShield && (
-                  <motion.svg
-                    key="opp-hex-shield"
-                    viewBox="0 0 140 180"
-                    aria-hidden="true"
-                    initial={{ opacity: 0, scale: 0.8 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 1.1 }}
-                    transition={{ duration: 0.22 }}
-                    className="pointer-events-none absolute -inset-3 w-[calc(100%+24px)] h-[calc(100%+24px)] z-40"
-                    style={{
-                      filter: 'drop-shadow(0 0 18px rgba(56, 189, 248, 0.85))',
-                    }}
-                  >
-                    <polygon
-                      points="70,8 130,44 130,136 70,172 10,136 10,44"
-                      fill="rgba(56, 189, 248, 0.18)"
-                      stroke="#38bdf8"
-                      strokeWidth="3"
-                    />
-                    <polygon
-                      points="70,20 118,50 118,130 70,160 22,130 22,50"
-                      fill="none"
-                      stroke="#bae6fd"
-                      strokeWidth="1.5"
-                      strokeDasharray="6 4"
-                    />
-                  </motion.svg>
-                )}
-              </AnimatePresence>
-
-              <AnimatePresence>
-                {opponentPop && (
-                  <motion.div
-                    key={opponentPop.id}
-                    initial={{ opacity: 0, y: 8, scale: 0.7 }}
-                    animate={{
-                      opacity: [0, 1, 1, 0],
-                      y: -40,
-                      scale: [0.85, 1.3, 1],
-                    }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 1.05, ease: 'easeOut' }}
-                    className={`pointer-events-none absolute inset-x-0 top-1/3 flex justify-center z-50 font-crest italic text-3xl font-extrabold tracking-wider whitespace-nowrap drop-shadow-[0_4px_12px_rgba(0,0,0,0.98)] ${
-                      opponentPop.tone === 'damage'
-                        ? 'text-red-400'
-                        : 'text-sky-300'
-                    }`}
-                  >
-                    {opponentPop.text}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </motion.div>
-
-            {/* Top Right: Opponent Hand (Card Backs) + Deck Count */}
-            <div className="flex flex-col items-end gap-1.5 pt-1">
-              <div
-                className="flex items-center -space-x-3"
-                aria-label={`Opponent hand: ${opponent.handCount} cards`}
-              >
-                {Array.from({ length: opponent.handCount }).map((_, idx) => (
-                  <div
-                    key={idx}
-                    className="w-7 h-11 rounded-md border border-red-700/80 overflow-hidden"
-                    style={{
-                      backgroundImage: `url(${DARK_CARD_BACK_URL})`,
-                      backgroundSize: 'cover',
-                      backgroundPosition: 'center',
-                      transform: `rotate(${(idx - 1) * 8}deg)`,
-                      filter: 'drop-shadow(0 0 8px rgba(220, 38, 38, 0.75))',
-                    }}
-                  />
-                ))}
-              </div>
-
-              <div className="bg-black/75 border border-white/20 px-2.5 py-0.5 rounded-full shadow-lg flex items-center gap-1.5">
-                <Layers className="w-3 h-3 text-red-400" aria-hidden="true" />
-                <span className="font-crest italic text-xs font-extrabold tabular-nums text-white">
-                  {opponent.deckCount}
-                </span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Inline Turn Status Indicator (Auto Draw Phase Floating Text) */}
-        <div className="relative z-40 h-5 flex items-center justify-center shrink-0">
-          <AnimatePresence mode="wait">
-            {turn === 'DRAW_PHASE' && (
-              <motion.div
-                key="draw-phase-banner"
-                initial={{ opacity: 0, y: 6, scale: 0.9 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -6, scale: 0.95 }}
-                transition={{ duration: 0.2 }}
-                className="pointer-events-none inline-flex items-center gap-1.5 font-crest text-xs font-extrabold tracking-[0.24em] uppercase text-cyan-200 drop-shadow-[0_0_16px_rgba(34,211,238,0.9)]"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
-                DRAW PHASE
-              </motion.div>
-            )}
-            {turn === 'OPPONENT_THINKING' && !opponentLockedIn && (
-              <motion.div
-                key="thinking-banner"
-                initial={{ opacity: 0, y: -4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 4 }}
-                className="bg-black/80 border border-red-600/70 px-3 py-0.5 rounded-md font-crest text-[11px] font-extrabold tracking-[0.16em] uppercase text-red-300"
-              >
-                OPPONENT IS THINKING...
-              </motion.div>
-            )}
-            {turn === 'OPPONENT_THINKING' && opponentLockedIn && (
-              <motion.div
-                key="locked-banner"
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.05 }}
-                className="bg-red-700 border border-red-300 px-3 py-0.5 rounded-md font-crest text-[11px] font-extrabold tracking-[0.18em] uppercase text-white shadow-[0_0_20px_rgba(239,68,68,0.85)]"
-              >
-                OPPONENT LOCKED IN
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-
-        {/* 2. TWO CARVED METALLIC SKILL SLOTS WITH GLOWING RUNE TEXTURE */}
-        <section
-          aria-label="Center Skill Drop Zones"
-          className="relative z-20 flex flex-col items-center justify-center gap-1.5 my-0.5 shrink-0"
-        >
-          {/* TOP SLOT: OPPONENT CARVED SKILL SLOT */}
-          <div
-            className={`relative w-[166px] h-[58px] min-[390px]:h-[64px] rounded-xl border-2 flex items-center justify-center text-center overflow-hidden transition-all duration-150 ${
-              opponentZoneSkill
-                ? 'border-red-400/90 bg-gradient-to-b from-red-950/75 via-black/95 to-zinc-950'
-                : 'border-red-900/75 bg-gradient-to-b from-zinc-900/80 via-black/95 to-zinc-950'
-            }`}
-            style={{
-              boxShadow: opponentZoneSkill
-                ? 'inset 0 0 30px rgba(0, 0, 0, 0.9), inset 0 0 18px rgba(220, 38, 38, 0.45), 0 8px 22px rgba(0, 0, 0, 0.9)'
-                : 'inset 0 0 30px rgba(0, 0, 0, 0.9), inset 0 2px 6px rgba(0, 0, 0, 0.95), 0 1px 0 rgba(255, 255, 255, 0.14)',
-            }}
-          >
-            {/* Carved Glowing Crimson Rune Texture */}
-            <svg
-              viewBox="0 0 184 78"
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 w-full h-full opacity-45"
-            >
-              <rect
-                x="6"
-                y="6"
-                width="172"
-                height="66"
-                rx="8"
-                fill="none"
-                stroke="#dc2626"
-                strokeWidth="1"
-                strokeOpacity="0.45"
-              />
-              <circle
-                cx="92"
-                cy="39"
-                r="24"
-                fill="none"
-                stroke="#ef4444"
-                strokeWidth="1.2"
-                strokeDasharray="4 3"
-              />
-              <polygon
-                points="92,15 113,39 92,63 71,39"
-                fill="none"
-                stroke="#f87171"
-                strokeWidth="1"
-                strokeOpacity="0.55"
-              />
-            </svg>
-
-            <AnimatePresence mode="wait">
-              {opponentZoneSkill ? (
-                <motion.div
-                  key={opponentZoneSkill.id}
-                  initial={{ scale: 0.72, opacity: 0, y: -22 }}
-                  animate={{ scale: 0.34, opacity: 1, y: 0 }}
-                  exit={{ scale: 0.25, opacity: 0 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-                  style={{
-                    filter: 'drop-shadow(0 16px 20px rgba(0, 0, 0, 0.96))',
-                  }}
-                  className="relative z-10 pointer-events-none flex items-center justify-center"
-                >
-                  <SkillCard skill={opponentZoneSkill} />
-                </motion.div>
-              ) : (
-                <motion.div
-                  key="opp-zone-label"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="relative z-10 px-2 pointer-events-none"
-                >
-                  <span className="block font-crest text-[10px] font-extrabold tracking-[0.16em] uppercase text-red-300/90 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]">
-                    OPPONENT SKILL SLOT
-                  </span>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-          {/* BOTTOM SLOT: PLAYER CARVED SKILL SLOT (Tap-to-Return + Rotating SVG Rune Circle) */}
-          <div
-            ref={playerDropZoneRef}
-            role={playerZoneSkill && turn === 'PLAYER_TURN' && !matchResult ? 'button' : undefined}
-            tabIndex={playerZoneSkill && turn === 'PLAYER_TURN' && !matchResult ? 0 : undefined}
-            aria-label={
-              playerZoneSkill
-                ? `${playerZoneSkill.name} equipped in skill slot. Tap to return to hand.`
-                : 'Your Skill Slot'
-            }
-            onClick={() => {
-              if (playerZoneSkill && turn === 'PLAYER_TURN' && !matchResult) {
-                handleUnequipSkillToHand();
-              }
-            }}
-            onKeyDown={(e) => {
-              if (
-                (e.key === 'Enter' || e.key === ' ') &&
-                playerZoneSkill &&
-                turn === 'PLAYER_TURN' &&
-                !matchResult
-              ) {
-                e.preventDefault();
-                handleUnequipSkillToHand();
-              }
-            }}
-            className={`relative w-[166px] h-[58px] min-[390px]:h-[64px] rounded-xl border-2 flex items-center justify-center text-center overflow-hidden transition-all duration-150 ${
-              isHoveringPlayerZone
-                ? 'border-cyan-300 bg-gradient-to-b from-cyan-950/75 via-black/95 to-zinc-950 scale-105'
-                : isDraggingSkill
-                  ? 'border-cyan-400/90 bg-gradient-to-b from-cyan-950/55 via-black/95 to-zinc-950 scale-[1.02]'
-                  : playerZoneSkill
-                    ? 'border-cyan-300/95 bg-gradient-to-b from-cyan-950/75 via-black/95 to-zinc-950 cursor-pointer'
-                    : 'border-zinc-500/75 bg-gradient-to-b from-zinc-800/45 via-black/95 to-zinc-950'
-            }`}
-            style={{
-              boxShadow: isHoveringPlayerZone
-                ? 'inset 0 0 30px rgba(0, 0, 0, 0.9), inset 0 0 22px rgba(34, 211, 238, 0.55), 0 0 24px rgba(34, 211, 238, 0.55)'
-                : playerZoneSkill
-                  ? 'inset 0 0 30px rgba(0, 0, 0, 0.9), inset 0 0 24px rgba(34, 211, 238, 0.5), 0 0 20px rgba(34, 211, 238, 0.4)'
-                  : 'inset 0 0 30px rgba(0, 0, 0, 0.9), inset 0 2px 6px rgba(0, 0, 0, 0.95), 0 1px 0 rgba(255, 255, 255, 0.16)',
-            }}
-          >
-            {/* Carved Glowing Cyan Rune Texture */}
-            <svg
-              viewBox="0 0 184 78"
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 w-full h-full opacity-55"
-            >
-              <rect
-                x="6"
-                y="6"
-                width="172"
-                height="66"
-                rx="8"
-                fill="none"
-                stroke="#22d3ee"
-                strokeWidth="1"
-                strokeOpacity="0.45"
-              />
-              <circle
-                cx="92"
-                cy="39"
-                r="24"
-                fill="none"
-                stroke="#06b6d4"
-                strokeWidth="1.2"
-                strokeDasharray="4 3"
-              />
-              <polygon
-                points="92,15 113,39 92,63 71,39"
-                fill="none"
-                stroke="#67e8f9"
-                strokeWidth="1"
-                strokeOpacity="0.6"
-              />
-            </svg>
-
-            {/* Skill Activation: Rotating SVG Rune Circle Behind Equipped Card */}
-            <AnimatePresence>
-              {playerZoneSkill && (
-                <motion.svg
-                  key={`rune-circle-${playerZoneSkill.id}`}
-                  viewBox="0 0 120 120"
-                  aria-hidden="true"
-                  initial={{ opacity: 0, scale: 0.4, rotate: 0 }}
-                  animate={{ opacity: 0.95, scale: 1.05, rotate: 360 }}
-                  exit={{ opacity: 0, scale: 0.5 }}
-                  transition={{
-                    opacity: { duration: 0.25 },
-                    scale: { duration: 0.32, ease: [0.16, 1, 0.3, 1] },
-                    rotate: { duration: 7, repeat: Infinity, ease: 'linear' },
-                  }}
-                  className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[72px] h-[72px] z-[5]"
-                  style={{
-                    filter: 'drop-shadow(0 0 12px rgba(34, 211, 238, 0.9))',
-                  }}
-                >
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r="54"
-                    fill="none"
-                    stroke="#67e8f9"
-                    strokeWidth="1.6"
-                    strokeDasharray="8 4 2 4"
-                  />
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r="42"
-                    fill="none"
-                    stroke="#22d3ee"
-                    strokeWidth="1.2"
-                  />
-                  <polygon
-                    points="60,8 105,86 15,86"
-                    fill="none"
-                    stroke="#a5f3fc"
-                    strokeWidth="1.2"
-                    strokeOpacity="0.8"
-                  />
-                  <polygon
-                    points="60,112 15,34 105,34"
-                    fill="none"
-                    stroke="#38bdf8"
-                    strokeWidth="1.2"
-                    strokeOpacity="0.8"
-                  />
-                  <circle cx="60" cy="6" r="2.4" fill="#ffffff" />
-                  <circle cx="114" cy="60" r="2.4" fill="#ffffff" />
-                  <circle cx="60" cy="114" r="2.4" fill="#ffffff" />
-                  <circle cx="6" cy="60" r="2.4" fill="#ffffff" />
-                </motion.svg>
-              )}
-            </AnimatePresence>
-
-            <AnimatePresence mode="wait">
-              {playerZoneSkill ? (
-                <motion.div
-                  key={playerZoneSkill.id}
-                  initial={{ scale: 0.78, opacity: 0.6, y: 18 }}
-                  animate={{ scale: 0.34, opacity: 1, y: 0 }}
-                  exit={{ scale: 0.25, opacity: 0 }}
-                  transition={{ type: 'spring', stiffness: 460, damping: 24 }}
-                  style={{
-                    filter: 'drop-shadow(0 16px 20px rgba(0, 0, 0, 0.96))',
-                  }}
-                  className="relative z-10 pointer-events-none flex items-center justify-center"
-                >
-                  <SkillCard skill={playerZoneSkill} />
-                </motion.div>
-              ) : (
-                <motion.div
-                  key="player-zone-label"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="relative z-10 px-2 pointer-events-none"
-                >
-                  <span className="block font-crest text-[10px] font-extrabold tracking-[0.16em] uppercase text-cyan-300 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]">
-                    YOUR SKILL SLOT
-                  </span>
-                  <span className="block text-[8px] font-medium text-cyan-100/75 leading-tight mt-0.5">
-                    Tap or drag a Skill Card
-                  </span>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        </section>
-
-        {/* 3. PLAYER AREA (BOTTOM) */}
-        <section
-          aria-label="Player Area"
-          className="relative z-20 flex flex-col items-center shrink-0"
-        >
-          <div className="w-full grid grid-cols-[1fr_auto_1fr] items-end gap-2">
-            {/* Bottom Left: Player HP/Stats + Flat Graveyard Pile on the Table */}
-            <div className="flex flex-col gap-1 pb-0.5 items-start">
-              <div className="w-full bg-black/75 border border-red-900/60 rounded-xl p-1 shadow-lg">
-                <div className="flex items-baseline justify-between gap-1 mb-0.5">
-                  <span className="font-crest text-[9px] font-bold tracking-[0.12em] uppercase text-red-300">
-                    HP
-                  </span>
-                  <span className="font-crest italic text-[10px] font-extrabold tabular-nums text-white">
-                    {player.character.currentVit}/{player.character.maxVit}
-                  </span>
-                </div>
-                <div className="w-full h-1.5 bg-zinc-900 border border-white/20 rounded-full overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-red-700 to-red-500 shadow-[0_0_10px_rgba(220,38,38,0.7)] transition-all duration-300"
-                    style={{ width: `${playerHpPct}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="w-full bg-black/75 border border-white/20 rounded-xl grid grid-cols-3 gap-x-1 gap-y-0.5 px-1.5 py-0.5 text-[8px] tabular-nums shadow-lg">
-                <span className="text-zinc-400">
-                  STR <strong className="text-white">{player.character.stats.str}</strong>
-                </span>
-                <span className="text-zinc-400">
-                  AGI <strong className="text-white">{player.character.stats.agi}</strong>
-                </span>
-                <span className="text-zinc-400">
-                  WIS <strong className="text-white">{player.character.stats.wis}</strong>
-                </span>
-                <span className="text-zinc-400">
-                  VIT <strong className="text-white">{player.character.stats.vit}</strong>
-                </span>
-                <span className="text-zinc-400">
-                  CHA <strong className="text-white">{player.character.stats.cha}</strong>
-                </span>
-                <span className="text-zinc-400">
-                  LUK <strong className="text-white">{player.character.stats.luk}</strong>
-                </span>
-              </div>
-
-              {/* Flat Graveyard Pile Lying on Bottom-Left of Arena Table */}
-              <div
-                style={{ perspective: '500px' }}
-                aria-label={`Graveyard: ${player.graveyardCount} cards`}
-                className="flex items-center gap-1.5 pt-0.5"
-              >
-                <motion.div
-                  animate={graveyardPulse ? { scale: [1, 1.18, 1] } : { scale: 1 }}
-                  transition={{ duration: 0.35 }}
-                  style={{
-                    transform: 'rotateX(60deg)',
-                    transformStyle: 'preserve-3d',
-                    boxShadow: graveyardPulse
-                      ? '0 14px 24px rgba(239, 68, 68, 0.7), inset 0 0 14px rgba(239, 68, 68, 0.55)'
-                      : '0 16px 24px rgba(0, 0, 0, 0.95), inset 0 0 12px rgba(0, 0, 0, 0.9)',
-                  }}
-                  className={`relative w-9 h-12 rounded-md border flex items-center justify-center overflow-hidden ${
-                    graveyardPulse
-                      ? 'border-red-400 bg-red-950/80'
-                      : 'border-red-900/70 bg-zinc-950/90'
-                  }`}
-                >
-                  {player.graveyardCount > 0 ? (
-                    <div
-                      className="absolute inset-0 opacity-75"
-                      style={{
-                        backgroundImage: `url(${DARK_CARD_BACK_URL})`,
-                        backgroundSize: 'cover',
-                        backgroundPosition: 'center',
-                      }}
-                    />
-                  ) : null}
-                  <Skull
-                    className="relative z-10 w-3.5 h-3.5 text-red-400/90 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]"
-                    aria-hidden="true"
-                  />
-                </motion.div>
-                <div className="leading-tight">
-                  <span className="block font-crest text-[8px] font-bold tracking-[0.14em] uppercase text-zinc-400">
-                    GRAVE
-                  </span>
-                  <span className="block font-crest italic text-xs font-extrabold tabular-nums text-red-300">
-                    {player.graveyardCount}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Bottom Center: Player Character Card (Time Dilation Hang + Slam + Blue Hex Shield) */}
-            <motion.div
-              ref={playerCardBoxRef}
-              animate={{
-                y:
-                  turn === 'RESOLVING'
-                    ? isTimeDilation
-                      ? -36
-                      : -70
-                    : 0,
-                scale:
-                  turn === 'RESOLVING'
-                    ? isTimeDilation
-                      ? 1.07
-                      : 1.05
-                    : 1,
-              }}
-              transition={
-                isTimeDilation
-                  ? { type: 'spring', stiffness: 48, damping: 18, mass: 2.3 }
-                  : { type: 'spring', stiffness: 520, damping: 20, mass: 0.78 }
-              }
-              className="relative w-[84px] min-[390px]:w-[96px] sm:w-[104px] z-30"
-            >
-              <CharacterCard
-                character={player.character}
-                stats={player.character.stats}
-                isDefeated={playerDefeated}
-              />
-
-              {/* Full Block: Glowing Blue Hexagonal Shield Overlay */}
-              <AnimatePresence>
-                {showPlayerHexShield && (
-                  <motion.svg
-                    key="player-hex-shield"
-                    viewBox="0 0 140 180"
-                    aria-hidden="true"
-                    initial={{ opacity: 0, scale: 0.76 }}
-                    animate={{
-                      opacity: shieldImpactId ? [1, 0.85, 1] : 0.92,
-                      scale: shieldImpactId ? [1.08, 0.98, 1] : 1,
-                    }}
-                    exit={{ opacity: 0, scale: 1.12 }}
-                    transition={{ duration: 0.25 }}
-                    className="pointer-events-none absolute -inset-3.5 w-[calc(100%+28px)] h-[calc(100%+28px)] z-40"
-                    style={{
-                      filter:
-                        'drop-shadow(0 0 20px rgba(56, 189, 248, 0.92)) drop-shadow(0 0 8px rgba(255, 255, 255, 0.55))',
-                    }}
-                  >
-                    <polygon
-                      points="70,8 130,44 130,136 70,172 10,136 10,44"
-                      fill="rgba(14, 165, 233, 0.22)"
-                      stroke="#38bdf8"
-                      strokeWidth="3.2"
-                    />
-                    <polygon
-                      points="70,22 118,52 118,128 70,158 22,128 22,52"
-                      fill="rgba(186, 230, 253, 0.1)"
-                      stroke="#e0f2fe"
-                      strokeWidth="1.5"
-                      strokeDasharray="6 4"
-                    />
-                    <line
-                      x1="70"
-                      y1="8"
-                      x2="70"
-                      y2="172"
-                      stroke="rgba(186, 230, 253, 0.3)"
-                      strokeWidth="1"
-                    />
-                    <line
-                      x1="10"
-                      y1="44"
-                      x2="130"
-                      y2="136"
-                      stroke="rgba(186, 230, 253, 0.25)"
-                      strokeWidth="1"
-                    />
-                    <line
-                      x1="130"
-                      y1="44"
-                      x2="10"
-                      y2="136"
-                      stroke="rgba(186, 230, 253, 0.25)"
-                      strokeWidth="1"
-                    />
-                  </motion.svg>
-                )}
-              </AnimatePresence>
-
-              <AnimatePresence>
-                {playerPop && (
-                  <motion.div
-                    key={playerPop.id}
-                    initial={{ opacity: 0, y: 8, scale: 0.7 }}
-                    animate={{
-                      opacity: [0, 1, 1, 0],
-                      y: -40,
-                      scale: [0.85, 1.3, 1],
-                    }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 1.05, ease: 'easeOut' }}
-                    className={`pointer-events-none absolute inset-x-0 top-1/3 flex justify-center z-50 font-crest italic text-3xl font-extrabold tracking-wider whitespace-nowrap drop-shadow-[0_4px_12px_rgba(0,0,0,0.98)] ${
-                      playerPop.tone === 'damage'
-                        ? 'text-red-400'
-                        : 'text-sky-300'
-                    }`}
-                  >
-                    {playerPop.text}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </motion.div>
-
-            {/* Bottom Right: Flat Physical Deck Stack Lying on the Table */}
-            <div className="flex flex-col items-end justify-end gap-1.5 pb-0.5 relative">
-              {playerZoneSkill && (
-                <div className="text-right font-crest text-[10px] font-extrabold uppercase tracking-wider text-cyan-300 mb-1">
-                  {playerZoneSkill.effect}
-                </div>
-              )}
-
-              <div
-                style={{ perspective: '500px' }}
-                aria-label={`Deck: ${player.deckCount} cards`}
-                className="flex items-center gap-2"
-              >
-                <div className="text-right leading-tight">
-                  <span className="block font-crest text-[9px] font-bold tracking-[0.14em] uppercase text-zinc-400">
-                    DECK
-                  </span>
-                  <span className="block font-crest italic text-sm font-extrabold tabular-nums text-sky-300">
-                    {player.deckCount}
-                  </span>
-                </div>
-
-                {/* Tilted 3D Deck Stack Lying Flat on the Ground */}
-                <div
-                  style={{
-                    transform: 'rotateX(60deg)',
-                    transformStyle: 'preserve-3d',
-                    filter: 'drop-shadow(0 18px 22px rgba(0, 0, 0, 0.96))',
-                  }}
-                  className="relative w-10 h-12"
-                >
-                  {player.deckCount > 2 && (
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0 translate-y-[4px] rounded-md bg-zinc-900 border border-white/15"
-                    />
-                  )}
-                  {player.deckCount > 1 && (
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0 translate-y-[2px] rounded-md bg-zinc-800 border border-white/20"
-                    />
-                  )}
-                  <div
-                    className={`relative w-full h-full rounded-md border overflow-hidden transition-all ${
-                      turn === 'DRAW_PHASE' && player.deckCount > 0
-                        ? 'border-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.75)]'
-                        : 'border-white/30'
-                    }`}
-                    style={
-                      player.deckCount > 0
-                        ? {
-                            backgroundImage: `url(${DARK_CARD_BACK_URL})`,
-                            backgroundSize: 'cover',
-                            backgroundPosition: 'center',
-                          }
-                        : { backgroundColor: 'rgba(10, 10, 12, 0.9)' }
-                    }
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Action Buttons Below Player's Card: ATTACK, GUARD, FLEE, LOCK IN (Single Compact Row) */}
-          <div className="w-full grid grid-cols-4 gap-1 mt-1 px-0.5">
-            <button
-              type="button"
-              disabled={turn !== 'PLAYER_TURN' || Boolean(matchResult)}
-              onClick={() => setPlayerAction('ATTACK')}
-              title={`Base ATK ${arenaPreview.baseAttack} · Crit ${Math.round(arenaPreview.critChance * 100)}%`}
-              className={`min-h-[34px] px-1 py-1 rounded-xl border-2 font-crest text-[10px] min-[390px]:text-[11px] font-extrabold tracking-[0.06em] uppercase text-white inline-flex items-center justify-center gap-1 shadow-xl transition-all whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                playerAction === 'ATTACK'
-                  ? 'bg-red-700 border-red-300 shadow-[0_0_20px_rgba(220,38,38,0.75)]'
-                  : 'bg-black/80 border-red-700/80 hover:border-red-500'
-              }`}
-            >
-              <Sword className="w-3 h-3 shrink-0" aria-hidden="true" />
-              ATTACK
-            </button>
-
-            <button
-              type="button"
-              disabled={turn !== 'PLAYER_TURN' || Boolean(matchResult)}
-              onClick={() => setPlayerAction('GUARD')}
-              title={`Guard DEF ${arenaPreview.guardArmor} · Reflect ${arenaPreview.guardCounter}`}
-              className={`min-h-[34px] px-1 py-1 rounded-xl border-2 font-crest text-[10px] min-[390px]:text-[11px] font-extrabold tracking-[0.06em] uppercase text-white inline-flex items-center justify-center gap-1 shadow-xl transition-all whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                playerAction === 'GUARD'
-                  ? 'bg-sky-700 border-sky-300 shadow-[0_0_20px_rgba(56,189,248,0.65)]'
-                  : 'bg-black/80 border-sky-600/80 hover:border-sky-400'
-              }`}
-            >
-              <Shield className="w-3 h-3 shrink-0" aria-hidden="true" />
-              GUARD
-            </button>
-
-            <button
-              type="button"
-              disabled={turn !== 'PLAYER_TURN' || Boolean(matchResult)}
-              onClick={() => setPlayerAction('FLEE')}
-              title={`Escape chance ${liveFleeChancePct}% (AGI / LUK / CHA)`}
-              className={`min-h-[34px] px-1 py-1 rounded-xl border-2 font-crest text-[10px] min-[390px]:text-[11px] font-extrabold tracking-[0.06em] uppercase text-white inline-flex items-center justify-center gap-1 shadow-xl transition-all whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                playerAction === 'FLEE'
-                  ? 'bg-fuchsia-700 border-fuchsia-300 shadow-[0_0_20px_rgba(217,70,239,0.65)]'
-                  : 'bg-black/80 border-fuchsia-600/75 hover:border-fuchsia-400'
-              }`}
-            >
-              <Wind className="w-3 h-3 shrink-0" aria-hidden="true" />
-              FLEE {liveFleeChancePct}%
-            </button>
-
-            <button
-              type="button"
-              disabled={
-                turn !== 'PLAYER_TURN' || !playerAction || Boolean(matchResult)
-              }
-              onClick={handleLockIn}
-              className={`min-h-[34px] px-1 py-1 rounded-xl border-2 font-crest text-[10px] min-[390px]:text-[11px] font-extrabold tracking-[0.06em] uppercase text-white inline-flex items-center justify-center gap-1 shadow-xl transition-all whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                turn === 'PLAYER_TURN' && playerAction
-                  ? 'bg-amber-600 border-amber-200 shadow-[0_0_20px_rgba(245,158,11,0.65)] hover:bg-amber-500'
-                  : 'bg-black/75 border-white/25 text-zinc-400'
-              }`}
-            >
-              <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
-              LOCK IN
-            </button>
-          </div>
-        </section>
-
-        {/* FLYING CARD ANIMATIONS: ENERGY PULL DRAW TRAIL & ASH DISINTEGRATION GRAVEYARD */}
-        <AnimatePresence>
-          {isDrawingCard && (
-            <motion.svg
-              key="draw-energy-pull-trail"
-              viewBox="0 0 404 844"
-              aria-hidden="true"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: [0, 1, 0.85, 0] }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.44, ease: 'easeOut' }}
-              className="pointer-events-none absolute inset-0 w-full h-full z-[86]"
-            >
-              <motion.path
-                d="M 332 560 Q 274 645 202 708"
-                fill="none"
-                stroke="#22d3ee"
-                strokeWidth="10"
-                strokeLinecap="round"
-                initial={{ pathLength: 0, opacity: 0.45 }}
-                animate={{ pathLength: 1, opacity: [0.45, 0.65, 0] }}
-                transition={{ duration: 0.42, ease: 'easeOut' }}
-                style={{ filter: 'blur(6px)' }}
-              />
-              <motion.path
-                d="M 332 560 Q 274 645 202 708"
-                fill="none"
-                stroke="#e0f2fe"
-                strokeWidth="3.2"
-                strokeLinecap="round"
-                initial={{ pathLength: 0 }}
-                animate={{ pathLength: 1 }}
-                transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
-                style={{
-                  filter: 'drop-shadow(0 0 12px rgba(34, 211, 238, 0.95))',
-                }}
-              />
-            </motion.svg>
-          )}
-
-          {isDrawingCard && (
-            <motion.div
-              key="flying-draw-card"
-              initial={{
-                x: 122,
-                y: 124,
-                scaleX: 0.36,
-                scaleY: 0.36,
-                skewX: 0,
-                rotate: 16,
-                opacity: 0.95,
-              }}
-              animate={{
-                x: 0,
-                y: 248,
-                scaleX: [0.36, 0.56, 0.95],
-                scaleY: [0.36, 1.28, 0.95],
-                skewX: [0, -12, 0],
-                rotate: [16, 8, 0],
-                opacity: 1,
-              }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.44, ease: [0.22, 1, 0.36, 1] }}
-              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[90] w-[108px] h-[152px] rounded-xl border-2 border-cyan-300 shadow-[0_0_26px_rgba(34,211,238,0.9)] overflow-hidden"
-              style={{
-                backgroundImage: `url(${DARK_CARD_BACK_URL})`,
-                backgroundSize: 'cover',
-                backgroundPosition: 'center',
-              }}
-            />
-          )}
-
-          {graveyardFlyingSkill && (
-            <motion.div
-              key={`grave-fly-${graveyardFlyingSkill.id}`}
-              initial={{ x: 0, y: -10, scale: 0.44, rotate: 0, opacity: 1 }}
-              animate={{ x: -124, y: 124, scale: 0.18, rotate: -26, opacity: 0.2 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.54, ease: [0.22, 1, 0.36, 1] }}
-              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[90]"
-            >
-              <div className="animate-graveyard-ash">
-                <SkillCard skill={graveyardFlyingSkill} interactiveMode="showcase" />
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* 4. PLAYER'S HAND (Tap-to-Equip or Drag-to-Slot — Scaled to Fit 1 Screen) */}
-        <section
-          aria-label="Player Hand"
-          className="relative z-50 h-[112px] min-[390px]:h-[130px] pt-0.5 pb-0 flex justify-center items-end pointer-events-none shrink-0"
-        >
-          <div className="flex items-end justify-center -space-x-6 pointer-events-auto scale-[0.67] min-[390px]:scale-[0.77] origin-bottom">
-            {hand.map((skill, idx) => {
-              const fan = getFanLayout(idx, hand.length);
-              const isPopped = poppedSkillId === skill.id;
-              return (
-                <SkillCard
-                  key={skill.id}
-                  skill={skill}
-                  disabled={turn !== 'PLAYER_TURN' || Boolean(matchResult)}
-                  isPopped={isPopped}
-                  onCardClick={() => equipSkillCard(skill)}
-                  onPop={() => setPoppedSkillId(skill.id)}
-                  onUnpop={() =>
-                    setPoppedSkillId((prev) =>
-                      prev === skill.id ? null : prev
-                    )
-                  }
-                  onDragStartCard={() => setIsDraggingSkill(true)}
-                  onDragMoveCard={(point) => {
-                    updateHover(point);
-                  }}
-                  onDragEndCard={(point) => handleSkillDrop(skill, point)}
-                  fanAngle={fan.angle}
-                  fanOffsetY={fan.offsetY}
-                  zIndex={fan.zIndex}
-                />
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 5. MASSIVE GLOWING VICTORY / DEFEAT / ESCAPED OVERLAY */}
-        <AnimatePresence>
-          {matchResult && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 z-[100] bg-black/85 backdrop-blur-sm flex items-center justify-center p-6"
-            >
-              <motion.div
-                initial={{ scale: 0.85, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                className={`w-full max-w-[320px] rounded-2xl border-2 bg-[#0c070d] p-7 text-center shadow-2xl ${
-                  matchResult === 'VICTORY'
-                    ? 'border-sky-400 shadow-[0_0_60px_rgba(56,189,248,0.45)]'
-                    : matchResult === 'ESCAPED'
-                      ? 'border-fuchsia-400 shadow-[0_0_60px_rgba(217,70,239,0.45)]'
-                      : 'border-red-600 shadow-[0_0_60px_rgba(220,38,38,0.5)]'
-                }`}
-              >
-                <h2
-                  className={`font-crest italic text-5xl font-extrabold uppercase tracking-[0.14em] leading-none ${
-                    matchResult === 'VICTORY'
-                      ? 'text-sky-300 drop-shadow-[0_0_24px_rgba(56,189,248,0.9)]'
-                      : matchResult === 'ESCAPED'
-                        ? 'text-fuchsia-300 drop-shadow-[0_0_24px_rgba(217,70,239,0.9)]'
-                        : 'text-red-500 drop-shadow-[0_0_24px_rgba(239,68,68,0.9)]'
-                  }`}
-                >
-                  {matchResult}
-                </h2>
-                <p className="mt-3 text-xs text-zinc-300 tabular-nums">
-                  {matchResult === 'VICTORY'
-                    ? `${opponent.character.name} shattered · ${player.character.currentVit}/${player.character.maxVit} HP remaining`
-                    : matchResult === 'ESCAPED'
-                      ? `Safely disengaged from ${opponent.character.name} (${player.character.currentVit}/${player.character.maxVit} HP)`
-                      : `${player.character.name} shattered · Opponent ${
-                          oppHpHidden
-                            ? '??/??'
-                            : `${opponent.character.currentVit}/${opponent.character.maxVit}`
-                        } HP`}
-                </p>
-                {battleRewards && (
-                  <p className="mt-2 text-[11px] font-mono text-amber-300 tabular-nums">
-                    {battleRewards.netCoins >= 0
-                      ? `+${battleRewards.netCoins} Coins (-${battleRewards.taxDeducted} Tax)`
-                      : `${battleRewards.netCoins} Coins (Escape Toll)`}{' '}
-                    · +{battleRewards.xpAwarded} XP
-                  </p>
-                )}
-                {skillLevelUpCount > 0 && (
-                  <p className="mt-1.5 text-[11px] font-bold text-emerald-300">
-                    {skillLevelUpCount} Skill Card{skillLevelUpCount > 1 ? 's' : ''} Auto-Leveled Up!
-                  </p>
-                )}
-                {monsterDropCard && matchResult === 'VICTORY' && (
-                  <div className="mt-4 rounded-2xl bg-amber-500/10 border border-amber-400/45 p-3 flex flex-col items-center">
-                    <span className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-300 mb-2">
-                      LUCKY MONSTER SKILL DROP!
-                    </span>
-                    <div className="scale-90 -my-2">
-                      <SkillCard skill={monsterDropCard} interactiveMode="showcase" />
-                    </div>
-                    <span className="mt-2 text-[10px] text-white/75">
-                      Added to your Deck &amp; Skill Vault
-                    </span>
-                  </div>
-                )}
-                <div className="mt-6 flex flex-col gap-2">
-                  <button
-                    type="button"
-                    onClick={handlePlayAgain}
-                    className="w-full min-h-[44px] px-5 py-2.5 rounded-full border-2 border-white bg-white text-black font-crest text-base font-extrabold uppercase tracking-[0.12em] inline-flex items-center justify-center gap-2 hover:bg-zinc-200 transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                    Play Again
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleReturnToDashboard}
-                    className="w-full min-h-[40px] px-4 py-2 rounded-full bg-white/10 backdrop-blur-md border border-white/25 text-white font-crest text-sm font-bold uppercase tracking-[0.12em] inline-flex items-center justify-center gap-2 hover:bg-white/15 transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-                    Return to Dashboard
-                  </button>
-                </div>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* PVM NO-FREE-EXIT ARENA FORFEIT PENALTY CONFIRMATION */}
-        <AnimatePresence>
-          {showArenaForfeitConfirm && !matchResult && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 z-[110] bg-black/88 backdrop-blur-md flex items-center justify-center p-5"
-              role="dialog"
-              aria-modal="true"
-              aria-label="PVM Arena Forfeit Penalty"
-            >
-              {(() => {
-                const arenaPen = computePvmRetreatPenalty(
-                  playerProfile.coins,
-                  activeMonster?.tier ?? 'Common',
-                  'abandon'
-                );
-                return (
-                  <div className="w-full max-w-[320px] rounded-2xl border-2 border-rose-500/75 bg-zinc-950 p-5 text-center shadow-[0_0_50px_rgba(244,63,94,0.45)]">
-                    <div className="w-10 h-10 rounded-full bg-rose-500/20 border border-rose-400/50 mx-auto flex items-center justify-center mb-2.5">
-                      <AlertTriangle className="w-5 h-5 text-amber-300" aria-hidden="true" />
-                    </div>
-                    <h3 className="font-crest text-lg font-extrabold uppercase tracking-wider text-white">
-                      Forfeit PVM Battle?
-                    </h3>
-                    <p className="mt-2 text-xs text-rose-100/90 leading-relaxed">
-                      You cannot flee PVM for free. Surrendering now costs{' '}
-                      <strong className="text-amber-300">-{arenaPen.coinPenalty} Coins</strong>,{' '}
-                      <strong className="text-rose-300">-{arenaPen.xpPenalty} XP</strong>, and{' '}
-                      <strong className="text-white">+1 Loss</strong>.
-                    </p>
-                    <div className="mt-4 flex flex-col gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowArenaForfeitConfirm(false)}
-                        className="w-full min-h-[40px] rounded-full bg-white text-black font-black text-xs uppercase tracking-widest cursor-pointer"
-                      >
-                        Resume Battle
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleConfirmArenaPvmForfeit}
-                        className="w-full min-h-[40px] rounded-full bg-rose-600 hover:bg-rose-500 border border-rose-300/60 text-white font-black text-xs uppercase tracking-widest cursor-pointer"
-                      >
-                        Pay Penalty &amp; Exit
-                      </button>
-                    </div>
-                  </div>
-                );
-              })()}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </motion.div>
-    </div>
+    <Suspense fallback={<div className="min-h-screen bg-black" />}>
+      <ArenaView
+        arenaPitRef={arenaPitRef}
+        vfxCanvasRef={vfxCanvasRef}
+        opponentCardBoxRef={opponentCardBoxRef}
+        playerCardBoxRef={playerCardBoxRef}
+        playerDropZoneRef={playerDropZoneRef}
+        systemOverride={gameConfig.systemOverride ?? DEFAULT_SYSTEM_OVERRIDE}
+        opponent={opponent}
+        player={player}
+        turn={turn}
+        playerAction={playerAction}
+        opponentAction={opponentAction}
+        isShaking={isShaking}
+        isChromaticAberration={isChromaticAberration}
+        activeArena={activeArena}
+        arenaStatusNote={arenaStatusNote}
+        scenarioTriggerBanner={scenarioTriggerBanner}
+        isSkillWarpActive={isSkillWarpActive}
+        isClashFlash={isClashFlash}
+        isCritCrimsonFlash={isCritCrimsonFlash}
+        currentPrediction={currentPrediction}
+        studyCounterReason={studyCounterReason}
+        opponentBurnDamage={opponentBurnDamage}
+        opponentStunnedTurns={opponentStunnedTurns}
+        activeMonster={activeMonster}
+        oppHpHidden={oppHpHidden}
+        battleMode={battleMode}
+        matchResult={matchResult}
+        turnBadgeText={turnBadgeText}
+        isTimeDilation={isTimeDilation}
+        opponentLockedIn={opponentLockedIn}
+        oppDefeated={oppDefeated}
+        playerDefeated={playerDefeated}
+        critShockwaveId={critShockwaveId}
+        opponentPop={opponentPop}
+        opponentZoneSkill={opponentZoneSkill}
+        isHoveringPlayerZone={isHoveringPlayerZone}
+        isDraggingSkill={isDraggingSkill}
+        playerZoneSkill={playerZoneSkill}
+        playerHpPct={playerHpPct}
+        inMatchStatBuffs={inMatchStatBuffs}
+        activeSummon={activeSummon}
+        graveyardPulse={graveyardPulse}
+        shieldImpactId={shieldImpactId}
+        playerPop={playerPop}
+        arenaPreview={arenaPreview}
+        liveFleeChancePct={liveFleeChancePct}
+        isDrawingCard={isDrawingCard}
+        graveyardFlyingSkill={graveyardFlyingSkill}
+        hand={hand}
+        poppedSkillId={poppedSkillId}
+        pendingJudgment={pendingJudgment}
+        alignment={alignment}
+        battleRewards={battleRewards}
+        skillLevelUpCount={skillLevelUpCount}
+        monsterDropCard={monsterDropCard}
+        earnedStoryGrant={earnedStoryGrant}
+        showArenaForfeitConfirm={showArenaForfeitConfirm}
+        playerCoins={playerProfile.coins}
+        onArenaHubButtonClick={handleArenaHubButtonClick}
+        onUnequipSkillToHand={handleUnequipSkillToHand}
+        onSelectPlayerAction={setPlayerAction}
+        onLockIn={handleLockIn}
+        onEquipSkillCard={equipSkillCard}
+        onSetPoppedSkillId={setPoppedSkillId}
+        onSetIsDraggingSkill={setIsDraggingSkill}
+        onUpdateHover={updateHover}
+        onSkillDrop={handleSkillDrop}
+        onResolveJudgment={handleResolveJudgment}
+        onForgeGiantStory={handleForgeGiantStory}
+        onPlayAgain={handlePlayAgain}
+        onReturnToDashboard={handleReturnToDashboard}
+        onSetShowArenaForfeitConfirm={setShowArenaForfeitConfirm}
+        onConfirmArenaPvmForfeit={handleConfirmArenaPvmForfeit}
+      />
+    </Suspense>
   );
 }

@@ -3,6 +3,8 @@ import { getRarityFXProfile, RarityTier } from '../utils/packEffects';
 
 export interface PackBurstCanvasHandle {
   spawnSeamSparks: (cx: number, cy: number) => void;
+  spawnAmbientEmbers: (rarity: RarityTier, cx: number, cy: number) => void;
+  spawnCardFlipBurst: (rarity: RarityTier, cx: number, cy: number) => void;
   spawnPackBurst: (rarity: RarityTier, cx: number, cy: number) => void;
   clear: () => void;
 }
@@ -101,9 +103,10 @@ export const PackBurstCanvas = forwardRef<PackBurstCanvasHandle>((_, ref) => {
           ctx.translate(p.x, p.y);
           ctx.rotate(p.angle);
           ctx.scale(1, Math.abs(flipScale) * 0.85 + 0.15);
+          ctx.globalAlpha = alpha * 0.35;
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-p.w * 0.72, -p.h * 0.72, p.w * 1.44, p.h * 1.44);
           ctx.globalAlpha = alpha;
-          ctx.shadowColor = p.color;
-          ctx.shadowBlur = 10;
           ctx.fillStyle = flipScale > 0 ? p.color : '#ffffff';
           ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
           ctx.restore();
@@ -121,12 +124,19 @@ export const PackBurstCanvas = forwardRef<PackBurstCanvasHandle>((_, ref) => {
 
           ctx.save();
           ctx.globalCompositeOperation = 'lighter';
-          ctx.globalAlpha = alpha;
-          ctx.strokeStyle = p.color;
-          ctx.lineWidth = p.size;
           ctx.lineCap = 'round';
-          ctx.shadowColor = p.color;
-          ctx.shadowBlur = 14;
+          // Fast additive outer glow pass (avoids CPU shadowBlur bottlenecks)
+          ctx.globalAlpha = alpha * 0.32;
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = p.size * 2.8;
+          ctx.beginPath();
+          ctx.moveTo(p.prevX, p.prevY);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+
+          // Crisp hot streak core
+          ctx.globalAlpha = alpha;
+          ctx.lineWidth = p.size;
           ctx.beginPath();
           ctx.moveTo(p.prevX, p.prevY);
           ctx.lineTo(p.x, p.y);
@@ -177,6 +187,76 @@ export const PackBurstCanvas = forwardRef<PackBurstCanvasHandle>((_, ref) => {
           maxLife: 0.28 + Math.random() * 0.26,
           color: colors[Math.floor(Math.random() * colors.length)],
         });
+      }
+      ensureLoop();
+    },
+
+    spawnAmbientEmbers(rarity: RarityTier, cx: number, cy: number) {
+      const profile = getRarityFXProfile(rarity);
+      const colors = ['#ffffff', profile.primaryColor, profile.secondaryColor];
+      for (let i = 0; i < 8; i += 1) {
+        const sx = cx + (Math.random() - 0.5) * 110;
+        const sy = cy + (Math.random() - 0.5) * 16;
+        particlesRef.current.push({
+          kind: 'streak',
+          x: sx,
+          y: sy,
+          prevX: sx,
+          prevY: sy,
+          vx: (Math.random() - 0.5) * 80,
+          vy: -140 - Math.random() * 180,
+          size: 1.4 + Math.random() * 1.9,
+          life: 0,
+          maxLife: 0.45 + Math.random() * 0.4,
+          color: colors[Math.floor(Math.random() * colors.length)],
+        });
+      }
+      ensureLoop();
+    },
+
+    spawnCardFlipBurst(rarity: RarityTier, cx: number, cy: number) {
+      const profile = getRarityFXProfile(rarity);
+      const colors = [profile.primaryColor, profile.secondaryColor, '#ffffff'];
+      const count = Math.round(profile.particleCount * 0.65);
+
+      for (let i = 0; i < count; i += 1) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 110 + Math.random() * 270;
+        const color = colors[Math.floor(Math.random() * colors.length)];
+        if (i % 2 === 0) {
+          particlesRef.current.push({
+            kind: 'foil',
+            x: cx + (Math.random() - 0.5) * 28,
+            y: cy + (Math.random() - 0.5) * 28,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 65,
+            w: 4 + Math.random() * 5,
+            h: 2.5 + Math.random() * 4,
+            angle: Math.random() * Math.PI * 2,
+            vr: (Math.random() - 0.5) * 14,
+            flipPhase: Math.random() * Math.PI * 2,
+            flipSpeed: 10 + Math.random() * 10,
+            life: 0,
+            maxLife: 0.55 + Math.random() * 0.4,
+            color,
+          });
+        } else {
+          const sx = cx + (Math.random() - 0.5) * 22;
+          const sy = cy + (Math.random() - 0.5) * 22;
+          particlesRef.current.push({
+            kind: 'streak',
+            x: sx,
+            y: sy,
+            prevX: sx,
+            prevY: sy,
+            vx: Math.cos(angle) * (speed * 1.1),
+            vy: Math.sin(angle) * (speed * 1.1) - 40,
+            size: 1.6 + Math.random() * 2.1,
+            life: 0,
+            maxLife: 0.35 + Math.random() * 0.3,
+            color,
+          });
+        }
       }
       ensureLoop();
     },

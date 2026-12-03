@@ -6,8 +6,11 @@ import {
   Character,
   GameEngineConfig,
   MonsterDefinition,
+  PlayerPredictionResult,
   SkillCardData,
+  SystemOverrideConfig,
 } from '../types';
+import { counterMoveForPrediction } from './behaviorEngine';
 import { computeMaxHp, DEFAULT_ENGINE_CONFIG } from './battleEngine';
 
 export function shouldHideMonsterInfo(
@@ -16,7 +19,9 @@ export function shouldHideMonsterInfo(
   if (!character) return false;
   if (character.hideStats) return true;
   return (
-    character.monsterTier === 'Legendary' || character.monsterTier === 'Mythic'
+    character.monsterTier === 'Legendary' ||
+    character.monsterTier === 'Mythic' ||
+    character.monsterTier === 'Boss'
   );
 }
 
@@ -129,14 +134,113 @@ export function evaluateHiddenScenarioTrigger(
 export function pickMonsterExclusiveSkill(
   monster: MonsterDefinition,
   rng: () => number = Math.random,
-  counter = 1
-): SkillCardData {
-  const pool = monster.exclusiveSkills;
-  const idx = Math.floor(Math.max(0, Math.min(0.999999, rng())) * pool.length);
-  const template = pool[idx];
+  counter = 1,
+  cooldowns: Record<string, number> = {}
+): SkillCardData | null {
+  const allPool = monster.exclusiveSkills || [];
+  if (allPool.length === 0) return null;
+
+  const readyPool = allPool.filter(
+    (skill) => (cooldowns[skill.name] ?? 0) <= 0
+  );
+  if (readyPool.length === 0) {
+    return null;
+  }
+  const idx = Math.floor(Math.max(0, Math.min(0.999999, rng())) * readyPool.length);
+  const template = readyPool[idx];
   return {
     ...template,
     id: `monster-skill-${monster.id}-${Date.now()}-${counter}`,
+  };
+}
+
+export function chooseOpponentCombatPlan(params: {
+  monster: MonsterDefinition | null;
+  opponentHpPct: number;
+  playerHpPct: number;
+  turnNumber: number;
+  systemOverride?: Partial<SystemOverrideConfig> | null;
+  applyAiPredictionsToEnemy?: boolean;
+  prediction?: PlayerPredictionResult | null;
+  cooldowns?: Record<string, number>;
+  skillUsageRoll?: number;
+  actionRoll?: number;
+  counter?: number;
+}): {
+  action: 'ATTACK' | 'GUARD';
+  skill: SkillCardData | null;
+  reason: string;
+} {
+  const override = params.systemOverride;
+  const actionRoll = params.actionRoll ?? Math.random();
+  const skillRoll = (params.skillUsageRoll ?? Math.random()) * 100;
+
+  let action: 'ATTACK' | 'GUARD' = actionRoll < 0.56 ? 'ATTACK' : 'GUARD';
+  let reason = 'Standard combat cadence';
+
+  if (
+    params.applyAiPredictionsToEnemy &&
+    params.prediction
+  ) {
+    action = counterMoveForPrediction(params.prediction);
+    reason = `Study AI counter (${params.prediction.predictedMove} ${params.prediction.confidence}%)`;
+  } else if (
+    override &&
+    typeof override.monsterAggressionLevel === 'number' &&
+    override.monsterAggressionLevel !== 5
+  ) {
+    const level = Math.max(0, Math.min(10, override.monsterAggressionLevel));
+    if (level <= 0) {
+      action = 'GUARD';
+      reason = 'System Override: Pacified (0/10 Aggression)';
+    } else if (level >= 10) {
+      action = 'ATTACK';
+      reason = 'System Override: Berserk (10/10 Aggression)';
+    } else {
+      action = actionRoll < level / 10 ? 'ATTACK' : 'GUARD';
+      reason = `System Override Aggression (${level}/10)`;
+    }
+  } else if (params.monster?.aiBehavior) {
+    const ai = params.monster.aiBehavior;
+    if (ai === 'Aggressive') {
+      action = actionRoll < 0.85 ? 'ATTACK' : 'GUARD';
+      reason = 'Monster AI: Aggressive';
+    } else if (ai === 'Defensive') {
+      action = params.opponentHpPct < 55 || actionRoll < 0.72 ? 'GUARD' : 'ATTACK';
+      reason = 'Monster AI: Defensive';
+    } else {
+      // Tactical adapts to HP & turn parity
+      if (params.playerHpPct <= 35) {
+        action = 'ATTACK';
+      } else if (params.opponentHpPct <= 35) {
+        action = 'GUARD';
+      } else {
+        action = params.turnNumber % 2 === 1 ? 'ATTACK' : 'GUARD';
+      }
+      reason = 'Monster AI: Tactical';
+    }
+  }
+
+  let chosenSkill: SkillCardData | null = null;
+  if (params.monster && params.monster.exclusiveSkills.length > 0) {
+    const usageThreshold =
+      typeof override?.monsterSkillUsageRate === 'number'
+        ? Math.max(0, Math.min(100, override.monsterSkillUsageRate))
+        : 75;
+    if (skillRoll <= usageThreshold) {
+      chosenSkill = pickMonsterExclusiveSkill(
+        params.monster,
+        () => actionRoll,
+        params.counter ?? params.turnNumber,
+        params.cooldowns ?? {}
+      );
+    }
+  }
+
+  return {
+    action,
+    skill: chosenSkill,
+    reason,
   };
 }
 
@@ -182,9 +286,9 @@ export function getMonsterVictoryRewards(
   netCoins: number;
   xpAwarded: number;
 } {
-  const coinMult = Math.max(0.25, engineConfig.coinRewardMultiplier || 1);
-  const xpMult = Math.max(0.25, engineConfig.xpRewardMultiplier || 1);
-  const feeRate = Math.max(0, Math.min(0.5, engineConfig.marketFeeRate ?? 0.05));
+  const coinMult = Math.max(0, Math.min(10, engineConfig.coinRewardMultiplier ?? 1));
+  const xpMult = Math.max(0, Math.min(10, engineConfig.xpRewardMultiplier ?? 1));
+  const feeRate = Math.max(0, Math.min(1, engineConfig.marketFeeRate ?? 0.05));
 
   if (!didWin) {
     const grossCoins = Math.round(60 * coinMult);
@@ -192,7 +296,7 @@ export function getMonsterVictoryRewards(
     return {
       grossCoins,
       taxDeducted,
-      netCoins: grossCoins - taxDeducted,
+      netCoins: Math.max(0, grossCoins - taxDeducted),
       xpAwarded: Math.round(45 * xpMult),
     };
   }
@@ -210,7 +314,7 @@ export function getMonsterVictoryRewards(
   return {
     grossCoins,
     taxDeducted,
-    netCoins: grossCoins - taxDeducted,
+    netCoins: Math.max(0, grossCoins - taxDeducted),
     xpAwarded: Math.round((monster.rewardXp + scenarioXpBonus) * xpMult),
   };
 }

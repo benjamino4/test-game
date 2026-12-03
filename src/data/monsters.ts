@@ -45,7 +45,35 @@ export const MONSTER_TIER_STYLES: Record<MonsterTier, MonsterTierStyle> = {
     glowColor: 'rgba(244, 63, 94, 0.68)',
     textClass: 'text-rose-300',
   },
+  Normal: {
+    label: 'NORMAL MONSTER',
+    badgeClass: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200',
+    borderClass: 'border-emerald-400/45',
+    glowColor: 'rgba(16, 185, 129, 0.42)',
+    textClass: 'text-emerald-300',
+  },
+  Elite: {
+    label: 'ELITE MONSTER',
+    badgeClass: 'bg-violet-500/25 border-violet-400/60 text-violet-100',
+    borderClass: 'border-violet-400/60',
+    glowColor: 'rgba(139, 92, 246, 0.58)',
+    textClass: 'text-violet-300',
+  },
+  Boss: {
+    label: 'BOSS · CALAMITY',
+    badgeClass: 'bg-rose-600/30 border-rose-300/80 text-rose-100',
+    borderClass: 'border-rose-400/75',
+    glowColor: 'rgba(225, 29, 72, 0.72)',
+    textClass: 'text-rose-300',
+  },
 };
+
+export function getMonsterTierStyle(tier: MonsterTier | undefined): MonsterTierStyle {
+  if (tier && MONSTER_TIER_STYLES[tier]) {
+    return MONSTER_TIER_STYLES[tier];
+  }
+  return MONSTER_TIER_STYLES.Normal;
+}
 
 export const MONSTER_ROSTER: MonsterDefinition[] = [
   {

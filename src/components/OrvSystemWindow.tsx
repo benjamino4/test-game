@@ -53,7 +53,7 @@ export const OrvSystemWindow: React.FC<OrvSystemWindowProps> = ({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.14 }}
-      className="fixed inset-0 z-[120] bg-slate-950/75 backdrop-blur-md flex items-center justify-center px-4"
+      className="fixed inset-0 z-[120] bg-slate-950/90 flex items-center justify-center px-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="orv-scenario-title"
@@ -96,8 +96,8 @@ export const OrvSystemWindow: React.FC<OrvSystemWindowProps> = ({
           <div className="orv-window-clip p-[2px] bg-white/80">
             {/* Deep Translucent Cyan/Obsidian Liquid Glass Hologram Body */}
             <div
-              className={`relative orv-window-clip backdrop-blur-2xl border-2 border-white/80 px-5 pt-4 pb-5 text-white overflow-hidden ${
-                isJudgment ? 'bg-slate-950/85' : 'bg-cyan-900/40'
+              className={`relative orv-window-clip border-2 border-white/80 px-5 pt-4 pb-5 text-white overflow-hidden ${
+                isJudgment ? 'bg-slate-950/95' : 'bg-cyan-950/92'
               }`}
               style={{
                 boxShadow: isJudgment
@@ -167,7 +167,7 @@ export const OrvSystemWindow: React.FC<OrvSystemWindowProps> = ({
                     disabled={!handleDismiss}
                     onClick={handleDismiss}
                     aria-label="Minimize system window"
-                    className={`w-6 h-6 rounded-none bg-cyan-300/15 backdrop-blur-md border border-white/80 text-white flex items-center justify-center shadow-[0_0_12px_rgba(0,200,255,0.55),inset_0_0_8px_rgba(255,255,255,0.3)] transition-all ${
+                    className={`w-6 h-6 rounded-none bg-cyan-400/20 border border-white/80 text-white flex items-center justify-center shadow-[0_0_12px_rgba(0,200,255,0.55),inset_0_0_8px_rgba(255,255,255,0.3)] transition-all ${
                       handleDismiss ? 'hover:bg-white/25 cursor-pointer' : 'opacity-45 cursor-not-allowed'
                     }`}
                   >
@@ -175,7 +175,7 @@ export const OrvSystemWindow: React.FC<OrvSystemWindowProps> = ({
                   </button>
                   <div
                     aria-hidden="true"
-                    className="w-6 h-6 rounded-none bg-cyan-300/15 backdrop-blur-md border border-white/80 text-white flex items-center justify-center shadow-[0_0_12px_rgba(0,200,255,0.55),inset_0_0_8px_rgba(255,255,255,0.3)]"
+                    className="w-6 h-6 rounded-none bg-cyan-400/20 border border-white/80 text-white flex items-center justify-center shadow-[0_0_12px_rgba(0,200,255,0.55),inset_0_0_8px_rgba(255,255,255,0.3)]"
                   >
                     <Square className="w-3 h-3" strokeWidth={2.4} />
                   </div>
@@ -184,7 +184,7 @@ export const OrvSystemWindow: React.FC<OrvSystemWindowProps> = ({
                     disabled={!handleDismiss}
                     onClick={handleDismiss}
                     aria-label="Close system window"
-                    className={`w-6 h-6 rounded-none bg-cyan-300/15 backdrop-blur-md border border-white/80 text-white flex items-center justify-center shadow-[0_0_12px_rgba(0,200,255,0.55),inset_0_0_8px_rgba(255,255,255,0.3)] transition-all ${
+                    className={`w-6 h-6 rounded-none bg-cyan-400/20 border border-white/80 text-white flex items-center justify-center shadow-[0_0_12px_rgba(0,200,255,0.55),inset_0_0_8px_rgba(255,255,255,0.3)] transition-all ${
                       handleDismiss ? 'hover:bg-white/25 cursor-pointer' : 'opacity-45 cursor-not-allowed'
                     }`}
                   >

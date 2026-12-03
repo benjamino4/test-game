@@ -17,9 +17,25 @@
 }
 
 .liquid-glass {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.05) 100%);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  background: linear-gradient(135deg, rgba(24, 28, 38, 0.92) 0%, rgba(12, 15, 22, 0.9) 100%);
+}
+
+.gpu-accelerated {
+  will-change: transform, opacity;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+.offscreen-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: 240px 320px;
+}
+
+.bg-cover-hq {
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  image-rendering: optimizeQuality;
 }
 
 .no-scrollbar {
@@ -65,6 +81,7 @@
 
 .card-container-query {
   container-type: inline-size;
+  image-rendering: optimizeQuality;
 }
 
 @keyframes arena-shake {
@@ -436,6 +453,169 @@
   animation: mythic-art-breathe 5.4s ease-in-out infinite;
 }
 
+@keyframes constellation-drift-a {
+  0%, 100% {
+    opacity: 0.35;
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 0.65;
+    transform: translate3d(10px, -14px, 0);
+  }
+}
+
+@keyframes constellation-drift-b {
+  0%, 100% {
+    opacity: 0.25;
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 0.55;
+    transform: translate3d(-12px, 10px, 0);
+  }
+}
+
+.animate-constellation-a {
+  animation: constellation-drift-a 14s ease-in-out infinite;
+}
+
+.animate-constellation-b {
+  animation: constellation-drift-b 18s ease-in-out infinite;
+}
+
+/* ============================================================================
+   SKILL CARD LEVEL 1-10 GOD-TIER BORDER & AURA STYLES
+   Lv 1-3: Standard | Lv 4-6: Silver Glow | Lv 7-9: Gold Animated | Lv 10: Cosmic
+   ============================================================================ */
+.card-tier-silver {
+  border-color: rgba(226, 232, 240, 0.85) !important;
+  box-shadow:
+    0 0 0 1px rgba(248, 250, 252, 0.55),
+    0 0 18px rgba(226, 232, 240, 0.45),
+    0 12px 26px rgba(0, 0, 0, 0.75);
+}
+
+@keyframes tier-gold-shimmer {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1.5px rgba(253, 224, 71, 0.88),
+      0 0 18px rgba(251, 191, 36, 0.55),
+      0 12px 28px rgba(0, 0, 0, 0.8);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px rgba(254, 240, 138, 1),
+      0 0 28px rgba(245, 158, 11, 0.85),
+      0 12px 32px rgba(0, 0, 0, 0.85);
+  }
+}
+
+.card-tier-gold {
+  border-color: rgba(251, 191, 36, 0.92) !important;
+  animation: tier-gold-shimmer 2.4s ease-in-out infinite;
+}
+
+@keyframes tier-cosmic-aura {
+  0% {
+    border-color: rgba(244, 114, 182, 0.95);
+    box-shadow:
+      0 0 0 2px rgba(244, 114, 182, 0.85),
+      0 0 26px rgba(244, 114, 182, 0.72),
+      0 0 42px rgba(56, 189, 248, 0.42);
+  }
+  33% {
+    border-color: rgba(56, 189, 248, 0.95);
+    box-shadow:
+      0 0 0 2px rgba(56, 189, 248, 0.88),
+      0 0 28px rgba(56, 189, 248, 0.75),
+      0 0 44px rgba(168, 85, 247, 0.48);
+  }
+  66% {
+    border-color: rgba(250, 204, 21, 0.95);
+    box-shadow:
+      0 0 0 2px rgba(250, 204, 21, 0.88),
+      0 0 28px rgba(250, 204, 21, 0.72),
+      0 0 44px rgba(244, 114, 182, 0.45);
+  }
+  100% {
+    border-color: rgba(244, 114, 182, 0.95);
+    box-shadow:
+      0 0 0 2px rgba(244, 114, 182, 0.85),
+      0 0 26px rgba(244, 114, 182, 0.72),
+      0 0 42px rgba(56, 189, 248, 0.42);
+  }
+}
+
+.card-tier-cosmic {
+  animation: tier-cosmic-aura 3.6s linear infinite;
+}
+
+@keyframes cosmic-particle-float {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.5);
+  }
+  40% {
+    opacity: 0.95;
+    transform: translate3d(-2px, -6px, 0) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(3px, -18px, 0) scale(0.4);
+  }
+}
+
+.animate-cosmic-particle {
+  animation: cosmic-particle-float 2.4s ease-in-out infinite;
+}
+
+@keyframes godtier-prism-glow {
+  0% {
+    box-shadow:
+      0 0 0 2px rgba(244, 114, 182, 0.95),
+      0 0 28px rgba(34, 211, 238, 0.78),
+      0 0 46px rgba(250, 204, 21, 0.52);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2.5px rgba(56, 189, 248, 0.98),
+      0 0 34px rgba(232, 121, 249, 0.85),
+      0 0 54px rgba(56, 189, 248, 0.62);
+  }
+  100% {
+    box-shadow:
+      0 0 0 2px rgba(244, 114, 182, 0.95),
+      0 0 28px rgba(34, 211, 238, 0.78),
+      0 0 46px rgba(250, 204, 21, 0.52);
+  }
+}
+
+.card-rarity-godtier {
+  animation: godtier-prism-glow 2.8s ease-in-out infinite;
+}
+
+@keyframes system-glitch-flicker {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+    text-shadow: 2px 0 rgba(244, 63, 94, 0.9), -2px 0 rgba(34, 211, 238, 0.9);
+  }
+  20% {
+    transform: translate3d(-2px, 1px, 0);
+    text-shadow: -3px 0 rgba(244, 63, 94, 0.95), 3px 0 rgba(34, 211, 238, 0.95);
+  }
+  40% {
+    transform: translate3d(2px, -1px, 0);
+    text-shadow: 3px 0 rgba(250, 204, 21, 0.9), -2px 0 rgba(244, 63, 94, 0.9);
+  }
+  65% {
+    transform: translate3d(-1px, 0, 0);
+  }
+}
+
+.animate-system-glitch {
+  animation: system-glitch-flicker 0.28s steps(2, end) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-cursed-flare-rays,
   .animate-cursed-flare-rays-rev,
@@ -448,7 +628,16 @@
   .animate-cursed-bat-5,
   .animate-cursed-bat-6,
   .animate-mythic-frame,
-  .animate-mythic-art {
+  .animate-mythic-art,
+  .animate-constellation-a,
+  .animate-constellation-b,
+  .card-tier-gold,
+  .card-tier-cosmic,
+  .animate-cosmic-particle,
+  .card-rarity-godtier,
+  .animate-system-glitch {
     animation: none !important;
   }
 }
+
+

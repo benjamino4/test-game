@@ -161,3 +161,109 @@ test('PVM retreat penalty scales by monster tier and never drops coins below zer
   assert.equal(brokeAbandon.coinPenalty, 40);
 });
 
+test('System Override applies 5x crit multiplier, 0% hit rate miss, and stunned opponent immunity', () => {
+  const baseline = resolveCombatTurn({
+    playerAction: 'ATTACK',
+    opponentAction: 'ATTACK',
+    playerStats: BALANCED_STATS,
+    opponentStats: BALANCED_STATS,
+    playerSkill: null,
+    opponentSkill: null,
+    playerCurrentHp: 20,
+    playerMaxHp: 20,
+    opponentCurrentHp: 40,
+    opponentMaxHp: 40,
+    rng: () => 0.5,
+  });
+
+  const fiveXCrit = resolveCombatTurn({
+    playerAction: 'ATTACK',
+    opponentAction: 'ATTACK',
+    playerStats: BALANCED_STATS,
+    opponentStats: BALANCED_STATS,
+    playerSkill: null,
+    opponentSkill: null,
+    playerCurrentHp: 20,
+    playerMaxHp: 20,
+    opponentCurrentHp: 40,
+    opponentMaxHp: 40,
+    systemOverride: {
+      critChancePct: 100,
+      critMultiplier: 5,
+      forcedNextCrit: true,
+    },
+    rng: () => 0.5,
+  });
+  assert.equal(fiveXCrit.playerCrit, true);
+  assert.ok(fiveXCrit.dmgToOpponent >= baseline.dmgToOpponent * 4);
+
+  const totalMiss = resolveCombatTurn({
+    playerAction: 'ATTACK',
+    opponentAction: 'GUARD',
+    playerStats: BALANCED_STATS,
+    opponentStats: BALANCED_STATS,
+    playerSkill: null,
+    opponentSkill: null,
+    playerCurrentHp: 20,
+    playerMaxHp: 20,
+    opponentCurrentHp: 40,
+    opponentMaxHp: 40,
+    systemOverride: { playerHitRate: 0 },
+    rng: () => 0.5,
+  });
+  assert.equal(totalMiss.playerMissed, true);
+  assert.equal(totalMiss.dmgToOpponent, 0);
+  assert.equal(totalMiss.opponentPopText, 'MISSED!');
+
+  const vsStunned = resolveCombatTurn({
+    playerAction: 'ATTACK',
+    opponentAction: 'ATTACK',
+    playerStats: BALANCED_STATS,
+    opponentStats: { ...BALANCED_STATS, str: 30 },
+    playerSkill: null,
+    opponentSkill: null,
+    playerCurrentHp: 20,
+    playerMaxHp: 20,
+    opponentCurrentHp: 20,
+    opponentMaxHp: 20,
+    opponentStunned: true,
+    rng: () => 0.5,
+  });
+  assert.equal(vsStunned.dmgToPlayer, 0);
+  assert.equal(vsStunned.nextPlayerHp, 20);
+});
+
+test('Card Script Engine commands execute cleanly inside resolveCombatTurn', () => {
+  const scriptedCard: SkillCardData = {
+    id: 'script-card-1',
+    name: 'Abyssal Eclipse Script',
+    type: 'attack',
+    effect: 'Lifesteal 4 · Burn 3 · Stun · Draw 1',
+    rarity: 'God-Tier',
+    scriptLogic: 'LIFESTEAL(4)\nBURN(ENEMY, 3)\nSTUN(ENEMY)\nDRAW(1)\nBUFF(SELF, STR, 4)',
+  };
+
+  const turn = resolveCombatTurn({
+    playerAction: 'ATTACK',
+    opponentAction: 'GUARD',
+    playerStats: BALANCED_STATS,
+    opponentStats: BALANCED_STATS,
+    playerSkill: scriptedCard,
+    opponentSkill: null,
+    playerCurrentHp: 6,
+    playerMaxHp: 12,
+    opponentCurrentHp: 20,
+    opponentMaxHp: 20,
+    rng: () => 0.5,
+  });
+
+  assert.ok(turn.dmgToOpponent >= 4);
+  assert.equal(turn.playerHealed, 4);
+  assert.equal(turn.nextPlayerHp, 10);
+  assert.equal(turn.burnAppliedToOpponent, 3);
+  assert.equal(turn.stunAppliedToOpponent, true);
+  assert.equal(turn.drawCardsCount, 1);
+  assert.equal(turn.playerStatBuffs.str, 4);
+});
+
+

@@ -5,6 +5,7 @@ import { SkillCardData, SkillCardProgress } from '../types';
 import {
   applySkillBattleProgress,
   canToggleDeckCard,
+  fuseOrUpgradeSkillCard,
   resolveSkillCardWithProgress,
 } from './skillProgression';
 
@@ -70,3 +71,81 @@ test('cursed cards enforce 1-card-at-a-time limit inside active deck', () => {
   });
   assert.equal(unequipCheck.ok, true);
 });
+
+test('fuseOrUpgradeSkillCard elevates skill card via coins or duplicate copy fusion', () => {
+  const primary = { ...STARTER_INVENTORY[0] };
+  const dup = { ...STARTER_INVENTORY[0], id: 'dup-breaker-cleave' };
+  const inventory = [primary, dup, ...STARTER_INVENTORY.slice(1, 4)];
+  const activeIds = [primary.id, STARTER_INVENTORY[1].id, STARTER_INVENTORY[2].id];
+
+  const coinUpgrade = fuseOrUpgradeSkillCard({
+    card: primary,
+    inventoryCards: inventory,
+    activeDeckIds: activeIds,
+    progressMap: {},
+    coins: 200,
+    mode: 'coins',
+  });
+  assert.equal(coinUpgrade.ok, true);
+  if (coinUpgrade.ok) {
+    assert.equal(coinUpgrade.nextLevel, 2);
+    assert.equal(coinUpgrade.nextCoins, 120);
+  }
+
+  const fused = fuseOrUpgradeSkillCard({
+    card: primary,
+    inventoryCards: inventory,
+    activeDeckIds: activeIds,
+    progressMap: coinUpgrade.ok ? coinUpgrade.nextProgressMap : {},
+    coins: 0,
+    mode: 'fuse',
+  });
+  assert.equal(fused.ok, true);
+  if (fused.ok) {
+    assert.equal(fused.nextLevel, 3);
+    assert.equal(fused.nextInventoryCards.some((c) => c.id === dup.id), false);
+  }
+});
+
+test('skill cards scale +2 base Damage / +1 effect per level and cap at Level 10', () => {
+  const strike = { ...STARTER_INVENTORY[0] }; // Breaker Cleave: +5 DMG
+  const lv10Strike = resolveSkillCardWithProgress(strike, {
+    level: 10,
+    xp: 0,
+    usageCount: 600,
+    winsWithCard: 200,
+  });
+  assert.equal(lv10Strike.level, 10);
+  // Lv 10 = +9 * 2 = +18 bonus damage -> 5 + 18 = 23
+  assert.equal(lv10Strike.bonusDamage, 23);
+
+  const guard = { ...STARTER_INVENTORY[2] }; // Iron Bulwark: Block +6 DMG
+  const lv10Guard = resolveSkillCardWithProgress(guard, {
+    level: 10,
+    xp: 0,
+    usageCount: 600,
+    winsWithCard: 200,
+  });
+  assert.equal(lv10Guard.level, 10);
+  // Lv 10 = +9 * 1 = +9 bonus block -> 6 + 9 = 15
+  assert.equal(lv10Guard.bonusBlock, 15);
+
+  const maxedCheck = fuseOrUpgradeSkillCard({
+    card: strike,
+    inventoryCards: [strike],
+    activeDeckIds: [strike.id],
+    progressMap: {
+      [strike.id]: {
+        level: 10,
+        xp: 0,
+        usageCount: 600,
+        winsWithCard: 200,
+      },
+    },
+    coins: 99999,
+    mode: 'coins',
+  });
+  assert.equal(maxedCheck.ok, false);
+});
+
+

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   motion,
   PanInfo,
@@ -9,6 +9,7 @@ import {
 } from 'motion/react';
 import { Flame, Shield, Skull, Sparkles, Zap } from 'lucide-react';
 import { SkillCardData, SkillType } from '../types';
+import { clampSkillCardLevel, getCardLevelTierVisuals } from '../utils/cardForge';
 import { getTcgSkillMetadata } from '../utils/skillCardVisuals';
 
 interface TcgCardTheme {
@@ -107,6 +108,7 @@ interface SkillCardProps {
   interactiveMode?: 'arena' | 'showcase';
   disabled?: boolean;
   showReflection?: boolean;
+  hideEffectText?: boolean;
   onCardClick?: () => void;
   onPop?: () => void;
   onUnpop?: () => void;
@@ -118,12 +120,13 @@ interface SkillCardProps {
   zIndex?: number;
 }
 
-export const SkillCard: React.FC<SkillCardProps> = ({
+export const SkillCard: React.FC<SkillCardProps> = React.memo(({
   skill,
   isPopped = false,
   interactiveMode = 'arena',
   disabled = false,
   showReflection,
+  hideEffectText = false,
   onCardClick,
   onPop,
   onUnpop,
@@ -142,7 +145,27 @@ export const SkillCard: React.FC<SkillCardProps> = ({
   const isCommon = !isCursed && rarity === 'Common';
   const isRare = !isCursed && rarity === 'Rare';
   const isEpic = !isCursed && rarity === 'Epic';
-  const isMythic = !isCursed && rarity === 'Mythic';
+  const isGodTier = !isCursed && rarity === 'God-Tier';
+  const isMythic = !isCursed && (rarity === 'Mythic' || isGodTier);
+
+  const artScale =
+    typeof skill.artScale === 'number' && Number.isFinite(skill.artScale)
+      ? Math.max(0.6, Math.min(2.2, skill.artScale))
+      : 1;
+  const artPosX =
+    typeof skill.artPositionX === 'number' && Number.isFinite(skill.artPositionX)
+      ? Math.max(0, Math.min(100, skill.artPositionX))
+      : 50;
+  const artPosY =
+    typeof skill.artPositionY === 'number' && Number.isFinite(skill.artPositionY)
+      ? Math.max(0, Math.min(100, skill.artPositionY))
+      : 50;
+
+  const displayedEffectText = hideEffectText ? 'Unknown Effect' : skill.effect;
+  const displayedImpactStat = hideEffectText ? '???' : metaIconSafeImpact();
+  function metaIconSafeImpact(): string {
+    return getTcgSkillMetadata(skill).impactStat;
+  }
 
   const theme = TCG_THEMES[skill.type];
   const commonMatte = COMMON_MATTE_THEME[skill.type];
@@ -152,14 +175,20 @@ export const SkillCard: React.FC<SkillCardProps> = ({
   const isShowcase = interactiveMode === 'showcase';
   const canDrag = !isShowcase && !disabled;
   const renderReflection = showReflection ?? isShowcase;
-  const cardLevel = Math.max(1, skill.level ?? 1);
+  const cardLevel = clampSkillCardLevel(skill.level ?? 1);
+  const tierVisuals = getCardLevelTierVisuals(cardLevel);
   const isLongName = skill.name.length > 14;
+  void displayedImpactStat;
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [meta.artworkUrl]);
 
   // Framer Motion 3D Tilt (Common stays static & flat; Rare/Epic/Mythic/Cursed tilt)
   const pointerX = useMotionValue(0);
   const pointerY = useMotionValue(0);
 
-  const springConfig = { stiffness: 300, damping: 20 };
+  const springConfig = { stiffness: 150, damping: 22 };
   const smoothX = useSpring(pointerX, springConfig);
   const smoothY = useSpring(pointerY, springConfig);
 
@@ -272,14 +301,19 @@ export const SkillCard: React.FC<SkillCardProps> = ({
         <div className="relative w-full aspect-[4/3] overflow-hidden bg-black">
           {!imgFailed ? (
             <img
+              key={meta.artworkUrl}
               src={meta.artworkUrl}
               alt={skill.name}
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               draggable={false}
               onError={() => setImgFailed(true)}
-              className={`w-full h-full object-cover object-center select-none ${
-                withAnimatedEffects ? 'scale-105 transition-transform duration-500' : ''
-              }`}
+              style={{
+                objectPosition: `${artPosX}% ${artPosY}%`,
+                transform: `scale(${withAnimatedEffects ? artScale * 1.05 : artScale})`,
+              }}
+              className="w-full h-full object-cover select-none pointer-events-none transition-transform duration-500"
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center bg-rose-950">
@@ -302,11 +336,11 @@ export const SkillCard: React.FC<SkillCardProps> = ({
               CURSED BUFF · LV.{cardLevel}
             </span>
             <span className="font-crest text-[9px] font-black text-amber-200 leading-none tabular-nums">
-              {meta.impactStat}
+              {hideEffectText ? '???' : meta.impactStat}
             </span>
           </div>
           <p className="mt-[1px] text-[6.8px] font-bold text-white leading-[1.15] line-clamp-1">
-            {skill.effect}
+            {displayedEffectText}
           </p>
         </div>
 
@@ -346,16 +380,22 @@ export const SkillCard: React.FC<SkillCardProps> = ({
     <div
       data-card-tier={rarity.toLowerCase()}
       style={{
-        background: isCommon ? commonMatte.stock : theme.cardStockBg,
+        background: isGodTier
+          ? 'linear-gradient(155deg, #0f172a 0%, #3b0764 42%, #0e7490 78%, #1e1b4b 100%)'
+          : isCommon
+            ? commonMatte.stock
+            : theme.cardStockBg,
       }}
       className={`relative w-full h-full rounded-[11px] flex flex-col justify-between overflow-hidden ${
-        isCommon
-          ? 'shadow-[0_6px_14px_rgba(0,0,0,0.6)]'
-          : isRare
-            ? 'shadow-[0_6px_18px_rgba(2,132,199,0.35)]'
-            : isMythic
-              ? 'shadow-[0_8px_22px_rgba(245,158,11,0.45)]'
-              : 'shadow-[0_6px_18px_rgba(0,0,0,0.65)]'
+        isGodTier
+          ? 'card-rarity-godtier'
+          : isCommon
+            ? 'shadow-[0_6px_14px_rgba(0,0,0,0.6)]'
+            : isRare
+              ? 'shadow-[0_6px_18px_rgba(2,132,199,0.35)]'
+              : isMythic
+                ? 'shadow-[0_8px_22px_rgba(245,158,11,0.45)]'
+                : 'shadow-[0_6px_18px_rgba(0,0,0,0.65)]'
       }`}
     >
       {/* Mythic Animated Iridescent Surface Sweep (No Thick Bezel) */}
@@ -412,9 +452,9 @@ export const SkillCard: React.FC<SkillCardProps> = ({
             {meta.stageTag}
           </span>
           <span
-            className={`font-extrabold tracking-[-0.025em] leading-none truncate text-zinc-950 ${
-              isLongName ? 'text-[6.75px]' : 'text-[7.5px]'
-            }`}
+            className={`font-extrabold tracking-[-0.025em] leading-none truncate ${
+              isGodTier ? 'text-white drop-shadow-[0_1px_4px_rgba(34,211,238,0.85)]' : 'text-zinc-950'
+            } ${isLongName ? 'text-[6.75px]' : 'text-[7.5px]'}`}
           >
             {skill.name}
           </span>
@@ -422,7 +462,11 @@ export const SkillCard: React.FC<SkillCardProps> = ({
 
         <div className="shrink-0 flex items-center gap-[2px]">
           {hasCost && (
-            <span className="font-crest text-[9.5px] font-extrabold tabular-nums leading-none text-zinc-950">
+            <span
+              className={`font-crest text-[9.5px] font-extrabold tabular-nums leading-none ${
+                isGodTier ? 'text-amber-200' : 'text-zinc-950'
+              }`}
+            >
               {skill.cost}
             </span>
           )}
@@ -450,13 +494,20 @@ export const SkillCard: React.FC<SkillCardProps> = ({
       >
         {!imgFailed ? (
           <img
+            key={meta.artworkUrl}
             src={meta.artworkUrl}
             alt={skill.name}
+            loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             draggable={false}
             onError={() => setImgFailed(true)}
-            className={`w-full h-full object-cover object-center select-none ${
-              isMythic && withInteractiveOverlay ? 'animate-mythic-art' : ''
+            style={{
+              objectPosition: `${artPosX}% ${artPosY}%`,
+              transform: `scale(${artScale})`,
+            }}
+            className={`w-full h-full object-cover select-none pointer-events-none ${
+              isMythic && withInteractiveOverlay && artScale === 1 ? 'animate-mythic-art' : ''
             }`}
           />
         ) : (
@@ -548,22 +599,31 @@ export const SkillCard: React.FC<SkillCardProps> = ({
             </span>
           </div>
           <span className="font-crest text-[9.5px] font-black tabular-nums leading-none shrink-0 text-zinc-950">
-            {meta.impactStat}
+            {hideEffectText ? '???' : meta.impactStat}
           </span>
         </div>
         <div className="h-[1px] w-full bg-zinc-950/10" />
         <p className="text-[7px] font-bold leading-[1.15] line-clamp-2 text-left text-zinc-900">
-          {skill.effect}
+          {displayedEffectText}
         </p>
       </div>
 
       {/* 5. COLLECTOR FOOTER STRIP */}
-      <div className="relative z-10 px-1.5 pb-[3.5px] pt-[1px] flex items-center justify-between text-[5px] font-extrabold uppercase tracking-[0.03em] tabular-nums text-zinc-900/80 pointer-events-none">
+      <div
+        className={`relative z-10 px-1.5 pb-[3.5px] pt-[1px] flex items-center justify-between text-[5px] font-extrabold uppercase tracking-[0.03em] tabular-nums pointer-events-none ${
+          isGodTier ? 'text-cyan-100/90' : 'text-zinc-900/80'
+        }`}
+      >
         <span>
           {meta.collectorNumber} · LV.{cardLevel}
         </span>
         <span className="inline-flex items-center gap-0.5">
-          {isMythic && <Sparkles className="w-[6px] h-[6px] text-amber-700" aria-hidden="true" />}
+          {isMythic && (
+            <Sparkles
+              className={`w-[6px] h-[6px] ${isGodTier ? 'text-cyan-300' : 'text-amber-700'}`}
+              aria-hidden="true"
+            />
+          )}
           {meta.raritySymbol} {meta.rarityLabel}
         </span>
       </div>
@@ -597,7 +657,7 @@ export const SkillCard: React.FC<SkillCardProps> = ({
       role="button"
       tabIndex={0}
       aria-pressed={isPopped}
-      aria-label={`${skill.name}${hasCost ? `, Cost ${skill.cost}` : ''}: ${skill.effect}`}
+      aria-label={`${skill.name}${hasCost ? `, Cost ${skill.cost}` : ''}: ${displayedEffectText}`}
       drag={canDrag}
       dragSnapToOrigin={canDrag}
       dragElastic={0.18}
@@ -752,11 +812,12 @@ export const SkillCard: React.FC<SkillCardProps> = ({
         </div>
       )}
 
-      {/* 3D Tilt Wrapper */}
+      {/* 3D Tilt Wrapper with Level 1-10 Tier Border Aura */}
       <motion.div
         ref={tiltRef}
+        data-level-tier={tierVisuals.tier}
         style={
-          isCommon
+          isCommon && tierVisuals.tier === 'standard'
             ? {
                 boxShadow: '0 8px 18px rgba(0, 0, 0, 0.72)',
               }
@@ -764,12 +825,42 @@ export const SkillCard: React.FC<SkillCardProps> = ({
                 rotateX,
                 rotateY,
                 transformStyle: 'preserve-3d',
-                boxShadow: dynamicCardShadow,
+                ...(tierVisuals.tier === 'standard' ? { boxShadow: dynamicCardShadow } : {}),
               }
         }
-        className="relative z-10 w-full h-full rounded-[11px] overflow-visible will-change-transform"
+        className={`relative z-10 w-full h-full rounded-[11px] overflow-visible gpu-accelerated border ${
+          tierVisuals.tier === 'standard'
+            ? 'border-transparent'
+            : tierVisuals.cardFrameClass
+        }`}
       >
         {renderCardContent(true)}
+
+        {/* Level 10 Cosmic God-Tier Floating MAX Badge & Subtle Particles */}
+        {tierVisuals.isMaxLevel && (
+          <>
+            <span
+              data-testid="skillcard-max-badge"
+              className={`pointer-events-none absolute -top-2 -right-2 z-40 px-1.5 py-[2px] rounded-full border text-[7px] font-black uppercase tracking-widest leading-none ${tierVisuals.badgeClass}`}
+            >
+              MAX
+            </span>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-30 overflow-visible"
+            >
+              <span className="animate-cosmic-particle absolute top-3 left-2 w-1.5 h-1.5 rounded-full bg-cyan-300 shadow-[0_0_8px_rgba(34,211,238,0.95)]" />
+              <span
+                className="animate-cosmic-particle absolute top-8 right-2 w-1 h-1 rounded-full bg-fuchsia-300 shadow-[0_0_8px_rgba(232,121,249,0.95)]"
+                style={{ animationDelay: '0.7s' }}
+              />
+              <span
+                className="animate-cosmic-particle absolute bottom-6 left-4 w-1 h-1 rounded-full bg-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.95)]"
+                style={{ animationDelay: '1.35s' }}
+              />
+            </div>
+          </>
+        )}
       </motion.div>
 
       {/* Blurred Glossy Table Reflection (Omitted on static Common cards) */}
@@ -790,4 +881,4 @@ export const SkillCard: React.FC<SkillCardProps> = ({
       )}
     </motion.div>
   );
-};
+});

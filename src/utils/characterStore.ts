@@ -329,6 +329,8 @@ export function resolveActiveCharacter(params: {
   ownedIds: string[];
   customCharacters: Character[];
   progressByCharacter?: Record<string, CharacterProgress>;
+  storyStatBonuses?: Partial<PlayerStats> | null;
+  vitBonusPct?: number;
   profileLevel?: number;
   catalog?: Character[];
   engineConfig?: GameEngineConfig;
@@ -340,7 +342,16 @@ export function resolveActiveCharacter(params: {
     CHARACTER_CATALOG[0];
 
   const charProgress = params.progressByCharacter?.[found.id];
-  const mergedStats = mergeCharacterStats(found.stats, charProgress?.statUpgrades);
+  const withUpgrades = mergeCharacterStats(found.stats, charProgress?.statUpgrades);
+  const baseMergedStats = mergeCharacterStats(withUpgrades, params.storyStatBonuses);
+  const vitMultiplier =
+    typeof params.vitBonusPct === 'number' && params.vitBonusPct > 0
+      ? 1 + params.vitBonusPct / 100
+      : 1;
+  const mergedStats: PlayerStats = {
+    ...baseMergedStats,
+    vit: Math.max(1, Math.round(baseMergedStats.vit * vitMultiplier)),
+  };
   const resolvedLevel = Math.max(
     1,
     charProgress?.level ?? params.profileLevel ?? found.level ?? 1

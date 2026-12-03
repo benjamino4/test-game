@@ -15,8 +15,10 @@ import {
 import {
   AlignmentState,
   Character,
+  StoryState,
   WeeklyBiography,
 } from '../types';
+import { GIANT_STORIES } from '../data/stories';
 import { BUTCHER_THRESHOLD, MERCIFUL_THRESHOLD } from '../utils/survivalSystem';
 
 interface PlayerProfileProps {
@@ -31,6 +33,8 @@ interface PlayerProfileProps {
   activeUnspentStatPoints: number;
   alignment: AlignmentState;
   weeklyBiography: WeeklyBiography;
+  storyState?: StoryState;
+  onOpenStories?: () => void;
   onRefreshBiography: () => void;
   onOpenStatUpgrade: () => void;
   onClose: () => void;
@@ -48,6 +52,8 @@ export const PlayerProfile: React.FC<PlayerProfileProps> = ({
   activeUnspentStatPoints,
   alignment,
   weeklyBiography,
+  storyState,
+  onOpenStories,
   onRefreshBiography,
   onOpenStatUpgrade,
   onClose,
@@ -63,7 +69,7 @@ export const PlayerProfile: React.FC<PlayerProfileProps> = ({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[115] bg-black/82 backdrop-blur-md flex items-center justify-center px-3.5 py-4"
+      className="fixed inset-0 z-[115] bg-black/90 flex items-center justify-center px-3.5 py-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -95,6 +101,8 @@ export const PlayerProfile: React.FC<PlayerProfileProps> = ({
                 <img
                   src={character.imageUrl}
                   alt={username}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover object-top"
                 />
               )}
@@ -249,6 +257,55 @@ export const PlayerProfile: React.FC<PlayerProfileProps> = ({
             “{weeklyBiography.text}”
           </p>
         </section>
+
+        {/* Giant Stories (Fables) Accumulated */}
+        {storyState && (
+          <section
+            aria-label="Giant Stories Accumulated"
+            className="mt-3 rounded-2xl bg-amber-950/20 border border-amber-400/35 p-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-black uppercase tracking-[0.14em] text-amber-200">
+                GIANT STORIES ({storyState.unlockedGiantStoryIds.length}/{GIANT_STORIES.length})
+              </span>
+              {onOpenStories && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenStories();
+                  }}
+                  className="text-[10px] font-bold uppercase tracking-wider text-amber-300 hover:text-amber-200 underline underline-offset-2 cursor-pointer"
+                >
+                  Open Archive
+                </button>
+              )}
+            </div>
+            {storyState.unlockedGiantStoryIds.length > 0 ? (
+              <ul className="mt-2 space-y-1">
+                {storyState.unlockedGiantStoryIds.map((id) => {
+                  const found = GIANT_STORIES.find((g) => g.id === id);
+                  if (!found) return null;
+                  return (
+                    <li
+                      key={id}
+                      className="text-[11px] font-semibold text-white/90 flex items-center justify-between gap-2"
+                    >
+                      <span className="truncate">{found.title}</span>
+                      <span className="shrink-0 font-mono text-[9px] text-emerald-300">
+                        {found.grade}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="mt-1 text-[11px] text-white/60">
+                Collect 5 matching Story Fragments from victories to awaken a Giant Story.
+              </p>
+            )}
+          </section>
+        )}
 
         {/* Recent Shattered / Spared Judgment Fates */}
         {alignment.recentJudgments.length > 0 && (

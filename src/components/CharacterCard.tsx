@@ -25,13 +25,17 @@ interface CharacterCardProps {
   character: Character;
   stats?: PlayerStats;
   isDefeated?: boolean;
+  overrideHideStats?: boolean;
+  overrideFakeStats?: Partial<PlayerStats> & { level?: number };
   className?: string;
 }
 
-export const CharacterCard: React.FC<CharacterCardProps> = ({
+export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
   character,
   stats,
   isDefeated = false,
+  overrideHideStats = false,
+  overrideFakeStats,
   className = '',
 }) => {
   const [imageFailed, setImageFailed] = useState(false);
@@ -46,14 +50,26 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
     character.variant ?? DEFAULT_VARIANT_BY_TYPE[character.primaryType];
   const variantStyle = CHARACTER_VARIANT_STYLES[variantKey];
   const ambientGlow = variantStyle.glow;
-  const activeStats = stats ?? character.stats;
-  const maskHiddenInfo = shouldHideMonsterInfo(character);
+  const activeStats: PlayerStats = {
+    ...(stats ?? character.stats),
+    ...(overrideFakeStats?.str !== undefined ? { str: overrideFakeStats.str } : {}),
+    ...(overrideFakeStats?.agi !== undefined ? { agi: overrideFakeStats.agi } : {}),
+    ...(overrideFakeStats?.wis !== undefined ? { wis: overrideFakeStats.wis } : {}),
+    ...(overrideFakeStats?.vit !== undefined ? { vit: overrideFakeStats.vit } : {}),
+    ...(overrideFakeStats?.cha !== undefined ? { cha: overrideFakeStats.cha } : {}),
+    ...(overrideFakeStats?.luk !== undefined ? { luk: overrideFakeStats.luk } : {}),
+  };
+  const maskText = overrideHideStats
+    ? '???'
+    : shouldHideMonsterInfo(character)
+      ? '??'
+      : null;
 
   // Framer Motion 3D Tilt Tracking (normalized -0.5 to 0.5)
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
 
-  const springConfig = { stiffness: 320, damping: 24, mass: 0.45 };
+  const springConfig = { stiffness: 150, damping: 22, mass: 0.55 };
   const smoothX = useSpring(mouseX, springConfig);
   const smoothY = useSpring(mouseY, springConfig);
 
@@ -105,15 +121,15 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
   };
 
   const leftStats = [
-    { label: 'STR', value: maskHiddenInfo ? '??' : activeStats.str },
-    { label: 'AGI', value: maskHiddenInfo ? '??' : activeStats.agi },
-    { label: 'WIS', value: maskHiddenInfo ? '??' : activeStats.wis },
+    { label: 'STR', value: maskText ?? activeStats.str },
+    { label: 'AGI', value: maskText ?? activeStats.agi },
+    { label: 'WIS', value: maskText ?? activeStats.wis },
   ];
 
   const rightStats = [
-    { label: 'VIT', value: maskHiddenInfo ? '??' : activeStats.vit },
-    { label: 'CHA', value: maskHiddenInfo ? '??' : activeStats.cha },
-    { label: 'LUK', value: maskHiddenInfo ? '??' : activeStats.luk },
+    { label: 'VIT', value: maskText ?? activeStats.vit },
+    { label: 'CHA', value: maskText ?? activeStats.cha },
+    { label: 'LUK', value: maskText ?? activeStats.luk },
   ];
 
   const showImage = Boolean(character.imageUrl) && !imageFailed;
@@ -151,7 +167,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
       {/* Top-Left Level / Overall Rating */}
       <div className="absolute top-[10%] left-[12.5%] z-20 inline-flex flex-col items-center pointer-events-none">
         <span className="font-crest italic text-[19cqw] font-extrabold leading-[0.8] tracking-tight tabular-nums text-white drop-shadow-[0_3px_10px_rgba(0,0,0,0.98)] pr-[1.5cqw]">
-          {maskHiddenInfo ? '??' : character.level}
+          {maskText ?? (overrideFakeStats?.level ?? character.level)}
         </span>
         <div className="mt-[1.8cqw] w-[11cqw] h-[2px] bg-white/90" />
         <span
@@ -181,6 +197,8 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
             <img
               src={character.imageUrl}
               alt={character.name}
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={() => setImageFailed(true)}
               style={
@@ -188,7 +206,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
                   ? { transform: `scale(${character.imageScale})` }
                   : undefined
               }
-              className="w-full h-full object-cover object-top"
+              className="w-full h-full object-cover object-top pointer-events-none"
             />
             <div
               aria-hidden="true"
@@ -362,11 +380,11 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({
           }}
           whileHover={prefersReducedMotion ? undefined : { scale: 1.04 }}
           transition={{ duration: 0.16, ease: 'easeOut' }}
-          className="w-full h-full will-change-transform"
+          className="w-full h-full gpu-accelerated"
         >
           {renderCardBody(true)}
         </motion.div>
       )}
     </div>
   );
-};
+});

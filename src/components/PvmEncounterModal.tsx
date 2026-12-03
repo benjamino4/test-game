@@ -10,7 +10,7 @@ import {
   Sparkles,
   Swords,
 } from 'lucide-react';
-import { MONSTER_ROSTER, MONSTER_TIER_STYLES } from '../data/monsters';
+import { MONSTER_ROSTER, getMonsterTierStyle } from '../data/monsters';
 import { MonsterDefinition } from '../types';
 import { computePvmRetreatPenalty } from '../utils/battleEngine';
 import {
@@ -22,6 +22,7 @@ import { CharacterCard } from './CharacterCard';
 
 interface PvmEncounterModalProps {
   encounterMonster: MonsterDefinition;
+  customMonsters?: MonsterDefinition[];
   pvmVictories: number;
   playerCoins: number;
   onStartPvmBattle: (monster: MonsterDefinition) => void;
@@ -30,6 +31,7 @@ interface PvmEncounterModalProps {
 
 export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
   encounterMonster,
+  customMonsters = [],
   pvmVictories,
   playerCoins,
   onStartPvmBattle,
@@ -41,8 +43,9 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
     encounterMonster.id
   );
 
+  const combinedRoster = [...MONSTER_ROSTER, ...customMonsters];
   const omenArena = getMonsterBadOmenArena(encounterMonster);
-  const tierStyle = MONSTER_TIER_STYLES[encounterMonster.tier];
+  const tierStyle = getMonsterTierStyle(encounterMonster.tier);
   const isHidden = shouldHideMonsterInfo(encounterMonster.character);
   const penalty = computePvmRetreatPenalty(
     playerCoins,
@@ -51,10 +54,10 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
   );
 
   const inspectedMonster =
-    MONSTER_ROSTER.find((m) => m.id === selectedBestiaryId) ??
-    MONSTER_ROSTER[0];
+    combinedRoster.find((m) => m.id === selectedBestiaryId) ??
+    combinedRoster[0];
   const inspectedArena = getMonsterBadOmenArena(inspectedMonster);
-  const inspectedStyle = MONSTER_TIER_STYLES[inspectedMonster.tier];
+  const inspectedStyle = getMonsterTierStyle(inspectedMonster.tier);
   const inspectedHidden = shouldHideMonsterInfo(inspectedMonster.character);
 
   return (
@@ -62,7 +65,7 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[120] bg-black/88 backdrop-blur-md flex items-center justify-center px-3.5 py-4"
+      className="fixed inset-0 z-[120] bg-black/92 flex items-center justify-center px-3.5 py-4"
       role="dialog"
       aria-modal="true"
       aria-label="Random PVM Matchmaking & Bad Omen"
@@ -163,7 +166,7 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
               }`}
             >
               <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-              Omen Guide (5)
+              Omen Guide ({combinedRoster.length})
             </button>
           </div>
         </div>
@@ -280,7 +283,7 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
               </p>
 
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-                {MONSTER_ROSTER.map((monster) => {
+                {combinedRoster.map((monster) => {
                   const selected = monster.id === inspectedMonster.id;
                   return (
                     <button
@@ -293,7 +296,7 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
                           : 'bg-white/10 text-white/80 border-white/20 hover:bg-white/15'
                       }`}
                     >
-                      {monster.tier}
+                      {monster.character.name.split(' ')[0]} · {monster.tier}
                     </button>
                   );
                 })}
