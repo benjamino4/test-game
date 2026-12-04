@@ -17,7 +17,7 @@ import {
   PlayerStats,
   PrimaryType,
 } from '../types';
-import { computeMaxHp, DEFAULT_ENGINE_CONFIG } from './battleEngine';
+import { computeMaxWil, DEFAULT_ENGINE_CONFIG } from './battleEngine';
 
 export interface CustomCharacterInput {
   name: string;
@@ -29,19 +29,67 @@ export interface CustomCharacterInput {
   stats?: Partial<PlayerStats>;
 }
 
-export const STAT_KEYS: (keyof PlayerStats)[] = [
-  'str',
-  'agi',
-  'wis',
-  'vit',
-  'cha',
-  'luk',
-];
+export const STAT_KEYS: (keyof PlayerStats)[] = ['pwr', 'shd', 'gui', 'wil'];
 
 export function sumPlayerStats(stats: PlayerStats): number {
-  return (
-    stats.str + stats.agi + stats.wis + stats.vit + stats.cha + stats.luk
-  );
+  return stats.pwr + stats.shd + stats.gui + stats.wil;
+}
+
+/**
+ * Safely migrates legacy 6-stat (STR/AGI/WIS/VIT/CHA/LUK) objects to the
+ * 4 psychological stats (PWR/SHD/GUI/WIL).
+ */
+export function normalizeLegacyStats(raw: unknown): PlayerStats {
+  if (!raw || typeof raw !== 'object') {
+    return { pwr: 10, shd: 10, gui: 10, wil: 10 };
+  }
+  const obj = raw as Record<string, unknown>;
+  if (
+    typeof obj.pwr === 'number' &&
+    typeof obj.shd === 'number' &&
+    typeof obj.gui === 'number' &&
+    typeof obj.wil === 'number'
+  ) {
+    return {
+      pwr: Math.max(0, Math.round(obj.pwr)),
+      shd: Math.max(0, Math.round(obj.shd)),
+      gui: Math.max(0, Math.round(obj.gui)),
+      wil: Math.max(0, Math.round(obj.wil)),
+    };
+  }
+  const str = Number(obj.str) || 10;
+  const agi = Number(obj.agi) || 10;
+  const wis = Number(obj.wis) || 10;
+  const vit = Number(obj.vit) || 10;
+  const cha = Number(obj.cha) || 10;
+  const luk = Number(obj.luk) || 10;
+  return {
+    pwr: Math.max(1, Math.round((str + agi * 0.25) * 0.8)),
+    shd: Math.max(1, Math.round((cha + vit * 0.25) * 0.8)),
+    gui: Math.max(1, Math.round((wis + luk + agi * 0.5) * 0.45)),
+    wil: Math.max(1, Math.round(vit)),
+  };
+}
+
+export function normalizeLegacyPrimaryType(raw: unknown): PrimaryType {
+  switch (String(raw || '').toUpperCase()) {
+    case 'PWR':
+    case 'STR':
+      return 'PWR';
+    case 'SHD':
+    case 'CHA':
+      return 'SHD';
+    case 'GUI':
+    case 'AGI':
+    case 'WIS':
+    case 'LUK':
+      return 'GUI';
+    case 'WIL':
+    case 'VIT':
+      return 'WIL';
+    default:
+      return 'PWR';
+  }
 }
 
 export function createInitialCharacterProgress(
@@ -70,12 +118,10 @@ export function buildCustomStats(
   poolLimit: number = CUSTOM_CHARACTER_STAT_POOL
 ): PlayerStats {
   return {
-    str: clampCustomStat(overrides?.str ?? ZERO_CUSTOM_STATS.str, poolLimit),
-    agi: clampCustomStat(overrides?.agi ?? ZERO_CUSTOM_STATS.agi, poolLimit),
-    wis: clampCustomStat(overrides?.wis ?? ZERO_CUSTOM_STATS.wis, poolLimit),
-    vit: clampCustomStat(overrides?.vit ?? ZERO_CUSTOM_STATS.vit, poolLimit),
-    cha: clampCustomStat(overrides?.cha ?? ZERO_CUSTOM_STATS.cha, poolLimit),
-    luk: clampCustomStat(overrides?.luk ?? ZERO_CUSTOM_STATS.luk, poolLimit),
+    pwr: clampCustomStat(overrides?.pwr ?? ZERO_CUSTOM_STATS.pwr, poolLimit),
+    shd: clampCustomStat(overrides?.shd ?? ZERO_CUSTOM_STATS.shd, poolLimit),
+    gui: clampCustomStat(overrides?.gui ?? ZERO_CUSTOM_STATS.gui, poolLimit),
+    wil: clampCustomStat(overrides?.wil ?? ZERO_CUSTOM_STATS.wil, poolLimit),
   };
 }
 
@@ -167,12 +213,10 @@ export function mergeCharacterStats(
   upgrades?: Partial<PlayerStats> | null
 ): PlayerStats {
   return {
-    str: baseStats.str + (upgrades?.str ?? 0),
-    agi: baseStats.agi + (upgrades?.agi ?? 0),
-    wis: baseStats.wis + (upgrades?.wis ?? 0),
-    vit: baseStats.vit + (upgrades?.vit ?? 0),
-    cha: baseStats.cha + (upgrades?.cha ?? 0),
-    luk: baseStats.luk + (upgrades?.luk ?? 0),
+    pwr: baseStats.pwr + (upgrades?.pwr ?? 0),
+    shd: baseStats.shd + (upgrades?.shd ?? 0),
+    gui: baseStats.gui + (upgrades?.gui ?? 0),
+    wil: baseStats.wil + (upgrades?.wil ?? 0),
   };
 }
 
@@ -287,7 +331,7 @@ export function createCustomCharacterCard(params: {
     params.input.lore?.trim() ||
     `${trimmedName} entered the Star Stream as a one-of-a-kind custom contender card.`;
 
-  const maxVit = computeMaxHp(stats.vit, engine);
+  const maxWil = computeMaxWil(stats.wil, engine);
   const character: Character = {
     id: params.idOverride ?? `custom-char-${Date.now()}`,
     name: trimmedName,
@@ -298,8 +342,8 @@ export function createCustomCharacterCard(params: {
     variant,
     price: CUSTOM_CHARACTER_PRICE,
     stats,
-    currentVit: maxVit,
-    maxVit,
+    currentWil: maxWil,
+    maxWil,
     imageUrl: trimmedImage,
     isCustom: true,
   };
@@ -330,7 +374,7 @@ export function resolveActiveCharacter(params: {
   customCharacters: Character[];
   progressByCharacter?: Record<string, CharacterProgress>;
   storyStatBonuses?: Partial<PlayerStats> | null;
-  vitBonusPct?: number;
+  wilBonusPct?: number;
   profileLevel?: number;
   catalog?: Character[];
   engineConfig?: GameEngineConfig;
@@ -341,32 +385,37 @@ export function resolveActiveCharacter(params: {
     owned[0] ??
     CHARACTER_CATALOG[0];
 
+  const normalizedFoundStats = normalizeLegacyStats(found.stats);
   const charProgress = params.progressByCharacter?.[found.id];
-  const withUpgrades = mergeCharacterStats(found.stats, charProgress?.statUpgrades);
+  const normalizedUpgrades = charProgress?.statUpgrades
+    ? normalizeLegacyStats(charProgress.statUpgrades)
+    : undefined;
+  const withUpgrades = mergeCharacterStats(normalizedFoundStats, normalizedUpgrades);
   const baseMergedStats = mergeCharacterStats(withUpgrades, params.storyStatBonuses);
-  const vitMultiplier =
-    typeof params.vitBonusPct === 'number' && params.vitBonusPct > 0
-      ? 1 + params.vitBonusPct / 100
+  const wilMultiplier =
+    typeof params.wilBonusPct === 'number' && params.wilBonusPct > 0
+      ? 1 + params.wilBonusPct / 100
       : 1;
   const mergedStats: PlayerStats = {
     ...baseMergedStats,
-    vit: Math.max(1, Math.round(baseMergedStats.vit * vitMultiplier)),
+    wil: Math.max(1, Math.round(baseMergedStats.wil * wilMultiplier)),
   };
   const resolvedLevel = Math.max(
     1,
     charProgress?.level ?? params.profileLevel ?? found.level ?? 1
   );
-  const maxVit = computeMaxHp(
-    mergedStats.vit,
+  const maxWil = computeMaxWil(
+    mergedStats.wil,
     params.engineConfig ?? DEFAULT_ENGINE_CONFIG
   );
 
   return {
     ...found,
+    primaryType: normalizeLegacyPrimaryType(found.primaryType),
     level: resolvedLevel,
     stats: mergedStats,
-    currentVit: maxVit,
-    maxVit,
+    currentWil: maxWil,
+    maxWil,
   };
 }
 
@@ -397,6 +446,6 @@ export function pickArenaOpponent(
     };
   }
 
-  const maxVit = computeMaxHp(chosen.stats.vit, engineConfig);
-  return { ...chosen, currentVit: maxVit, maxVit };
+  const maxWil = computeMaxWil(chosen.stats.wil, engineConfig);
+  return { ...chosen, currentWil: maxWil, maxWil };
 }

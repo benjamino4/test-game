@@ -219,7 +219,7 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
                         {omenArena.foreshadowHint ?? omenArena.subtitle}
                       </p>
                       <p className="text-[10px] font-mono text-amber-200/90 tabular-nums">
-                        HP: {isHidden ? '?? / ??' : `${encounterMonster.character.maxVit} VIT`} · Drop:{' '}
+                        WILL: {isHidden ? '?? / ??' : `${encounterMonster.character.maxWil} WIL`} · Drop:{' '}
                         {Math.round(encounterMonster.dropRate * 100)}%
                       </p>
                     </div>
@@ -329,8 +329,8 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
                       Omen: {inspectedArena.name}
                     </p>
                     <p className="text-[10px] font-mono text-cyan-200 tabular-nums">
-                      Encounter Rate: {inspectedMonster.encounterWeight}% · Life:{' '}
-                      {inspectedHidden ? '??' : `${inspectedMonster.character.maxVit} HP`}
+                      Encounter Rate: {inspectedMonster.encounterWeight}% · Will:{' '}
+                      {inspectedHidden ? '??' : `${inspectedMonster.character.maxWil} WIL`}
                     </p>
                   </div>
                 </div>

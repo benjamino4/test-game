@@ -34,22 +34,22 @@ export const SCRIPT_CHEAT_SHEET: ScriptCheatSheetItem[] = [
   {
     syntax: 'DAMAGE(TARGET, X)',
     snippet: 'DAMAGE(TARGET, 8);',
-    description: 'Deals X damage to target enemy (or SELF).',
+    description: 'Deals X bonus clash damage to target enemy (or SELF).',
   },
   {
     syntax: 'HEAL(SELF, X)',
     snippet: 'HEAL(SELF, 6);',
-    description: 'Heals you for X HP.',
+    description: 'Restores X WILL (HP) to you.',
   },
   {
     syntax: 'LIFESTEAL(X)',
     snippet: 'LIFESTEAL(5);',
-    description: 'Deals X damage and heals you for X.',
+    description: 'Deals X damage and restores X WILL.',
   },
   {
-    syntax: 'BUFF(SELF, STR|AGI|WIS|VIT, X)',
-    snippet: 'BUFF(SELF, STR, 4);',
-    description: 'Increases a combat stat by X for this clash.',
+    syntax: 'BUFF(SELF, PWR|SHD|GUI|WIL, X)',
+    snippet: 'BUFF(SELF, PWR, 4);',
+    description: 'Boosts Power, Shield, Guile, or Will by X for this clash.',
   },
   {
     syntax: 'DRAW(X)',
@@ -69,7 +69,7 @@ export const SCRIPT_CHEAT_SHEET: ScriptCheatSheetItem[] = [
   {
     syntax: 'BURN(ENEMY, X)',
     snippet: 'BURN(ENEMY, 4);',
-    description: 'Enemy loses X HP at the start of their turn.',
+    description: 'Enemy loses X WILL at the start of their turn.',
   },
   {
     syntax: 'STUN(ENEMY)',
@@ -78,15 +78,36 @@ export const SCRIPT_CHEAT_SHEET: ScriptCheatSheetItem[] = [
   },
   {
     syntax: 'IF(HP(SELF) < X) { ... }',
-    snippet: 'IF(HP(SELF) < 15) { HEAL(SELF, 8); }',
-    description: 'Executes nested commands if HP condition passes.',
+    snippet: 'IF(HP(SELF) < 8) { HEAL(SELF, 6); }',
+    description: 'Executes nested commands if WILL condition passes.',
   },
   {
     syntax: 'SUMMON(HP, DMG)',
-    snippet: 'SUMMON(8, 6);',
-    description: 'Summons an astral construct with HP ward and DMG.',
+    snippet: 'SUMMON(6, 5);',
+    description: 'Summons an astral construct with Shield ward and clash DMG.',
   },
 ];
+
+function mapStatArgToKey(statArg: string): keyof PlayerStats | null {
+  switch (statArg) {
+    case 'PWR':
+    case 'STR':
+      return 'pwr';
+    case 'SHD':
+    case 'CHA':
+      return 'shd';
+    case 'GUI':
+    case 'AGI':
+    case 'WIS':
+    case 'LUK':
+      return 'gui';
+    case 'WIL':
+    case 'VIT':
+      return 'wil';
+    default:
+      return null;
+  }
+}
 
 function splitTopLevelStatements(source: string): string[] {
   const statements: string[] = [];
@@ -136,7 +157,7 @@ function evaluateIfCondition(
 ): { valid: boolean; passed: boolean } {
   const normalized = conditionText.trim().toUpperCase();
   const match = normalized.match(
-    /^HP\s*\(\s*(SELF|ENEMY|TARGET|OPPONENT)\s*\)\s*(<=|>=|==|<|>)\s*(-?\d+(?:\.\d+)?)$/
+    /^(?:HP|WIL|WILL)\s*\(\s*(SELF|ENEMY|TARGET|OPPONENT)\s*\)\s*(<=|>=|==|<|>)\s*(-?\d+(?:\.\d+)?)$/
   );
   if (!match) {
     return { valid: false, passed: false };
@@ -181,7 +202,6 @@ function executeStatementList(
       continue;
     }
 
-    // IF(HP(SELF) < X) { ... }
     if (/^IF\s*\(/i.test(stmt)) {
       const firstParen = stmt.indexOf('(');
       const braceStart = stmt.indexOf('{');
@@ -191,7 +211,6 @@ function executeStatementList(
         continue;
       }
 
-      // Find matching ')' before '{'
       let parenClose = -1;
       let pDepth = 0;
       for (let i = firstParen; i < braceStart; i += 1) {
@@ -246,7 +265,7 @@ function executeStatementList(
         }
         if (target === 'SELF') {
           out.selfRecoilDamage += amount;
-          out.appliedDescriptions.push(`Self Recoil -${amount} HP`);
+          out.appliedDescriptions.push(`Self Recoil -${amount} WIL`);
         } else {
           out.bonusDamage += amount;
           out.appliedDescriptions.push(`+${amount} Script DMG`);
@@ -267,7 +286,7 @@ function executeStatementList(
           out.appliedDescriptions.push(`Enemy Heal +${amount}`);
         } else {
           out.healSelf += amount;
-          out.appliedDescriptions.push(`Heal +${amount} HP`);
+          out.appliedDescriptions.push(`Restore +${amount} WIL`);
         }
         break;
       }
@@ -281,7 +300,7 @@ function executeStatementList(
         }
         out.bonusDamage += amount;
         out.healSelf += amount;
-        out.appliedDescriptions.push(`Lifesteal ${amount} HP`);
+        out.appliedDescriptions.push(`Lifesteal ${amount} WIL`);
         break;
       }
 
@@ -293,14 +312,14 @@ function executeStatementList(
           out.errors.push(`BUFF currently supports SELF target: "${stmt}"`);
           break;
         }
-        if (!['STR', 'AGI', 'WIS', 'VIT'].includes(statArg) || !Number.isFinite(rawAmt)) {
-          out.errors.push(`BUFF expects BUFF(SELF, STR|AGI|WIS|VIT, X): "${stmt}"`);
+        const statKey = mapStatArgToKey(statArg);
+        if (!statKey || !Number.isFinite(rawAmt)) {
+          out.errors.push(`BUFF expects BUFF(SELF, PWR|SHD|GUI|WIL, X): "${stmt}"`);
           break;
         }
         const amount = clampNumber(rawAmt, 0, 60);
-        const statKey = statArg.toLowerCase() as keyof Pick<PlayerStats, 'str' | 'agi' | 'wis' | 'vit'>;
         out.statBuffs[statKey] = (out.statBuffs[statKey] ?? 0) + amount;
-        out.appliedDescriptions.push(`+${amount} ${statArg}`);
+        out.appliedDescriptions.push(`+${amount} ${statKey.toUpperCase()}`);
         break;
       }
 

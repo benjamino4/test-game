@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { CharacterCard } from './CharacterCard';
 import {
-  calculateMaxHpFromVit,
+  calculateMaxWil,
   CHARACTER_CATALOG,
   CHARACTER_STORE_PRICE,
   CHARACTER_VARIANT_STYLES,
@@ -53,7 +53,7 @@ interface CharacterStoreSectionProps {
   ) => { ok: boolean; message: string };
 }
 
-const PRIMARY_TYPES: PrimaryType[] = ['STR', 'AGI', 'WIS', 'VIT', 'CHA', 'LUK'];
+const PRIMARY_TYPES: PrimaryType[] = ['PWR', 'SHD', 'GUI', 'WIL'];
 const VARIANT_KEYS: CharacterCardVariant[] = [
   'obsidian',
   'crimson',
@@ -127,7 +127,7 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
   const [customTitle, setCustomTitle] = useState('');
   const [customImageUrl, setCustomImageUrl] = useState('');
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
-  const [customPrimaryType, setCustomPrimaryType] = useState<PrimaryType>('STR');
+  const [customPrimaryType, setCustomPrimaryType] = useState<PrimaryType>('PWR');
   const [customVariant, setCustomVariant] =
     useState<CharacterCardVariant>('crimson');
   const [customStats, setCustomStats] = useState<PlayerStats>({
@@ -245,7 +245,7 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
     setCustomStats({ ...ZERO_CUSTOM_STATS });
   };
 
-  const previewHp = calculateMaxHpFromVit(customStats.vit);
+  const previewWil = calculateMaxWil(customStats.wil);
   const previewCharacter: Character = {
     id: 'preview-custom-card',
     name: customName.trim() || 'Your Custom Hero',
@@ -254,8 +254,8 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
     primaryType: customPrimaryType,
     variant: customVariant,
     stats: customStats,
-    currentVit: previewHp,
-    maxVit: previewHp,
+    currentWil: previewWil,
+    maxWil: previewWil,
     imageUrl: isValidImageSource(customImageUrl) ? customImageUrl : undefined,
     isCustom: true,
   };
@@ -265,13 +265,13 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
       const prog = progressByCharacter[char.id];
       if (!prog) return char;
       const merged = mergeCharacterStats(char.stats, prog.statUpgrades);
-      const maxHp = calculateMaxHpFromVit(merged.vit);
+      const maxWil = calculateMaxWil(merged.wil);
       return {
         ...char,
         level: prog.level,
         stats: merged,
-        currentVit: maxHp,
-        maxVit: maxHp,
+        currentWil: maxWil,
+        maxWil,
       };
     }
   );
@@ -710,7 +710,7 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
               </h3>
               <p className="text-[11px] font-semibold text-white/60 tabular-nums">
                 Lv. {inspectChar.level} · {inspectChar.title || 'Contender'} ·{' '}
-                {inspectChar.primaryType} · {inspectChar.stats.vit} HP ({sumPlayerStats(inspectChar.stats)} Pts)
+                {inspectChar.primaryType} · {inspectChar.stats.wil} WIL ({sumPlayerStats(inspectChar.stats)} Pts)
               </p>
               {inspectChar.lore && (
                 <p className="text-xs text-white/75 leading-relaxed pt-1">

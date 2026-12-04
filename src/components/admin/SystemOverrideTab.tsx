@@ -28,11 +28,11 @@ const PREVIEW_ENEMY_CHAR: Character = {
   id: 'override-preview-enemy',
   name: 'Riftblade Chimera',
   level: 7,
-  primaryType: 'STR',
+  primaryType: 'PWR',
   imageUrl: '/src/assets/images/monster_rift_chimera_1796183379872.jpg',
-  stats: { str: 16, agi: 14, wis: 13, vit: 24, cha: 11, luk: 12 },
-  currentVit: 24,
-  maxVit: 24,
+  stats: { pwr: 16, shd: 14, gui: 13, wil: 24 },
+  currentWil: 24,
+  maxWil: 24,
   isMonster: true,
   monsterTier: 'Elite',
 };
@@ -279,7 +279,7 @@ export const SystemOverrideTab: React.FC<SystemOverrideTabProps> = ({
                 2. Information Asymmetry (Mind Games)
               </h2>
               <p className="text-xs text-white/55 mt-0.5">
-                Obscure stats as ???, hide enemy skill effects, or broadcast illusory HP/STR.
+                Obscure stats as ???, hide enemy skill effects, or broadcast illusory WILL/PWR.
               </p>
             </div>
           </div>
@@ -338,15 +338,15 @@ export const SystemOverrideTab: React.FC<SystemOverrideTabProps> = ({
 
             <div>
               <label htmlFor="ovr-fake-str" className="block text-xs font-bold text-white/80 mb-1">
-                Fake Enemy STR (Illusion)
+                Fake Enemy PWR (Illusion)
               </label>
               <input
                 id="ovr-fake-str"
                 type="number"
                 placeholder="Leave blank for real"
-                value={draft.fakeEnemyStr ?? ''}
+                value={draft.fakeEnemyPwr ?? ''}
                 onChange={(e) =>
-                  update('fakeEnemyStr', e.target.value === '' ? null : Number(e.target.value))
+                  update('fakeEnemyPwr', e.target.value === '' ? null : Number(e.target.value))
                 }
                 className="w-full rounded-xl bg-black/55 border border-white/15 px-3 py-2 text-xs font-bold text-white tabular-nums focus:outline-none"
               />
@@ -507,8 +507,8 @@ export const SystemOverrideTab: React.FC<SystemOverrideTabProps> = ({
                 stats={PREVIEW_ENEMY_CHAR.stats}
                 overrideHideStats={hideEnemyPreview}
                 overrideFakeStats={
-                  draft.fakeEnemyStr !== null
-                    ? { str: draft.fakeEnemyStr }
+                  draft.fakeEnemyPwr !== null
+                    ? { pwr: draft.fakeEnemyPwr }
                     : undefined
                 }
               />

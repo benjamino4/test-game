@@ -17,32 +17,34 @@ export const GIANT_STORY_SKILL_CARDS: Record<
   kingsExecution: {
     name: "King's Execution",
     cost: 2,
-    effect: '+14 DMG next hit',
+    effect: 'Equip +12 PWR next hit',
     type: 'attack',
+    slotRole: 'equip',
     rarity: 'Mythic',
     category: 'Fable',
-    bonusDamage: 14,
+    bonusDamage: 12,
     imageUrl: FABLE_ARTWORK.kingsExecution,
     lore: 'A Giant Story materialized into steel. Five merciless criticals converge into one sovereign slash.',
     buffDescription:
-      'Giant Story Fable Skill: +14 DMG amplified by WIS potency. Rewarded by Gospel of the Merciless Sovereign.',
+      'Giant Story Fable Skill: Equip +12 PWR this turn. Rewarded by Gospel of the Merciless Sovereign.',
     mathBreakdown:
-      'Fable Strike: Base ATK + WIS-amplified +14 DMG. Can Crit for catastrophic burst.',
+      'Fable Equip: Adds +12 temporary PWR straight into your clash power.',
   },
   omniscientBookmark: {
     name: 'Omniscient Bookmark',
     cost: 1,
-    effect: '+11 Power boost',
+    effect: 'Equip +9 PWR · +4 GUI',
     type: 'utility',
+    slotRole: 'equip',
     rarity: 'Mythic',
     category: 'Fable',
-    bonusDamage: 11,
+    bonusDamage: 9,
     imageUrl: FABLE_ARTWORK.omniscientBookmark,
     lore: 'Pages from a thousand read scenarios flutter open, granting sudden mastery over fate.',
     buffDescription:
-      'Giant Story Fable Skill: +11 Power boost amplified by WIS potency. Rewarded by Myth of the Fourth Wall.',
+      'Giant Story Fable Skill: Equip +9 PWR boost. Rewarded by Myth of the Fourth Wall.',
     mathBreakdown:
-      'Fable Resonance: +11 flat Attack Power added directly to Strike calculations.',
+      'Fable Resonance: +9 PWR surges directly into your Character Card.',
   },
 };
 
@@ -57,7 +59,7 @@ export const STORY_FRAGMENTS: Record<StoryFragmentId, StoryFragmentDefinition> =
   'frag-merciless': {
     id: 'frag-merciless',
     name: 'The Merciless',
-    triggerHint: 'Land a Critical Hit in a winning duel',
+    triggerHint: 'Shatter an enemy Shield or win aggressively',
     giantStoryId: 'giant-merciless-king',
     accentColor: '#f43f5e',
   },
@@ -86,8 +88,8 @@ export const GIANT_STORIES: GiantStoryDefinition[] = [
     requiredCount: 5,
     lore: 'The Constellations whisper of the Contender who stood firm through five relentless salvos without yielding a single step.',
     rewardType: 'stat_buff',
-    statBuff: { vit: 4, cha: 3 },
-    rewardSummary: 'Permanent +4 VIT (Max HP) & +3 CHA (Guard Ward)',
+    statBuff: { shd: 4, wil: 4 },
+    rewardSummary: 'Permanent +4 WIL (Max Health) & +4 SHD (Shield Guard)',
   },
   {
     id: 'giant-merciless-king',
@@ -95,9 +97,9 @@ export const GIANT_STORIES: GiantStoryDefinition[] = [
     grade: 'Mythical',
     requiredFragmentId: 'frag-merciless',
     requiredCount: 5,
-    lore: 'Five fatal criticals carved an unmistakable truth across the Star Stream: hesitation is death.',
+    lore: 'Five decisive clashes carved an unmistakable truth across the Star Stream: hesitation is death.',
     rewardType: 'skill_card',
-    rewardSummary: 'Unlocks Mythic Fable Card: King’s Execution (+14 DMG)',
+    rewardSummary: 'Unlocks Mythic Fable Card: King’s Execution (+12 PWR)',
     rewardSkillCard: GIANT_STORY_SKILL_CARDS.kingsExecution,
   },
   {
@@ -108,7 +110,7 @@ export const GIANT_STORIES: GiantStoryDefinition[] = [
     requiredCount: 5,
     lore: 'By weaving stigmas and twisting scenario probability, the reader became the author of the outcome.',
     rewardType: 'skill_card',
-    rewardSummary: 'Unlocks Mythic Fable Card: Omniscient Bookmark (+11 Power)',
+    rewardSummary: 'Unlocks Mythic Fable Card: Omniscient Bookmark (+9 PWR)',
     rewardSkillCard: GIANT_STORY_SKILL_CARDS.omniscientBookmark,
   },
   {
@@ -119,7 +121,7 @@ export const GIANT_STORIES: GiantStoryDefinition[] = [
     requiredCount: 5,
     lore: 'Early victories kindle a stubborn ember that illuminates even the darkest sub-scenarios.',
     rewardType: 'stat_buff',
-    statBuff: { str: 3, agi: 3, luk: 2 },
-    rewardSummary: 'Permanent +3 STR, +3 AGI & +2 LUK',
+    statBuff: { pwr: 4, gui: 3 },
+    rewardSummary: 'Permanent +4 PWR & +3 GUI',
   },
 ];

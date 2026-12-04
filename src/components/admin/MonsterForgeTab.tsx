@@ -66,10 +66,10 @@ export const MonsterForgeTab: React.FC<MonsterForgeTabProps> = ({
   const [tier, setTier] = useState<'Normal' | 'Elite' | 'Boss'>('Boss');
   const [aiBehavior, setAiBehavior] = useState<MonsterAiBehavior>('Aggressive');
   const [imageUrl, setImageUrl] = useState(PRESET_MONSTER_ARTWORKS[2].url);
-  const [maxHp, setMaxHp] = useState(32);
-  const [str, setStr] = useState(18);
-  const [agi, setAgi] = useState(14);
-  const [wis, setWis] = useState(15);
+  const [maxWil, setMaxWil] = useState(32);
+  const [pwr, setPwr] = useState(18);
+  const [shd, setShd] = useState(14);
+  const [gui, setGui] = useState(15);
   const [hideStats, setHideStats] = useState(false);
 
   // Monster Skill Creator State
@@ -106,23 +106,21 @@ export const MonsterForgeTab: React.FC<MonsterForgeTabProps> = ({
       id: 'preview-monster',
       name: name.trim() || 'Unnamed Anomaly',
       level: tier === 'Boss' ? 12 : tier === 'Elite' ? 7 : 3,
-      primaryType: 'STR',
+      primaryType: 'PWR',
       imageUrl: imageUrl || PRESET_MONSTER_ARTWORKS[0].url,
       stats: {
-        str,
-        agi,
-        wis,
-        vit: maxHp,
-        cha: 10,
-        luk: 10,
+        pwr,
+        shd,
+        gui,
+        wil: maxWil,
       },
-      currentVit: maxHp,
-      maxVit: maxHp,
+      currentWil: maxWil,
+      maxWil,
       isMonster: true,
       monsterTier: tier,
       hideStats,
     }),
-    [name, tier, imageUrl, maxHp, str, agi, wis, hideStats]
+    [name, tier, imageUrl, maxWil, pwr, shd, gui, hideStats]
   );
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -191,10 +189,10 @@ export const MonsterForgeTab: React.FC<MonsterForgeTabProps> = ({
           tier,
           aiBehavior,
           imageUrl,
-          maxHp,
-          str,
-          agi,
-          wis,
+          maxWil,
+          pwr,
+          shd,
+          gui,
           hideStats,
           exclusiveSkills: monsterSkills,
         },
@@ -338,61 +336,61 @@ export const MonsterForgeTab: React.FC<MonsterForgeTabProps> = ({
             {/* Stats Row */}
             <div>
               <label htmlFor="monster-stat-hp" className="block text-xs font-bold text-emerald-300 mb-1">
-                Max HP (VIT)
+                Max WILL (WIL)
               </label>
               <input
                 id="monster-stat-hp"
                 type="number"
                 min={8}
                 max={999}
-                value={maxHp}
-                onChange={(e) => setMaxHp(Math.max(8, Number(e.target.value) || 8))}
+                value={maxWil}
+                onChange={(e) => setMaxWil(Math.max(8, Number(e.target.value) || 8))}
                 className="w-full rounded-xl bg-black/55 border border-white/15 focus:border-emerald-400 px-3 py-2 text-sm font-bold text-white tabular-nums focus:outline-none"
               />
             </div>
 
             <div>
               <label htmlFor="monster-stat-str" className="block text-xs font-bold text-rose-300 mb-1">
-                STR (Attack Power)
+                PWR (Attack Power)
               </label>
               <input
                 id="monster-stat-str"
                 type="number"
                 min={1}
                 max={200}
-                value={str}
-                onChange={(e) => setStr(Math.max(1, Number(e.target.value) || 1))}
+                value={pwr}
+                onChange={(e) => setPwr(Math.max(1, Number(e.target.value) || 1))}
                 className="w-full rounded-xl bg-black/55 border border-white/15 focus:border-rose-400 px-3 py-2 text-sm font-bold text-white tabular-nums focus:outline-none"
               />
             </div>
 
             <div>
               <label htmlFor="monster-stat-agi" className="block text-xs font-bold text-cyan-300 mb-1">
-                AGI (Speed / Dodge)
+                SHD (Shield Guard)
               </label>
               <input
                 id="monster-stat-agi"
                 type="number"
                 min={1}
                 max={200}
-                value={agi}
-                onChange={(e) => setAgi(Math.max(1, Number(e.target.value) || 1))}
+                value={shd}
+                onChange={(e) => setShd(Math.max(1, Number(e.target.value) || 1))}
                 className="w-full rounded-xl bg-black/55 border border-white/15 focus:border-cyan-400 px-3 py-2 text-sm font-bold text-white tabular-nums focus:outline-none"
               />
             </div>
 
             <div>
-              <label htmlFor="monster-stat-wis" className="block text-xs font-bold text-amber-300 mb-1">
-                WIS (Skill Potency)
+              <label htmlFor="monster-stat-wis" className="block text-xs font-bold text-violet-300 mb-1">
+                GUI (Guile &amp; Traps)
               </label>
               <input
                 id="monster-stat-wis"
                 type="number"
                 min={1}
                 max={200}
-                value={wis}
-                onChange={(e) => setWis(Math.max(1, Number(e.target.value) || 1))}
-                className="w-full rounded-xl bg-black/55 border border-white/15 focus:border-amber-400 px-3 py-2 text-sm font-bold text-white tabular-nums focus:outline-none"
+                value={gui}
+                onChange={(e) => setGui(Math.max(1, Number(e.target.value) || 1))}
+                className="w-full rounded-xl bg-black/55 border border-white/15 focus:border-violet-400 px-3 py-2 text-sm font-bold text-white tabular-nums focus:outline-none"
               />
             </div>
 
@@ -624,7 +622,7 @@ export const MonsterForgeTab: React.FC<MonsterForgeTabProps> = ({
                       <span className="text-rose-300">· {m.tier}</span>
                     </p>
                     <p className="text-[11px] text-white/60 truncate">
-                      HP {m.character.maxVit} · STR {m.character.stats.str} · {m.exclusiveSkills.length} Skills
+                      WIL {m.character.maxWil} · PWR {m.character.stats.pwr} · {m.exclusiveSkills.length} Skills
                     </p>
                   </div>
                   <button

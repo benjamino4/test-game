@@ -36,30 +36,25 @@ export function getDefaultGameConfigState() {
       globalArenaOverrideId: null,
     },
     engine: {
-      baseHp: 0,
-      hpPerVit: 1,
-      strAttackFactor: 0.14,
-      agiSwiftAttackFactor: 0.06,
-      agiDodgePerPoint: 0.008,
-      wisSkillPotencyPerPoint: 0.025,
-      vitGuardArmorFactor: 0.12,
-      chaGuardFactor: 0.1,
-      chaCounterFactor: 0.08,
-      lukCritPerPoint: 0.012,
-      lukCritMultiplier: 1.5,
-      fleeBaseChance: 0.32,
-      fleeAgiFactor: 0.022,
-      fleeLukFactor: 0.012,
-      fleeChaFactor: 0.01,
+      baseWil: 0,
+      hpPerWil: 1,
+      pwrAttackFactor: 1,
+      shdBlockFactor: 1,
+      guiTrapFactor: 0.45,
+      fleeBaseChance: 0.45,
+      fleeGuiFactor: 0.045,
+      startingStamina: 3,
+      maxStamina: 5,
+      staminaRegenPerTurn: 1,
       xpPerLevel: 100,
-      statPointsPerLevel: 5,
+      statPointsPerLevel: 4,
       skillXpPerUse: 35,
       skillXpPerBattle: 25,
       skillXpPerLevel: 100,
       marketFeeRate: 0.05,
       coinRewardMultiplier: 1,
       xpRewardMultiplier: 1,
-      customStatPool: 78,
+      customStatPool: 52,
     },
     customScenarios: [],
     customCategories: [],
@@ -77,7 +72,7 @@ export function getDefaultGameConfigState() {
       hideCardText: false,
       fakeEnemyHp: null,
       fakeEnemyMaxHp: null,
-      fakeEnemyStr: null,
+      fakeEnemyPwr: null,
       coinMultiplier: 1,
       xpMultiplier: 1,
       taxRatePct: 5,
@@ -106,16 +101,31 @@ function loadStateFromDisk() {
     }
     const raw = fs.readFileSync(CONFIG_FILE_PATH, 'utf8');
     const parsed = JSON.parse(raw);
-    const mergedEngine = { ...defaults.engine, ...(parsed.engine || {}) };
-    if (mergedEngine.baseHp === 40 && mergedEngine.hpPerVit === 3) {
-      mergedEngine.baseHp = 0;
-      mergedEngine.hpPerVit = 1;
-      mergedEngine.strAttackFactor = 0.14;
-      mergedEngine.agiSwiftAttackFactor = 0.06;
-      mergedEngine.vitGuardArmorFactor = 0.12;
-      mergedEngine.chaGuardFactor = 0.1;
-      mergedEngine.chaCounterFactor = 0.08;
-    }
+    const parsedEngine = parsed.engine || {};
+    const mergedEngine = {
+      ...defaults.engine,
+      ...(typeof parsedEngine.baseWil === 'number' ? { baseWil: parsedEngine.baseWil } : {}),
+      ...(typeof parsedEngine.hpPerWil === 'number' ? { hpPerWil: parsedEngine.hpPerWil } : {}),
+      ...(typeof parsedEngine.pwrAttackFactor === 'number' ? { pwrAttackFactor: parsedEngine.pwrAttackFactor } : {}),
+      ...(typeof parsedEngine.shdBlockFactor === 'number' ? { shdBlockFactor: parsedEngine.shdBlockFactor } : {}),
+      ...(typeof parsedEngine.guiTrapFactor === 'number' ? { guiTrapFactor: parsedEngine.guiTrapFactor } : {}),
+      ...(typeof parsedEngine.fleeBaseChance === 'number' ? { fleeBaseChance: parsedEngine.fleeBaseChance } : {}),
+      ...(typeof parsedEngine.fleeGuiFactor === 'number' ? { fleeGuiFactor: parsedEngine.fleeGuiFactor } : {}),
+      ...(typeof parsedEngine.startingStamina === 'number' ? { startingStamina: parsedEngine.startingStamina } : {}),
+      ...(typeof parsedEngine.maxStamina === 'number' ? { maxStamina: parsedEngine.maxStamina } : {}),
+      ...(typeof parsedEngine.staminaRegenPerTurn === 'number' ? { staminaRegenPerTurn: parsedEngine.staminaRegenPerTurn } : {}),
+      ...(typeof parsedEngine.xpPerLevel === 'number' ? { xpPerLevel: parsedEngine.xpPerLevel } : {}),
+      ...(typeof parsedEngine.statPointsPerLevel === 'number' ? { statPointsPerLevel: parsedEngine.statPointsPerLevel } : {}),
+      ...(typeof parsedEngine.skillXpPerUse === 'number' ? { skillXpPerUse: parsedEngine.skillXpPerUse } : {}),
+      ...(typeof parsedEngine.skillXpPerBattle === 'number' ? { skillXpPerBattle: parsedEngine.skillXpPerBattle } : {}),
+      ...(typeof parsedEngine.skillXpPerLevel === 'number' ? { skillXpPerLevel: parsedEngine.skillXpPerLevel } : {}),
+      ...(typeof parsedEngine.marketFeeRate === 'number' ? { marketFeeRate: parsedEngine.marketFeeRate } : {}),
+      ...(typeof parsedEngine.coinRewardMultiplier === 'number' ? { coinRewardMultiplier: parsedEngine.coinRewardMultiplier } : {}),
+      ...(typeof parsedEngine.xpRewardMultiplier === 'number' ? { xpRewardMultiplier: parsedEngine.xpRewardMultiplier } : {}),
+      ...(typeof parsedEngine.customStatPool === 'number' && parsedEngine.customStatPool !== 78
+        ? { customStatPool: parsedEngine.customStatPool }
+        : {}),
+    };
     return {
       ...defaults,
       ...parsed,
@@ -264,21 +274,16 @@ export function updateUiConfig(patch) {
 }
 
 const ENGINE_BOUNDS = {
-  baseHp: [0, 500],
-  hpPerVit: [0.5, 20],
-  strAttackFactor: [0.05, 5],
-  agiSwiftAttackFactor: [0, 3],
-  agiDodgePerPoint: [0, 0.05],
-  wisSkillPotencyPerPoint: [0, 0.25],
-  vitGuardArmorFactor: [0, 3],
-  chaGuardFactor: [0, 3],
-  chaCounterFactor: [0, 2],
-  lukCritPerPoint: [0, 0.05],
-  lukCritMultiplier: [1.1, 4],
+  baseWil: [0, 500],
+  hpPerWil: [0.5, 20],
+  pwrAttackFactor: [0.1, 5],
+  shdBlockFactor: [0.1, 5],
+  guiTrapFactor: [0.05, 5],
   fleeBaseChance: [0.05, 0.9],
-  fleeAgiFactor: [0, 0.1],
-  fleeLukFactor: [0, 0.1],
-  fleeChaFactor: [0, 0.1],
+  fleeGuiFactor: [0, 0.25],
+  startingStamina: [1, 8],
+  maxStamina: [2, 10],
+  staminaRegenPerTurn: [0, 5],
   xpPerLevel: [20, 2000],
   statPointsPerLevel: [1, 30],
   skillXpPerUse: [5, 200],
@@ -753,7 +758,7 @@ export function addSystemEvent(input) {
     (effectType === 'double_pvm_coins'
       ? 'Double Coins from PvM encounters for 24 hours.'
       : effectType === 'vit_boost_20'
-        ? 'All Player VIT increased by 20% for 24 hours.'
+        ? 'All Player WILL increased by 20% for 24 hours.'
         : 'Global Star Stream buff deployed for 24 hours.');
 
   const pvmCoinMultiplier =
@@ -761,10 +766,10 @@ export function addSystemEvent(input) {
       ? Math.max(2, Number(input?.pvmCoinMultiplier) || 2)
       : Math.max(1, Number(input?.pvmCoinMultiplier) || 1);
 
-  const vitPercentBonus =
+  const wilPercentBonus =
     effectType === 'vit_boost_20'
-      ? Math.max(20, Number(input?.vitPercentBonus) || 20)
-      : Math.max(0, Number(input?.vitPercentBonus) || 0);
+      ? Math.max(20, Number(input?.wilPercentBonus ?? input?.vitPercentBonus) || 20)
+      : Math.max(0, Number(input?.wilPercentBonus ?? input?.vitPercentBonus) || 0);
 
   const evt = {
     id: `sys-evt-${nowMs}-${Math.floor(Math.random() * 1000)}`,
@@ -773,7 +778,7 @@ export function addSystemEvent(input) {
     effectType,
     durationHours,
     pvmCoinMultiplier,
-    vitPercentBonus,
+    wilPercentBonus,
     createdAt: new Date(nowMs).toISOString(),
     expiresAt,
   };
@@ -816,12 +821,10 @@ export function addCustomMonster(input) {
   const aiBehavior = VALID_MONSTER_AI.has(aiRaw) ? aiRaw : 'Aggressive';
 
   const statsIn = input?.stats || input?.character?.stats || {};
-  const maxHp = Math.max(8, Math.min(999, Math.round(Number(input?.maxHp ?? statsIn?.vit ?? 24) || 24)));
-  const str = Math.max(1, Math.min(200, Math.round(Number(input?.str ?? statsIn?.str ?? 14) || 14)));
-  const agi = Math.max(1, Math.min(200, Math.round(Number(input?.agi ?? statsIn?.agi ?? 12) || 12)));
-  const wis = Math.max(1, Math.min(200, Math.round(Number(input?.wis ?? statsIn?.wis ?? 12) || 12)));
-  const cha = Math.max(1, Math.min(200, Math.round(Number(statsIn?.cha ?? 10) || 10)));
-  const luk = Math.max(1, Math.min(200, Math.round(Number(statsIn?.luk ?? 10) || 10)));
+  const maxWil = Math.max(8, Math.min(999, Math.round(Number(input?.maxWil ?? input?.maxHp ?? statsIn?.wil ?? statsIn?.vit ?? 24) || 24)));
+  const pwr = Math.max(1, Math.min(200, Math.round(Number(input?.pwr ?? statsIn?.pwr ?? input?.str ?? statsIn?.str ?? 14) || 14)));
+  const shd = Math.max(1, Math.min(200, Math.round(Number(input?.shd ?? statsIn?.shd ?? statsIn?.cha ?? 12) || 12)));
+  const gui = Math.max(1, Math.min(200, Math.round(Number(input?.gui ?? statsIn?.gui ?? input?.agi ?? statsIn?.agi ?? 12) || 12)));
 
   const image =
     sanitizeSkillImageUrl(input?.imageUrl || input?.image || input?.character?.image) ||
@@ -837,12 +840,14 @@ export function addCustomMonster(input) {
     const skName = String(sk?.name || `Abyssal Strike ${idx + 1}`).trim().slice(0, 42);
     const scriptLogic = String(sk?.scriptLogic || '').trim().slice(0, 1500) || undefined;
     const cooldown = Math.max(0, Math.min(10, Math.round(Number(sk?.cooldown ?? 1) || 0)));
+    const skType = sk?.type === 'guard' ? 'guard' : sk?.type === 'utility' ? 'utility' : 'attack';
     return {
       id: sk?.id || `mon-sk-${Date.now()}-${idx}`,
       name: skName,
       category: 'Monster',
-      type: sk?.type === 'guard' ? 'guard' : sk?.type === 'utility' ? 'utility' : 'attack',
-      effect: String(sk?.effect || (scriptLogic ? scriptLogic.split(/[;\n]/)[0].slice(0, 48) : '+6 Monster DMG')),
+      type: skType,
+      slotRole: sk?.slotRole === 'trap' || skType === 'guard' ? 'trap' : 'equip',
+      effect: String(sk?.effect || (scriptLogic ? scriptLogic.split(/[;\n]/)[0].slice(0, 48) : '+6 Monster PWR')),
       rarity: VALID_RARITIES.get(String(sk?.rarity || 'Mythic').toLowerCase()) || 'Mythic',
       cooldown,
       scriptLogic,
@@ -858,6 +863,7 @@ export function addCustomMonster(input) {
       name: `${name.split(' ')[0]} Fang`,
       category: 'Monster',
       type: 'attack',
+      slotRole: 'equip',
       effect: 'DAMAGE(TARGET, 6)',
       rarity: tier === 'Boss' ? 'God-Tier' : 'Mythic',
       cooldown: 1,
@@ -886,10 +892,12 @@ export function addCustomMonster(input) {
       name,
       role: `${tier} Constellation Anomaly`,
       lore: String(input?.lore || `Unleashed from the Star Stream Admin Console (${aiBehavior} AI).`).slice(0, 220),
-      image,
-      stats: { str, agi, wis, vit: maxHp, cha, luk },
-      currentVit: maxHp,
-      maxVit: maxHp,
+      imageUrl: image,
+      primaryType: 'PWR',
+      level: tier === 'Boss' ? 25 : tier === 'Elite' ? 14 : 7,
+      stats: { pwr, shd, gui, wil: maxWil },
+      currentWil: maxWil,
+      maxWil,
       isMonster: true,
       monsterTier: tier,
       hideStats: Boolean(input?.hideStats),
@@ -960,11 +968,12 @@ export function updateSystemOverride(patch) {
         ? null
         : Math.max(1, Math.min(999999, Math.round(Number(patch.fakeEnemyMaxHp) || 1)));
   }
-  if (patch.fakeEnemyStr !== undefined) {
-    cur.fakeEnemyStr =
-      patch.fakeEnemyStr === null || patch.fakeEnemyStr === ''
+  const rawFakePwr = patch.fakeEnemyPwr !== undefined ? patch.fakeEnemyPwr : patch.fakeEnemyStr;
+  if (rawFakePwr !== undefined) {
+    cur.fakeEnemyPwr =
+      rawFakePwr === null || rawFakePwr === ''
         ? null
-        : Math.max(0, Math.min(99999, Math.round(Number(patch.fakeEnemyStr) || 0)));
+        : Math.max(0, Math.min(99999, Math.round(Number(rawFakePwr) || 0)));
   }
   if (patch.coinMultiplier !== undefined) {
     cur.coinMultiplier = Math.max(0, Math.min(10, Number(patch.coinMultiplier) || 0));

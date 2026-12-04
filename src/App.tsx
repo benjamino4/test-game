@@ -55,6 +55,8 @@ import {
   createInitialCharacterProgress,
   CustomCharacterInput,
   getAllOwnedCharacters,
+  normalizeLegacyPrimaryType,
+  normalizeLegacyStats,
   pickArenaOpponent,
   purchaseCatalogCharacter,
   resolveActiveCharacter,
@@ -62,11 +64,12 @@ import {
 import {
   computeCombatStatsPreview,
   computeFleeSuccessChance,
-  computeMaxHp,
+  computeMaxWil,
   computePvmRetreatPenalty,
   DEFAULT_ENGINE_CONFIG,
   DEFAULT_SYSTEM_OVERRIDE,
   DEFAULT_UI_CONFIG,
+  getSkillSlotRole,
   mergeEngineConfig,
   mergeSystemOverride,
   resolveCombatTurn,
@@ -134,6 +137,16 @@ import {
   normalizeStoryState,
 } from './utils/storySystem';
 import {
+  getEquippedStigmas,
+  INITIAL_STIGMA_STATE,
+  normalizeStigmaState,
+  recordJudgmentStigmaFeat,
+  recordMatchStigmaFeats,
+  recordStoryAwakeningStigmaFeat,
+  resolveOpponentStigmas,
+  toggleEquipStigma,
+} from './utils/stigmaSystem';
+import {
   AlignmentState,
   ArenaBackdropConfig,
   ArenaFighterState,
@@ -149,14 +162,20 @@ import {
   JudgmentChoice,
   MarketListing,
   MonsterDefinition,
+  OpponentStigmaBadge,
   PlayerProfile,
   PlayerStats,
   PlayerTelemetryTurn,
   SkillCardData,
   SkillCardProgress,
+  SkillSlotRole,
+  StigmaDefinition,
+  StigmaId,
+  StigmaState,
   StoryState,
   StudyConfig,
   SystemOverrideConfig,
+  TriggeredStigmaEvent,
   TurnPhase,
   WeeklyBiography,
 } from './types';
@@ -202,17 +221,15 @@ const INITIAL_OPPONENT: ArenaFighterState = {
     id: 'char-shadow-shinobi',
     name: 'Shadow Shinobi',
     level: 1,
-    primaryType: 'AGI',
+    primaryType: 'GUI',
     stats: {
-      str: 11,
-      agi: 17,
-      wis: 11,
-      vit: 10,
-      cha: 10,
-      luk: 14,
+      pwr: 11,
+      shd: 9,
+      gui: 15,
+      wil: 10,
     },
-    currentVit: computeMaxHp(10),
-    maxVit: computeMaxHp(10),
+    currentWil: computeMaxWil(10),
+    maxWil: computeMaxWil(10),
     imageUrl: NINJA_PORTRAIT_URL,
   },
   handCount: 3,
@@ -225,10 +242,10 @@ const INITIAL_PLAYER: ArenaFighterState = {
     id: STARTER_CHARACTER_ID,
     name: 'Abyssal Knight',
     level: 1,
-    primaryType: 'STR',
+    primaryType: 'PWR',
     stats: { ...DEFAULT_REGULAR_STATS },
-    currentVit: computeMaxHp(DEFAULT_REGULAR_STATS.vit),
-    maxVit: computeMaxHp(DEFAULT_REGULAR_STATS.vit),
+    currentWil: computeMaxWil(DEFAULT_REGULAR_STATS.wil),
+    maxWil: computeMaxWil(DEFAULT_REGULAR_STATS.wil),
     imageUrl: KNIGHT_PORTRAIT_URL,
   },
   handCount: 3,
@@ -237,9 +254,9 @@ const INITIAL_PLAYER: ArenaFighterState = {
 };
 
 const OPPONENT_SKILL_POOL: Omit<SkillCardData, 'id'>[] = [
-  { name: 'Phantom Kunai', cost: 2, effect: '+5 DMG next hit', type: 'attack', bonusDamage: 5 },
-  { name: 'Smoke Veil', cost: 1, effect: 'Block +6 DMG', type: 'guard', bonusBlock: 6 },
-  { name: 'Shadow Reflex', cost: 1, effect: '+4 Power boost', type: 'utility', bonusDamage: 4 },
+  { name: 'Phantom Kunai', cost: 2, effect: '+5 PWR strike boost', type: 'attack', slotRole: 'equip', bonusDamage: 5 },
+  { name: 'Smoke Veil', cost: 1, effect: 'Hidden Trap · 2x Guile counter', type: 'guard', slotRole: 'trap', bonusBlock: 6 },
+  { name: 'Shadow Reflex', cost: 1, effect: '+4 PWR surge', type: 'utility', slotRole: 'equip', bonusDamage: 4 },
 ];
 
 function shuffleCards(cards: SkillCardData[]): SkillCardData[] {
@@ -333,19 +350,24 @@ interface PersistedCharacterState {
   weeklyBiography?: WeeklyBiography;
   dailyScenarios?: DailyScenarioState;
   storyState?: StoryState;
+  stigmaState?: StigmaState;
 }
 
 function ensureStarterCursedInInventory(cards?: SkillCardData[]): SkillCardData[] | undefined {
   if (!cards) return undefined;
-  if (cards.some((c) => c.isCursed)) return cards;
+  const normalized = cards.map((card) => ({
+    ...card,
+    slotRole: getSkillSlotRole(card),
+  }));
+  if (normalized.some((c) => c.isCursed)) return normalized;
   const starterCursed = STARTER_INVENTORY.filter((c) => c.isCursed);
-  return [...cards, ...starterCursed];
+  return [...normalized, ...starterCursed];
 }
 
 function loadPersistedCharacterState(): PersistedCharacterState {
   if (typeof window === 'undefined') {
     return {
-      statSystemVersion: 2,
+      statSystemVersion: 3,
       ownedCharacterIds: [STARTER_CHARACTER_ID],
       customCharacters: [],
       activeCharacterId: STARTER_CHARACTER_ID,
@@ -356,13 +378,14 @@ function loadPersistedCharacterState(): PersistedCharacterState {
       alignment: INITIAL_ALIGNMENT_STATE,
       dailyScenarios: createDailyScenariosForDate(),
       storyState: normalizeStoryState(INITIAL_STORY_STATE),
+      stigmaState: INITIAL_STIGMA_STATE,
     };
   }
   try {
     const raw = window.localStorage.getItem(CHARACTER_STORAGE_KEY);
     if (!raw) {
       return {
-        statSystemVersion: 2,
+        statSystemVersion: 3,
         ownedCharacterIds: [STARTER_CHARACTER_ID],
         customCharacters: [],
         activeCharacterId: STARTER_CHARACTER_ID,
@@ -373,20 +396,33 @@ function loadPersistedCharacterState(): PersistedCharacterState {
         alignment: INITIAL_ALIGNMENT_STATE,
         dailyScenarios: createDailyScenariosForDate(),
         storyState: normalizeStoryState(INITIAL_STORY_STATE),
+        stigmaState: INITIAL_STIGMA_STATE,
       };
     }
     const parsed = JSON.parse(raw) as Partial<PersistedCharacterState>;
-    const isV2 = parsed.statSystemVersion === 2;
+    const isModernStats = parsed.statSystemVersion === 2 || parsed.statSystemVersion === 3;
     const ownedIds = Array.isArray(parsed.ownedCharacterIds)
       ? parsed.ownedCharacterIds.filter((id): id is string => typeof id === 'string')
       : [STARTER_CHARACTER_ID];
     if (!ownedIds.includes(STARTER_CHARACTER_ID)) {
       ownedIds.unshift(STARTER_CHARACTER_ID);
     }
-    const customChars = Array.isArray(parsed.customCharacters)
-      ? parsed.customCharacters.filter(
-          (c): c is Character => Boolean(c && typeof c.id === 'string' && typeof c.name === 'string')
-        )
+    const customChars: Character[] = Array.isArray(parsed.customCharacters)
+      ? parsed.customCharacters
+          .filter(
+            (c): c is Character => Boolean(c && typeof c.id === 'string' && typeof c.name === 'string')
+          )
+          .map((c) => {
+            const normStats = normalizeLegacyStats(c.stats);
+            const maxWil = computeMaxWil(normStats.wil);
+            return {
+              ...c,
+              primaryType: normalizeLegacyPrimaryType(c.primaryType),
+              stats: normStats,
+              currentWil: typeof c.currentWil === 'number' ? c.currentWil : maxWil,
+              maxWil: typeof c.maxWil === 'number' ? c.maxWil : maxWil,
+            };
+          })
       : [];
     const activeId =
       typeof parsed.activeCharacterId === 'string' && parsed.activeCharacterId
@@ -396,10 +432,10 @@ function loadPersistedCharacterState(): PersistedCharacterState {
       typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) && parsed.coins >= 0
         ? parsed.coins
         : undefined;
-    const xp = isV2 && typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) && parsed.xp >= 0
+    const xp = isModernStats && typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) && parsed.xp >= 0
       ? parsed.xp
       : 0;
-    const level = isV2 && typeof parsed.level === 'number' && Number.isFinite(parsed.level) && parsed.level >= 1
+    const level = isModernStats && typeof parsed.level === 'number' && Number.isFinite(parsed.level) && parsed.level >= 1
       ? parsed.level
       : 1;
     const wins =
@@ -415,28 +451,39 @@ function loadPersistedCharacterState(): PersistedCharacterState {
         ? parsed.pvmVictories
         : 0;
     const unlockedMonsterSkills = Array.isArray(parsed.unlockedMonsterSkills)
-      ? parsed.unlockedMonsterSkills.filter(
-          (c): c is SkillCardData => Boolean(c && typeof c.id === 'string' && typeof c.name === 'string')
-        )
+      ? parsed.unlockedMonsterSkills
+          .filter(
+            (c): c is SkillCardData => Boolean(c && typeof c.id === 'string' && typeof c.name === 'string')
+          )
+          .map((c) => ({ ...c, slotRole: getSkillSlotRole(c) }))
       : [];
-    const progressByCharacter =
-      isV2 && parsed.progressByCharacter && typeof parsed.progressByCharacter === 'object'
+    const rawProgress =
+      isModernStats && parsed.progressByCharacter && typeof parsed.progressByCharacter === 'object'
         ? parsed.progressByCharacter
         : {};
+    const progressByCharacter: Record<string, CharacterProgress> = {};
+    for (const [k, v] of Object.entries(rawProgress)) {
+      if (v && typeof v === 'object') {
+        progressByCharacter[k] = {
+          ...v,
+          statUpgrades: normalizeLegacyStats(v.statUpgrades),
+        };
+      }
+    }
     const inventoryCards =
-      isV2 && Array.isArray(parsed.inventoryCards) && parsed.inventoryCards.length >= 3
+      isModernStats && Array.isArray(parsed.inventoryCards) && parsed.inventoryCards.length >= 3
         ? ensureStarterCursedInInventory(parsed.inventoryCards)
         : undefined;
     const activeDeckIds =
-      isV2 && Array.isArray(parsed.activeDeckIds) && parsed.activeDeckIds.length >= 3
+      isModernStats && Array.isArray(parsed.activeDeckIds) && parsed.activeDeckIds.length >= 3
         ? parsed.activeDeckIds
         : undefined;
     const marketListings =
-      isV2 && Array.isArray(parsed.marketListings)
+      isModernStats && Array.isArray(parsed.marketListings)
         ? parsed.marketListings
         : undefined;
     const recentGifts =
-      isV2 && Array.isArray(parsed.recentGifts)
+      isModernStats && Array.isArray(parsed.recentGifts)
         ? parsed.recentGifts
         : [];
     const skillProgressById =
@@ -465,8 +512,9 @@ function loadPersistedCharacterState(): PersistedCharacterState {
         ? syncDailyScenarioDate(parsed.dailyScenarios)
         : createDailyScenariosForDate();
     const storyState = normalizeStoryState(parsed.storyState);
+    const stigmaState = normalizeStigmaState(parsed.stigmaState);
     return {
-      statSystemVersion: 2,
+      statSystemVersion: 3,
       ownedCharacterIds: ownedIds,
       customCharacters: customChars,
       activeCharacterId: activeId,
@@ -487,10 +535,11 @@ function loadPersistedCharacterState(): PersistedCharacterState {
       weeklyBiography,
       dailyScenarios,
       storyState,
+      stigmaState,
     };
   } catch {
     return {
-      statSystemVersion: 2,
+      statSystemVersion: 3,
       ownedCharacterIds: [STARTER_CHARACTER_ID],
       customCharacters: [],
       activeCharacterId: STARTER_CHARACTER_ID,
@@ -501,6 +550,7 @@ function loadPersistedCharacterState(): PersistedCharacterState {
       alignment: INITIAL_ALIGNMENT_STATE,
       dailyScenarios: createDailyScenariosForDate(),
       storyState: normalizeStoryState(INITIAL_STORY_STATE),
+      stigmaState: INITIAL_STIGMA_STATE,
     };
   }
 }
@@ -613,6 +663,22 @@ export default function App() {
   useEffect(() => {
     storyStateRef.current = storyState;
   }, [storyState]);
+
+  const [stigmaState, setStigmaState] = useState<StigmaState>(() =>
+    normalizeStigmaState(initialCharState.stigmaState ?? INITIAL_STIGMA_STATE)
+  );
+  const stigmaStateRef = useRef<StigmaState>(stigmaState);
+  useEffect(() => {
+    stigmaStateRef.current = stigmaState;
+  }, [stigmaState]);
+
+  const handleToggleEquipStigma = useCallback((stigmaId: StigmaId) => {
+    const res = toggleEquipStigma(stigmaStateRef.current, stigmaId);
+    if (res.ok) {
+      stigmaStateRef.current = res.nextState;
+      setStigmaState(res.nextState);
+    }
+  }, []);
 
   const storyStatBonuses = useMemo(
     () => computeGiantStoryStatBonuses(storyState.unlockedGiantStoryIds),
@@ -742,8 +808,27 @@ export default function App() {
   const [opponentAction, setOpponentAction] = useState<CombatAction | null>(null);
   const [opponentLockedIn, setOpponentLockedIn] = useState(false);
 
-  const [playerZoneSkill, setPlayerZoneSkill] = useState<SkillCardData | null>(null);
-  const [opponentZoneSkill, setOpponentZoneSkill] = useState<SkillCardData | null>(null);
+  // Dual Skill Slots (Equip Face-Up vs Trap Face-Down) + Stamina + Shield Shatter + Stigmas
+  const [playerEquipCard, setPlayerEquipCard] = useState<SkillCardData | null>(null);
+  const [playerTrapCard, setPlayerTrapCard] = useState<SkillCardData | null>(null);
+  const [opponentEquipCard, setOpponentEquipCard] = useState<SkillCardData | null>(null);
+  const [opponentTrapCard, setOpponentTrapCard] = useState<SkillCardData | null>(null);
+  const [revealOpponentTrap, setRevealOpponentTrap] = useState(false);
+
+  const [playerStamina, setPlayerStamina] = useState<number>(
+    DEFAULT_ENGINE_CONFIG.startingStamina ?? 3
+  );
+  const [opponentStamina, setOpponentStamina] = useState<number>(
+    DEFAULT_ENGINE_CONFIG.startingStamina ?? 3
+  );
+  const [playerShieldShattered, setPlayerShieldShattered] = useState(false);
+  const [opponentShieldShattered, setOpponentShieldShattered] = useState(false);
+  const [equipDrainActive, setEquipDrainActive] = useState(false);
+
+  const [opponentStigmas, setOpponentStigmas] = useState<StigmaDefinition[]>([]);
+  const [opponentStigmaBadges, setOpponentStigmaBadges] = useState<OpponentStigmaBadge[]>([]);
+  const [showPreBattleStigmaWarning, setShowPreBattleStigmaWarning] = useState(false);
+  const [activeStigmaEvent, setActiveStigmaEvent] = useState<TriggeredStigmaEvent | null>(null);
 
   // Draw Phase & Graveyard Flight Animations
   const [isDrawingCard, setIsDrawingCard] = useState(false);
@@ -793,6 +878,8 @@ export default function App() {
   const playerDeckRef = useRef<SkillCardData[]>(playerDeck);
   const usedCardsInBattleRef = useRef<SkillCardData[]>([]);
   const banishedCursedIdsRef = useRef<Set<string>>(new Set());
+  const playerConsumedStigmasRef = useRef<StigmaId[]>([]);
+  const opponentConsumedStigmasRef = useRef<StigmaId[]>([]);
   const ackInFlightScenarioRef = useRef<string | null>(null);
   const matchTelemetryRef = useRef({
     guardsUsed: 0,
@@ -801,6 +888,7 @@ export default function App() {
     critsLanded: 0,
     skillsUsed: 0,
     cursedCardsPlayed: 0,
+    trapReversals: 0,
   });
 
   useEffect(() => {
@@ -1355,7 +1443,7 @@ export default function App() {
   useEffect(() => {
     try {
       const payload: PersistedCharacterState = {
-        statSystemVersion: 2,
+        statSystemVersion: 3,
         ownedCharacterIds,
         customCharacters,
         activeCharacterId,
@@ -1376,6 +1464,7 @@ export default function App() {
         weeklyBiography,
         dailyScenarios,
         storyState,
+        stigmaState,
       };
       window.localStorage.setItem(CHARACTER_STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -1402,6 +1491,7 @@ export default function App() {
     weeklyBiography,
     dailyScenarios,
     storyState,
+    stigmaState,
   ]);
 
   const handleRefreshBiography = () => {
@@ -1443,6 +1533,10 @@ export default function App() {
     storyStateRef.current = res.nextState;
     setStoryState(res.nextState);
 
+    const stigmaAwaken = recordStoryAwakeningStigmaFeat(stigmaStateRef.current);
+    stigmaStateRef.current = stigmaAwaken.nextState;
+    setStigmaState(stigmaAwaken.nextState);
+
     if (res.unlockedSkillCard) {
       const unlockedCard = res.unlockedSkillCard;
       setInventoryCards((prev) => {
@@ -1462,9 +1556,14 @@ export default function App() {
         : prev
     );
 
+    const stigmaMsg =
+      stigmaAwaken.newlyUnlocked.length > 0
+        ? ` · Unlocked Stigma: ${stigmaAwaken.newlyUnlocked.map((s) => s.name).join(', ')}!`
+        : '';
+
     return {
       ok: true,
-      message: `Awakened "${res.story.title}" — ${res.story.rewardSummary}`,
+      message: `Awakened "${res.story.title}" — ${res.story.rewardSummary}${stigmaMsg}`,
     };
   };
 
@@ -1903,19 +2002,47 @@ export default function App() {
 
   const equipSkillCard = (skill: SkillCardData) => {
     if (turn !== 'PLAYER_TURN' || matchResult) return;
+    const role = getSkillSlotRole(skill);
+    const existingInSlot = role === 'equip' ? playerEquipCard : playerTrapCard;
+    const refundCost = existingInSlot ? Math.max(0, existingInSlot.cost || 0) : 0;
+    const neededCost = Math.max(0, skill.cost || 0);
+    const maxStam = gameConfigRef.current.engine.maxStamina ?? 5;
+
+    if (playerStamina + refundCost < neededCost) {
+      setArenaStatusNote(`Not enough Stamina (${neededCost} needed for ${skill.name}).`);
+      scheduleTimeout(() => setArenaStatusNote(null), 2000);
+      return;
+    }
+
+    const nextStamina = Math.min(maxStam, playerStamina + refundCost - neededCost);
+    setPlayerStamina(nextStamina);
     setHand((prev) => {
       const filtered = prev.filter((item) => item.id !== skill.id);
-      return playerZoneSkill ? [...filtered, playerZoneSkill] : filtered;
+      return existingInSlot ? [...filtered, existingInSlot] : filtered;
     });
-    setPlayerZoneSkill(skill);
+    if (role === 'trap') {
+      setPlayerTrapCard(skill);
+    } else {
+      setPlayerEquipCard(skill);
+    }
     setPoppedSkillId(null);
     triggerSkillActivationWarp();
   };
 
-  const handleUnequipSkillToHand = () => {
-    if (turn !== 'PLAYER_TURN' || matchResult || !playerZoneSkill) return;
-    const returningSkill = playerZoneSkill;
-    setPlayerZoneSkill(null);
+  const handleUnequipSlot = (role: SkillSlotRole) => {
+    if (turn !== 'PLAYER_TURN' || matchResult) return;
+    const returningSkill = role === 'trap' ? playerTrapCard : playerEquipCard;
+    if (!returningSkill) return;
+
+    const maxStam = gameConfigRef.current.engine.maxStamina ?? 5;
+    const refundCost = Math.max(0, returningSkill.cost || 0);
+    setPlayerStamina((prev) => Math.min(maxStam, prev + refundCost));
+
+    if (role === 'trap') {
+      setPlayerTrapCard(null);
+    } else {
+      setPlayerEquipCard(null);
+    }
     setHand((prev) => [...prev, returningSkill]);
     setPoppedSkillId(null);
   };
@@ -1932,12 +2059,16 @@ export default function App() {
   const handleLockIn = () => {
     if (turn !== 'PLAYER_TURN' || !playerAction || matchResult) return;
 
-    const roundPlayerSkill = playerZoneSkill;
-    const currentOppVit = opponent.character.currentVit;
-    const currentPlayerVit = player.character.currentVit;
-    let resolvedOppVit = currentOppVit;
-    let resolvedPlayerVit = currentPlayerVit;
+    const roundEquipCard = playerEquipCard;
+    const roundTrapCard = playerTrapCard;
+    const roundPrimarySkill = roundEquipCard ?? roundTrapCard;
+    const currentOppWil = opponent.character.currentWil;
+    const currentPlayerWil = player.character.currentWil;
+    let resolvedOppWil = currentOppWil;
+    let resolvedPlayerWil = currentPlayerWil;
     let didFleeBattle = false;
+    let turnNextPlayerStam = playerStamina;
+    let turnNextOppStam = opponentStamina;
 
     // Record live Study behavioral telemetry on action lock-in
     const reactionTimeMs = Math.max(
@@ -1946,17 +2077,17 @@ export default function App() {
     );
     const playerHpSnapshot = Math.max(
       0,
-      Math.round((currentPlayerVit / Math.max(1, player.character.maxVit)) * 100)
+      Math.round((currentPlayerWil / Math.max(1, player.character.maxWil)) * 100)
     );
     const oppHpSnapshot = Math.max(
       0,
-      Math.round((currentOppVit / Math.max(1, opponent.character.maxVit)) * 100)
+      Math.round((currentOppWil / Math.max(1, opponent.character.maxWil)) * 100)
     );
     const newTelemetryTurn: PlayerTelemetryTurn = {
       turnNumber,
       action: playerAction,
-      playedCard: Boolean(roundPlayerSkill),
-      cardName: roundPlayerSkill?.name,
+      playedCard: Boolean(roundPrimarySkill),
+      cardName: roundPrimarySkill?.name,
       reactionTime: reactionTimeMs,
       playerHpPct: playerHpSnapshot,
       opponentHpPct: oppHpSnapshot,
@@ -1973,7 +2104,7 @@ export default function App() {
       playerName: playerProfile.username,
       turnNumber,
       action: playerAction,
-      playedCardName: roundPlayerSkill?.name ?? null,
+      playedCardName: roundPrimarySkill?.name ?? null,
       reactionTimeMs,
       hpPct: playerHpSnapshot,
     });
@@ -1982,14 +2113,13 @@ export default function App() {
     setTurn('OPPONENT_THINKING');
     setOpponentLockedIn(false);
 
-    // After 1.5s thinking delay, AI picks action & plays a Skill Card into OPPONENT SKILL ZONE
+    // After 1.5s thinking delay, AI picks action & plays Equip/Trap cards
     scheduleTimeout(() => {
       const liveOverride = mergeSystemOverride(gameConfigRef.current.systemOverride);
       const applyAiPredictions = Boolean(
         gameConfigRef.current.studySettings?.applyAiPredictionsToEnemy
       );
 
-      // Tick down existing opponent skill cooldowns each turn
       const nextCooldowns: Record<string, number> = {};
       for (const [k, v] of Object.entries(opponentSkillCooldownsRef.current)) {
         if (v > 1) nextCooldowns[k] = v - 1;
@@ -2007,7 +2137,8 @@ export default function App() {
 
       oppSkillCounterRef.current += 1;
       let aiChoice: 'ATTACK' | 'GUARD' = 'GUARD';
-      let roundOppSkill: SkillCardData | null = null;
+      let roundOppEquip: SkillCardData | null = null;
+      let roundOppTrap: SkillCardData | null = null;
       let aiDecisionNote: string | null = null;
 
       if (isOppStunned) {
@@ -2025,33 +2156,47 @@ export default function App() {
           counter: oppSkillCounterRef.current,
         });
         aiChoice = combatPlan.action;
-        roundOppSkill = combatPlan.skill;
+        roundOppEquip = combatPlan.equipCard;
+        roundOppTrap = combatPlan.trapCard;
         if (applyAiPredictions) {
           aiDecisionNote = combatPlan.reason;
         }
-        if (battleMode === 'pvp' && !roundOppSkill) {
+        if (battleMode === 'pvp' && !roundOppEquip && !roundOppTrap) {
           const skillRoll = Math.random() * 100;
-          if (skillRoll <= liveOverride.monsterSkillUsageRate) {
-            const oppTemplate =
-              OPPONENT_SKILL_POOL[
-                Math.floor(Math.random() * OPPONENT_SKILL_POOL.length)
-              ];
-            roundOppSkill = {
+          if (skillRoll <= liveOverride.monsterSkillUsageRate && opponentStamina > 0) {
+            const affordablePool = OPPONENT_SKILL_POOL.filter(
+              (s) => (s.cost || 1) <= opponentStamina
+            );
+            const pool = affordablePool.length > 0 ? affordablePool : OPPONENT_SKILL_POOL;
+            const oppTemplate = pool[Math.floor(Math.random() * pool.length)];
+            const chosenOpp: SkillCardData = {
               ...oppTemplate,
               id: `opp-skill-${Date.now()}-${oppSkillCounterRef.current}`,
             };
+            if (getSkillSlotRole(chosenOpp) === 'trap') {
+              roundOppTrap = chosenOpp;
+            } else {
+              roundOppEquip = chosenOpp;
+            }
           }
         }
-        if (roundOppSkill?.cooldown && roundOppSkill.cooldown > 0) {
-          opponentSkillCooldownsRef.current[roundOppSkill.name] =
-            roundOppSkill.cooldown;
+        const usedOppCard = roundOppEquip ?? roundOppTrap;
+        if (usedOppCard?.cooldown && usedOppCard.cooldown > 0) {
+          opponentSkillCooldownsRef.current[usedOppCard.name] = usedOppCard.cooldown;
         }
       }
 
+      const oppCost =
+        (roundOppEquip?.cost ?? 0) + (roundOppTrap?.cost ?? 0);
+      const stamAfterOppSpend = Math.max(0, opponentStamina - oppCost);
+      setOpponentStamina(stamAfterOppSpend);
+
       setStudyCounterReason(aiDecisionNote);
       setOpponentAction(aiChoice);
-      setOpponentZoneSkill(roundOppSkill);
-      if (roundOppSkill) {
+      setOpponentEquipCard(roundOppEquip);
+      setOpponentTrapCard(roundOppTrap);
+      setRevealOpponentTrap(false);
+      if (roundOppEquip || roundOppTrap) {
         setOpponent((prev) => ({
           ...prev,
           handCount: Math.max(0, prev.handCount - 1),
@@ -2063,9 +2208,12 @@ export default function App() {
       scheduleTimeout(() => {
         setOpponentLockedIn(false);
 
-        // PHASE 3: RESOLVING with 0.3s Time Dilation hang before violent slam
+        // PHASE 3: RESOLVING with camera zoom & 0.3s Time Dilation hang
         setTurn('RESOLVING');
         setIsTimeDilation(true);
+        if (roundEquipCard) {
+          setEquipDrainActive(true);
+        }
 
         scheduleTimeout(() => {
           setIsTimeDilation(false);
@@ -2073,6 +2221,7 @@ export default function App() {
 
         // Impact beat right as Time Dilation releases into full-speed slam
         scheduleTimeout(() => {
+          setEquipDrainActive(false);
           setIsChromaticAberration(true);
           scheduleTimeout(() => setIsChromaticAberration(false), 200);
 
@@ -2084,12 +2233,10 @@ export default function App() {
           const liveEngine = gameConfigRef.current.engine;
           const buffs = inMatchStatBuffsRef.current;
           const effectivePlayerStats: PlayerStats = {
-            str: player.character.stats.str + (buffs.str ?? 0),
-            agi: player.character.stats.agi + (buffs.agi ?? 0),
-            wis: player.character.stats.wis + (buffs.wis ?? 0),
-            vit: player.character.stats.vit + (buffs.vit ?? 0),
-            cha: player.character.stats.cha + (buffs.cha ?? 0),
-            luk: player.character.stats.luk + (buffs.luk ?? 0),
+            pwr: player.character.stats.pwr + (buffs.pwr ?? 0),
+            shd: player.character.stats.shd + (buffs.shd ?? 0),
+            gui: player.character.stats.gui + (buffs.gui ?? 0),
+            wil: player.character.stats.wil + (buffs.wil ?? 0),
           };
 
           const turnResult = resolveCombatTurn({
@@ -2097,12 +2244,22 @@ export default function App() {
             opponentAction: aiChoice,
             playerStats: effectivePlayerStats,
             opponentStats: opponent.character.stats,
-            playerSkill: roundPlayerSkill,
-            opponentSkill: roundOppSkill,
-            playerCurrentHp: currentPlayerVit,
-            playerMaxHp: player.character.maxVit,
-            opponentCurrentHp: currentOppVit,
-            opponentMaxHp: opponent.character.maxVit,
+            playerEquipCard: roundEquipCard,
+            playerTrapCard: roundTrapCard,
+            opponentEquipCard: roundOppEquip,
+            opponentTrapCard: roundOppTrap,
+            playerCurrentWil: currentPlayerWil,
+            playerMaxWil: player.character.maxWil,
+            opponentCurrentWil: currentOppWil,
+            opponentMaxWil: opponent.character.maxWil,
+            playerStamina,
+            opponentStamina: stamAfterOppSpend,
+            playerEquippedStigmas: getEquippedStigmas(
+              stigmaStateRef.current.equippedStigmaIds
+            ),
+            opponentEquippedStigmas: opponentStigmas,
+            playerConsumedStigmas: playerConsumedStigmasRef.current,
+            opponentConsumedStigmas: opponentConsumedStigmasRef.current,
             engineConfig: liveEngine,
             systemOverride: liveOverride,
             opponentStunned: isOppStunned,
@@ -2114,12 +2271,55 @@ export default function App() {
             !didFleeBattle && opponentBurnDamageRef.current > 0
               ? opponentBurnDamageRef.current
               : 0;
-          resolvedOppVit = Math.max(0, turnResult.nextOpponentHp - activeBurnTick);
-          resolvedPlayerVit = turnResult.nextPlayerHp;
+          resolvedOppWil = Math.max(0, turnResult.nextOpponentWil - activeBurnTick);
+          resolvedPlayerWil = turnResult.nextPlayerWil;
+
+          turnNextPlayerStam = turnResult.nextPlayerStamina;
+          turnNextOppStam = turnResult.nextOpponentStamina;
+          setPlayerStamina(turnNextPlayerStam);
+          setOpponentStamina(turnNextOppStam);
+          setPlayerShieldShattered(turnResult.playerShieldShattered);
+          setOpponentShieldShattered(turnResult.opponentShieldShattered);
+          if (
+            turnResult.opponentTrapTriggered ||
+            turnResult.trapFailedVsShield === 'opponent'
+          ) {
+            setRevealOpponentTrap(true);
+          }
+
+          // Stigma Activations (Mid-Combat Auto Trigger)
+          if (turnResult.activatedStigmas.length > 0) {
+            for (const evt of turnResult.activatedStigmas) {
+              if (evt.owner === 'player') {
+                playerConsumedStigmasRef.current = [
+                  ...playerConsumedStigmasRef.current,
+                  evt.stigmaId,
+                ];
+              } else {
+                opponentConsumedStigmasRef.current = [
+                  ...opponentConsumedStigmasRef.current,
+                  evt.stigmaId,
+                ];
+              }
+            }
+            const featuredStigma = turnResult.activatedStigmas[0];
+            setActiveStigmaEvent(featuredStigma);
+            scheduleTimeout(() => setActiveStigmaEvent(null), 2400);
+
+            if (Object.keys(turnResult.stigmaStatBoostsPlayer).length > 0) {
+              const nextB = { ...inMatchStatBuffsRef.current };
+              for (const [k, v] of Object.entries(turnResult.stigmaStatBoostsPlayer)) {
+                const sk = k as keyof PlayerStats;
+                nextB[sk] = (nextB[sk] ?? 0) + Number(v || 0);
+              }
+              inMatchStatBuffsRef.current = nextB;
+              setInMatchStatBuffs(nextB);
+            }
+          }
 
           if (playerAction === 'GUARD') {
             matchTelemetryRef.current.guardsUsed += 1;
-            if (aiChoice === 'ATTACK' && !turnResult.playerDodged) {
+            if (aiChoice === 'ATTACK' && !turnResult.playerTrapTriggered) {
               matchTelemetryRef.current.blocksLanded += 1;
             }
           } else if (playerAction === 'ATTACK') {
@@ -2128,18 +2328,18 @@ export default function App() {
           if (turnResult.playerCrit && turnResult.dmgToOpponent > 0) {
             matchTelemetryRef.current.critsLanded += 1;
           }
+          if (turnResult.playerTrapTriggered) {
+            matchTelemetryRef.current.trapReversals += 1;
+          }
 
-          if (roundPlayerSkill) {
+          const playedCards = [roundEquipCard, roundTrapCard].filter(
+            (c): c is SkillCardData => Boolean(c)
+          );
+          for (const played of playedCards) {
             matchTelemetryRef.current.skillsUsed += 1;
-            if (roundPlayerSkill.isCursed) {
+            if (played.isCursed) {
               matchTelemetryRef.current.cursedCardsPlayed += 1;
-            }
-            usedCardsInBattleRef.current.push(roundPlayerSkill);
-            setDailyScenarios((prev) =>
-              incrementDailyScenarioProgress(prev, 'skill_uses', 1)
-            );
-            if (roundPlayerSkill.isCursed) {
-              const cursedKey = getSkillProgressKey(roundPlayerSkill);
+              const cursedKey = getSkillProgressKey(played);
               banishedCursedIdsRef.current.add(cursedKey);
               const nextDeck = playerDeckRef.current.filter(
                 (c) => getSkillProgressKey(c) !== cursedKey
@@ -2150,6 +2350,10 @@ export default function App() {
                 prev.filter((c) => getSkillProgressKey(c) !== cursedKey)
               );
             }
+            usedCardsInBattleRef.current.push(played);
+            setDailyScenarios((prev) =>
+              incrementDailyScenarioProgress(prev, 'skill_uses', 1)
+            );
           }
 
           // Script & Skill Extra Card Draws
@@ -2177,7 +2381,7 @@ export default function App() {
             }
           }
 
-          // Script Engine Status Applications (Burn, Stun, Discard, Summon, Buffs)
+          // Script Engine Status Applications
           if (turnResult.burnAppliedToOpponent > 0) {
             opponentBurnDamageRef.current += turnResult.burnAppliedToOpponent;
             setOpponentBurnDamage(opponentBurnDamageRef.current);
@@ -2209,19 +2413,26 @@ export default function App() {
           }
 
           const noteParts: string[] = [];
+          if (turnResult.playerTrapTriggered) {
+            noteParts.push(`🪤 Trap Sprung! Attack negated & 2x Guile counter (-${turnResult.dmgToOpponent} WIL)`);
+          } else if (turnResult.trapFailedVsShield === 'player') {
+            noteParts.push('🛡️ Trap failed vs Guard! Opponent stole 1 Stamina');
+          } else if (turnResult.trapFailedVsShield === 'opponent') {
+            noteParts.push('🛡️ Read Enemy Trap! Stole +1 Stamina');
+          }
           if (turnResult.cursedSummary) {
             noteParts.push(
-              roundPlayerSkill?.isCursed
+              playedCards.some((c) => c.isCursed)
                 ? `${turnResult.cursedSummary} · Cursed Card Banished (1X)`
                 : turnResult.cursedSummary
             );
           }
           if (activeBurnTick > 0) {
-            noteParts.push(`🔥 Burn -${activeBurnTick} HP`);
+            noteParts.push(`🔥 Burn -${activeBurnTick} WIL`);
           }
           if (turnResult.scriptNotes.length > 0) {
             noteParts.push(turnResult.scriptNotes.slice(0, 2).join(' · '));
-          } else if (aiDecisionNote) {
+          } else if (aiDecisionNote && noteParts.length === 0) {
             noteParts.push(aiDecisionNote);
           }
           if (noteParts.length > 0) {
@@ -2240,7 +2451,7 @@ export default function App() {
             510
           );
 
-          // Critical Hit VFX: SVG Shockwave + Canvas Red Shards + 1-Frame Crimson Flash
+          // Critical Hit VFX
           if (turnResult.playerCrit && turnResult.dmgToOpponent > 0) {
             const shockId = Date.now();
             setCritShockwaveId(shockId);
@@ -2252,8 +2463,8 @@ export default function App() {
             vfxCanvasRef.current?.spawnCritDebris(oppCenter.x, oppCenter.y);
           }
 
-          // Full Block / Guard VFX
-          if (playerAction === 'GUARD' && aiChoice === 'ATTACK' && !turnResult.playerDodged) {
+          // Block / Shield Impact VFX
+          if (playerAction === 'GUARD' && aiChoice === 'ATTACK' && !turnResult.playerTrapTriggered) {
             setShieldImpactId(Date.now());
             scheduleTimeout(() => setShieldImpactId(null), 500);
             vfxCanvasRef.current?.spawnShieldSparks(
@@ -2265,8 +2476,8 @@ export default function App() {
           if (
             aiChoice === 'GUARD' &&
             playerAction === 'ATTACK' &&
-            !turnResult.opponentDodged &&
-            !roundPlayerSkill?.isCursed
+            !turnResult.opponentTrapTriggered &&
+            !roundEquipCard?.bypassGuard
           ) {
             setShieldImpactId(Date.now() + 1);
             scheduleTimeout(() => setShieldImpactId(null), 500);
@@ -2275,11 +2486,11 @@ export default function App() {
 
           setOpponent((prev) => ({
             ...prev,
-            character: { ...prev.character, currentVit: resolvedOppVit },
+            character: { ...prev.character, currentWil: resolvedOppWil },
           }));
           setPlayer((prev) => ({
             ...prev,
-            character: { ...prev.character, currentVit: resolvedPlayerVit },
+            character: { ...prev.character, currentWil: resolvedPlayerWil },
           }));
 
           const stamp = Date.now();
@@ -2306,33 +2517,45 @@ export default function App() {
         // PHASE 4: RESET + GRAVEYARD DISINTEGRATION after 1.75s clash window
         scheduleTimeout(() => {
           setTurn('RESET');
+          setPlayerShieldShattered(false);
+          setOpponentShieldShattered(false);
+          setRevealOpponentTrap(false);
 
-          // Animate played player Skill Card disintegrating into ash -> Graveyard pile
-          if (roundPlayerSkill) {
-            setPlayerZoneSkill(null);
-            setGraveyardFlyingSkill(roundPlayerSkill);
+          const ashCard = roundEquipCard ?? roundTrapCard;
+          if (ashCard) {
+            setPlayerEquipCard(null);
+            setPlayerTrapCard(null);
+            setGraveyardFlyingSkill(ashCard);
+            const spentCount =
+              (roundEquipCard ? 1 : 0) + (roundTrapCard ? 1 : 0);
 
             scheduleTimeout(() => {
               setGraveyardFlyingSkill(null);
-              setPlayerGraveyard((prev) => [...prev, roundPlayerSkill]);
+              const allSpent = [roundEquipCard, roundTrapCard].filter(
+                (c): c is SkillCardData => Boolean(c)
+              );
+              setPlayerGraveyard((prev) => [...prev, ...allSpent]);
               setPlayer((prev) => ({
                 ...prev,
-                graveyardCount: prev.graveyardCount + 1,
+                graveyardCount: prev.graveyardCount + spentCount,
               }));
               setGraveyardPulse(true);
               scheduleTimeout(() => setGraveyardPulse(false), 380);
             }, 560);
           }
 
-          setOpponentZoneSkill(null);
+          const oppSpentCount =
+            (roundOppEquip ? 1 : 0) + (roundOppTrap ? 1 : 0);
+          setOpponentEquipCard(null);
+          setOpponentTrapCard(null);
           setOpponent((prev) => ({
             ...prev,
-            graveyardCount: prev.graveyardCount + (roundOppSkill ? 1 : 0),
-            deckCount: Math.max(0, prev.deckCount - (roundOppSkill ? 1 : 0)),
+            graveyardCount: prev.graveyardCount + oppSpentCount,
+            deckCount: Math.max(0, prev.deckCount - oppSpentCount),
             handCount: 3,
           }));
 
-          const settleMs = roundPlayerSkill ? 620 : 280;
+          const settleMs = ashCard ? 620 : 280;
 
           scheduleTimeout(() => {
             setPlayerAction(null);
@@ -2396,8 +2619,8 @@ export default function App() {
               return;
             }
 
-            if (resolvedOppVit <= 0 || resolvedPlayerVit <= 0) {
-              const didWin = resolvedOppVit <= 0;
+            if (resolvedOppWil <= 0 || resolvedPlayerWil <= 0) {
+              const didWin = resolvedOppWil <= 0;
               setTurn('PLAYER_TURN');
               const hadScenarioTrigger = triggeredScenarioIds.length > 0;
               const liveEngine = gameConfigRef.current.engine;
@@ -2473,6 +2696,20 @@ export default function App() {
               });
               setSkillProgressById(skillProgRes.nextProgressMap);
               setSkillLevelUpCount(skillProgRes.leveledUpKeys.length);
+
+              const stigmaFeatRes = recordMatchStigmaFeats(stigmaStateRef.current, {
+                didWin,
+                remainingWil: resolvedPlayerWil,
+                blocksLanded: matchTelemetryRef.current.blocksLanded,
+                trapReversals: matchTelemetryRef.current.trapReversals,
+              });
+              stigmaStateRef.current = stigmaFeatRes.nextState;
+              setStigmaState(stigmaFeatRes.nextState);
+              if (stigmaFeatRes.newlyUnlocked.length > 0) {
+                setArenaStatusNote(
+                  `✦ STIGMA UNLOCKED: ${stigmaFeatRes.newlyUnlocked.map((s) => s.name).join(', ')}!`
+                );
+              }
 
               setBattleRewards({
                 player: playerProfile,
@@ -2571,6 +2808,12 @@ export default function App() {
               const nextTurnNumber = turnNumber + 1;
               setTurnNumber(nextTurnNumber);
 
+              const liveEngine = gameConfigRef.current.engine;
+              const maxStam = liveEngine.maxStamina ?? 5;
+              const regen = liveEngine.staminaRegenPerTurn ?? 1;
+              setPlayerStamina(Math.min(maxStam, turnNextPlayerStam + regen));
+              setOpponentStamina(Math.min(maxStam, turnNextOppStam + regen));
+
               const scenarioPool = [
                 ...HIDDEN_SCENARIO_ARENAS,
                 ...gameConfigRef.current.customScenarios,
@@ -2578,10 +2821,10 @@ export default function App() {
               const nextScenario = evaluateHiddenScenarioTrigger({
                 turnNumber: nextTurnNumber,
                 playerHpPct: Math.round(
-                  (resolvedPlayerVit / player.character.maxVit) * 100
+                  (resolvedPlayerWil / player.character.maxWil) * 100
                 ),
                 opponentHpPct: Math.round(
-                  (resolvedOppVit / opponent.character.maxVit) * 100
+                  (resolvedOppWil / opponent.character.maxWil) * 100
                 ),
                 triggeredScenarioIds,
                 isMonsterBattle: battleMode === 'pvm',
@@ -2645,6 +2888,8 @@ export default function App() {
     setStudyCounterReason(null);
     usedCardsInBattleRef.current = [];
     banishedCursedIdsRef.current = new Set();
+    playerConsumedStigmasRef.current = [];
+    opponentConsumedStigmasRef.current = [];
     matchTelemetryRef.current = {
       guardsUsed: 0,
       blocksLanded: 0,
@@ -2652,6 +2897,7 @@ export default function App() {
       critsLanded: 0,
       skillsUsed: 0,
       cursedCardsPlayed: 0,
+      trapReversals: 0,
     };
     setEarnedStoryGrant(null);
     setShowArenaForfeitConfirm(false);
@@ -2694,7 +2940,7 @@ export default function App() {
       customCharacters,
       progressByCharacter,
       storyStatBonuses,
-      vitBonusPct: globalEventModifiers.vitPercentBonus,
+      wilBonusPct: globalEventModifiers.wilPercentBonus,
       profileLevel: playerProfile.level,
       engineConfig: liveEngine,
     });
@@ -2710,6 +2956,12 @@ export default function App() {
     const initialBackdrop = chosenMonster
       ? getMonsterBadOmenArena(chosenMonster)
       : resolvePvpArenaWithAdminOverride();
+
+    const oppStigmaInfo = resolveOpponentStigmas({
+      opponentId: matchedOpponent.id,
+      isMonster: Boolean(chosenMonster),
+      monsterTier: chosenMonster?.tier,
+    });
 
     playerDeckRef.current = remainingDeck;
     setBattleMode(mode);
@@ -2741,8 +2993,20 @@ export default function App() {
     setPlayerAction(null);
     setOpponentAction(null);
     setOpponentLockedIn(false);
-    setPlayerZoneSkill(null);
-    setOpponentZoneSkill(null);
+    setPlayerEquipCard(null);
+    setPlayerTrapCard(null);
+    setOpponentEquipCard(null);
+    setOpponentTrapCard(null);
+    setRevealOpponentTrap(false);
+    setPlayerStamina(liveEngine.startingStamina ?? 3);
+    setOpponentStamina(liveEngine.startingStamina ?? 3);
+    setPlayerShieldShattered(false);
+    setOpponentShieldShattered(false);
+    setEquipDrainActive(false);
+    setOpponentStigmas(oppStigmaInfo.stigmas);
+    setOpponentStigmaBadges(oppStigmaInfo.publicBadges);
+    setShowPreBattleStigmaWarning(oppStigmaInfo.publicBadges.length > 0);
+    setActiveStigmaEvent(null);
     setIsDrawingCard(false);
     setGraveyardFlyingSkill(null);
     setGraveyardPulse(false);
@@ -2775,6 +3039,9 @@ export default function App() {
     setDailyScenarios((prev) =>
       incrementDailyScenarioProgress(prev, 'judgments', 1)
     );
+    const stigmaJudge = recordJudgmentStigmaFeat(stigmaStateRef.current, choice);
+    stigmaStateRef.current = stigmaJudge.nextState;
+    setStigmaState(stigmaJudge.nextState);
     if (res.netCoins > 0) {
       setPlayerProfile((prev) => ({
         ...prev,
@@ -2803,12 +3070,9 @@ export default function App() {
   };
 
   const oppHpHidden =
-    shouldHideMonsterInfo(opponent.character) && opponent.character.currentVit > 0;
-  const oppHpPct = Math.round(
-    (opponent.character.currentVit / opponent.character.maxVit) * 100
-  );
+    shouldHideMonsterInfo(opponent.character) && opponent.character.currentWil > 0;
   const playerHpPct = Math.round(
-    (player.character.currentVit / player.character.maxVit) * 100
+    (player.character.currentWil / Math.max(1, player.character.maxWil)) * 100
   );
   const arenaPreview = computeCombatStatsPreview(
     player.character.stats,
@@ -2822,18 +3086,8 @@ export default function App() {
     ) * 100
   );
 
-  const oppDefeated = opponent.character.currentVit <= 0;
-  const playerDefeated = player.character.currentVit <= 0;
-
-  const getFanLayout = (idx: number, total: number) => {
-    if (total <= 1) return { angle: 0, offsetY: 0, zIndex: 20 };
-    const center = (total - 1) / 2;
-    const dist = idx - center;
-    const angle = dist * (total > 3 ? 6 : 8);
-    const offsetY = Math.round(Math.abs(dist) * 4);
-    const zIndex = 10 + Math.round(10 - Math.abs(dist));
-    return { angle, offsetY, zIndex };
-  };
+  const oppDefeated = opponent.character.currentWil <= 0;
+  const playerDefeated = player.character.currentWil <= 0;
 
   const turnBadgeText =
     turn === 'DRAW_PHASE'
@@ -2855,7 +3109,7 @@ export default function App() {
       customCharacters,
       progressByCharacter,
       storyStatBonuses,
-      vitBonusPct: globalEventModifiers.vitPercentBonus,
+      wilBonusPct: globalEventModifiers.wilPercentBonus,
       profileLevel: playerProfile.level,
       engineConfig: gameConfig.engine,
     });
@@ -3009,7 +3263,7 @@ export default function App() {
       customCharacters,
       progressByCharacter,
       storyStatBonuses,
-      vitBonusPct: globalEventModifiers.vitPercentBonus,
+      wilBonusPct: globalEventModifiers.wilPercentBonus,
       profileLevel: safeProfile.level,
       engineConfig: gameConfig.engine,
     });
@@ -3063,6 +3317,8 @@ export default function App() {
           weeklyBiography={weeklyBiography}
           dailyScenarios={dailyScenarios}
           storyState={storyState}
+          stigmaState={stigmaState}
+          onToggleEquipStigma={handleToggleEquipStigma}
           onForgeGiantStory={handleForgeGiantStory}
           onRefreshBiography={handleRefreshBiography}
           onClaimDailyScenario={handleClaimDailyScenario}
@@ -3114,7 +3370,7 @@ export default function App() {
                   {
                     label: 'OPPONENT',
                     value: pvpMatchedOpponent
-                      ? `${pvpMatchedOpponent.name} (${pvpMatchedOpponent.stats.vit} HP)`
+                      ? `${pvpMatchedOpponent.name} (${pvpMatchedOpponent.maxWil} WILL)`
                       : 'Online Contender',
                   },
                   { label: 'CLEAR CONDITION', value: 'Defeat the opponent' },
@@ -3182,10 +3438,20 @@ export default function App() {
         playerDefeated={playerDefeated}
         critShockwaveId={critShockwaveId}
         opponentPop={opponentPop}
-        opponentZoneSkill={opponentZoneSkill}
+        playerEquipCard={playerEquipCard}
+        playerTrapCard={playerTrapCard}
+        opponentEquipCard={opponentEquipCard}
+        opponentTrapCard={opponentTrapCard}
+        revealOpponentTrap={revealOpponentTrap}
+        playerStamina={playerStamina}
+        playerMaxStamina={gameConfig.engine.maxStamina ?? 5}
+        opponentStamina={opponentStamina}
+        opponentMaxStamina={gameConfig.engine.maxStamina ?? 5}
+        playerShieldShattered={playerShieldShattered}
+        opponentShieldShattered={opponentShieldShattered}
+        equipDrainActive={equipDrainActive}
         isHoveringPlayerZone={isHoveringPlayerZone}
         isDraggingSkill={isDraggingSkill}
-        playerZoneSkill={playerZoneSkill}
         playerHpPct={playerHpPct}
         inMatchStatBuffs={inMatchStatBuffs}
         activeSummon={activeSummon}
@@ -3198,6 +3464,11 @@ export default function App() {
         graveyardFlyingSkill={graveyardFlyingSkill}
         hand={hand}
         poppedSkillId={poppedSkillId}
+        opponentStigmaBadges={opponentStigmaBadges}
+        showPreBattleStigmaWarning={showPreBattleStigmaWarning}
+        activeStigmaEvent={activeStigmaEvent}
+        onDismissPreBattleWarning={() => setShowPreBattleStigmaWarning(false)}
+        onDismissStigmaEvent={() => setActiveStigmaEvent(null)}
         pendingJudgment={pendingJudgment}
         alignment={alignment}
         battleRewards={battleRewards}
@@ -3207,7 +3478,7 @@ export default function App() {
         showArenaForfeitConfirm={showArenaForfeitConfirm}
         playerCoins={playerProfile.coins}
         onArenaHubButtonClick={handleArenaHubButtonClick}
-        onUnequipSkillToHand={handleUnequipSkillToHand}
+        onUnequipSlot={handleUnequipSlot}
         onSelectPlayerAction={setPlayerAction}
         onLockIn={handleLockIn}
         onEquipSkillCard={equipSkillCard}

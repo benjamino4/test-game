@@ -11,7 +11,7 @@ import {
   SystemOverrideConfig,
 } from '../types';
 import { counterMoveForPrediction } from './behaviorEngine';
-import { computeMaxHp, DEFAULT_ENGINE_CONFIG } from './battleEngine';
+import { computeMaxWil, DEFAULT_ENGINE_CONFIG, getSkillSlotRole } from './battleEngine';
 
 export function shouldHideMonsterInfo(
   character: Pick<Character, 'hideStats' | 'monsterTier'> | null | undefined
@@ -63,12 +63,12 @@ export function createMonsterFighterCharacter(
   monster: MonsterDefinition,
   engineConfig: GameEngineConfig = DEFAULT_ENGINE_CONFIG
 ): Character {
-  const maxHp = computeMaxHp(monster.character.stats.vit, engineConfig);
+  const maxWil = computeMaxWil(monster.character.stats.wil, engineConfig);
   return {
     ...monster.character,
     stats: { ...monster.character.stats },
-    currentVit: maxHp,
-    maxVit: maxHp,
+    currentWil: maxWil,
+    maxWil,
   };
 }
 
@@ -169,6 +169,8 @@ export function chooseOpponentCombatPlan(params: {
 }): {
   action: 'ATTACK' | 'GUARD';
   skill: SkillCardData | null;
+  equipCard: SkillCardData | null;
+  trapCard: SkillCardData | null;
   reason: string;
 } {
   const override = params.systemOverride;
@@ -178,10 +180,7 @@ export function chooseOpponentCombatPlan(params: {
   let action: 'ATTACK' | 'GUARD' = actionRoll < 0.56 ? 'ATTACK' : 'GUARD';
   let reason = 'Standard combat cadence';
 
-  if (
-    params.applyAiPredictionsToEnemy &&
-    params.prediction
-  ) {
+  if (params.applyAiPredictionsToEnemy && params.prediction) {
     action = counterMoveForPrediction(params.prediction);
     reason = `Study AI counter (${params.prediction.predictedMove} ${params.prediction.confidence}%)`;
   } else if (
@@ -209,7 +208,6 @@ export function chooseOpponentCombatPlan(params: {
       action = params.opponentHpPct < 55 || actionRoll < 0.72 ? 'GUARD' : 'ATTACK';
       reason = 'Monster AI: Defensive';
     } else {
-      // Tactical adapts to HP & turn parity
       if (params.playerHpPct <= 35) {
         action = 'ATTACK';
       } else if (params.opponentHpPct <= 35) {
@@ -237,9 +235,15 @@ export function chooseOpponentCombatPlan(params: {
     }
   }
 
+  const slotRole = getSkillSlotRole(chosenSkill);
+  const equipCard = chosenSkill && slotRole === 'equip' ? chosenSkill : null;
+  const trapCard = chosenSkill && slotRole === 'trap' ? chosenSkill : null;
+
   return {
     action,
     skill: chosenSkill,
+    equipCard,
+    trapCard,
     reason,
   };
 }

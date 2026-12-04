@@ -246,34 +246,34 @@ export function renderAdminBotConsoleHtml(hasCustomSecret) {
       <section class="card span-6">
         <h2>Game Engine Rules &amp; Stat Weights</h2>
         <div class="row-3">
-          <div><label for="eng-baseHp">Base HP</label><input id="eng-baseHp" type="number" step="1" /></div>
-          <div><label for="eng-hpPerVit">HP per VIT</label><input id="eng-hpPerVit" type="number" step="0.5" /></div>
+          <div><label for="eng-baseWil">Base WILL</label><input id="eng-baseWil" type="number" step="1" /></div>
+          <div><label for="eng-hpPerWil">HP per WIL</label><input id="eng-hpPerWil" type="number" step="0.5" /></div>
           <div><label for="eng-customStatPool">Custom Stat Pool</label><input id="eng-customStatPool" type="number" step="1" /></div>
         </div>
         <div class="row-3">
-          <div><label for="eng-strAttackFactor">STR Attack Factor</label><input id="eng-strAttackFactor" type="number" step="0.02" /></div>
-          <div><label for="eng-agiSwiftAttackFactor">AGI Attack Factor</label><input id="eng-agiSwiftAttackFactor" type="number" step="0.02" /></div>
-          <div><label for="eng-agiDodgePerPoint">AGI Dodge / pt</label><input id="eng-agiDodgePerPoint" type="number" step="0.001" /></div>
-        </div>
-        <div class="row-3">
-          <div><label for="eng-wisSkillPotencyPerPoint">WIS Skill Boost / pt</label><input id="eng-wisSkillPotencyPerPoint" type="number" step="0.005" /></div>
-          <div><label for="eng-vitGuardArmorFactor">VIT Guard Armor</label><input id="eng-vitGuardArmorFactor" type="number" step="0.02" /></div>
-          <div><label for="eng-chaGuardFactor">CHA Guard Bonus</label><input id="eng-chaGuardFactor" type="number" step="0.02" /></div>
-        </div>
-        <div class="row-3">
-          <div><label for="eng-chaCounterFactor">CHA Counter Factor</label><input id="eng-chaCounterFactor" type="number" step="0.02" /></div>
-          <div><label for="eng-lukCritPerPoint">LUK Crit / pt</label><input id="eng-lukCritPerPoint" type="number" step="0.002" /></div>
-          <div><label for="eng-lukCritMultiplier">Crit Multiplier</label><input id="eng-lukCritMultiplier" type="number" step="0.05" /></div>
+          <div><label for="eng-pwrAttackFactor">PWR Attack Factor</label><input id="eng-pwrAttackFactor" type="number" step="0.05" /></div>
+          <div><label for="eng-shdBlockFactor">SHD Block Factor</label><input id="eng-shdBlockFactor" type="number" step="0.05" /></div>
+          <div><label for="eng-guiTrapFactor">GUI Trap Factor</label><input id="eng-guiTrapFactor" type="number" step="0.05" /></div>
         </div>
         <div class="row-3">
           <div><label for="eng-fleeBaseChance">Flee Base Chance</label><input id="eng-fleeBaseChance" type="number" step="0.02" /></div>
-          <div><label for="eng-coinRewardMultiplier">Coin Multiplier</label><input id="eng-coinRewardMultiplier" type="number" step="0.1" /></div>
-          <div><label for="eng-xpRewardMultiplier">XP Multiplier</label><input id="eng-xpRewardMultiplier" type="number" step="0.1" /></div>
+          <div><label for="eng-fleeGuiFactor">Flee GUI Factor</label><input id="eng-fleeGuiFactor" type="number" step="0.005" /></div>
+          <div><label for="eng-startingStamina">Start Stamina</label><input id="eng-startingStamina" type="number" step="1" /></div>
         </div>
         <div class="row-3">
-          <div><label for="eng-xpPerLevel">Char XP / Lv</label><input id="eng-xpPerLevel" type="number" step="10" /></div>
+          <div><label for="eng-maxStamina">Max Stamina</label><input id="eng-maxStamina" type="number" step="1" /></div>
+          <div><label for="eng-staminaRegenPerTurn">Stamina / Turn</label><input id="eng-staminaRegenPerTurn" type="number" step="1" /></div>
           <div><label for="eng-statPointsPerLevel">Stat Pts / Lv</label><input id="eng-statPointsPerLevel" type="number" step="1" /></div>
+        </div>
+        <div class="row-3">
+          <div><label for="eng-coinRewardMultiplier">Coin Multiplier</label><input id="eng-coinRewardMultiplier" type="number" step="0.1" /></div>
+          <div><label for="eng-xpRewardMultiplier">XP Multiplier</label><input id="eng-xpRewardMultiplier" type="number" step="0.1" /></div>
+          <div><label for="eng-xpPerLevel">Char XP / Lv</label><input id="eng-xpPerLevel" type="number" step="10" /></div>
+        </div>
+        <div class="row-3">
           <div><label for="eng-marketFeeRate">Market Fee Rate</label><input id="eng-marketFeeRate" type="number" step="0.01" /></div>
+          <div><label for="eng-skillXpPerUse">Skill XP / Use</label><input id="eng-skillXpPerUse" type="number" step="5" /></div>
+          <div><label for="eng-skillXpPerLevel">Skill XP / Lv</label><input id="eng-skillXpPerLevel" type="number" step="10" /></div>
         </div>
         <button id="btn-save-engine" type="button" style="width:100%;">Save Engine Rules</button>
       </section>

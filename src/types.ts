@@ -1,4 +1,4 @@
-export type PrimaryType = 'STR' | 'AGI' | 'WIS' | 'VIT' | 'CHA' | 'LUK';
+export type PrimaryType = 'PWR' | 'SHD' | 'GUI' | 'WIL';
 
 export type MonsterTier =
   | 'Common'
@@ -46,12 +46,10 @@ export interface ArenaBackdropConfig {
 }
 
 export interface PlayerStats {
-  str: number;
-  agi: number;
-  wis: number;
-  vit: number;
-  cha: number;
-  luk: number;
+  pwr: number;
+  shd: number;
+  gui: number;
+  wil: number;
 }
 
 export type CharacterCardVariant =
@@ -70,8 +68,8 @@ export interface Character {
   level: number;
   primaryType: PrimaryType;
   stats: PlayerStats;
-  currentVit: number;
-  maxVit: number;
+  currentWil: number;
+  maxWil: number;
   imageUrl?: string;
   title?: string;
   lore?: string;
@@ -85,6 +83,8 @@ export interface Character {
 }
 
 export type SkillType = 'attack' | 'guard' | 'utility';
+
+export type SkillSlotRole = 'equip' | 'trap';
 
 export type SkillRarity = 'Common' | 'Rare' | 'Epic' | 'Mythic' | 'God-Tier';
 
@@ -124,6 +124,7 @@ export interface SkillCardData {
   cost?: number;
   effect: string;
   type: SkillType;
+  slotRole?: SkillSlotRole;
   forgeType?: ForgeCardType;
   rarity?: SkillRarity;
   category?: string;
@@ -192,6 +193,8 @@ export interface ArenaFighterState {
   deckCount: number;
   graveyardCount: number;
   handCount: number;
+  stamina?: number;
+  maxStamina?: number;
 }
 
 export type TurnPhase =
@@ -202,6 +205,79 @@ export type TurnPhase =
   | 'RESET';
 
 export type CombatAction = 'ATTACK' | 'GUARD' | 'FLEE';
+
+export type StigmaType = 'cursed' | 'blessed' | 'legendary';
+
+export type StigmaId =
+  | 'stigma-abyssal-hunger'
+  | 'stigma-pale-guillotine'
+  | 'stigma-uriel-aegis'
+  | 'stigma-morning-star'
+  | 'stigma-chronos-fracture'
+  | 'stigma-fourth-wall';
+
+export interface StigmaFeatCounters {
+  oneWillWins: number;
+  totalKills: number;
+  totalSpares: number;
+  totalBlocks: number;
+  trapReversals: number;
+  storiesAwakened: number;
+}
+
+export interface StigmaDefinition {
+  id: StigmaId;
+  name: string;
+  constellationTitle: string;
+  type: StigmaType;
+  iconKey:
+    | 'abyssal-eye'
+    | 'pale-blade'
+    | 'emerald-halo'
+    | 'dawn-star'
+    | 'chronos-crack'
+    | 'fourth-wall';
+  unlockRequirementLabel: string;
+  featKey: keyof StigmaFeatCounters;
+  featTarget: number;
+  triggerConditionLabel: string;
+  effectDescription: string;
+  triggerWillPctThreshold: number;
+  triggerOnLethal?: boolean;
+  triggerOnShieldBreak?: boolean;
+  pwrBonus?: number;
+  shdBonus?: number;
+  guiBonus?: number;
+  healWil?: number;
+  damageEnemyWil?: number;
+  staminaRestore?: number;
+  negateIncomingDamage?: boolean;
+  drawExtraCard?: boolean;
+}
+
+export interface StigmaState {
+  unlockedStigmaIds: StigmaId[];
+  equippedStigmaIds: StigmaId[];
+  feats: StigmaFeatCounters;
+}
+
+/** Public-safe pre-battle badge (NO effect description revealed to opponent!) */
+export interface OpponentStigmaBadge {
+  id: StigmaId;
+  name: string;
+  type: StigmaType;
+  iconKey: StigmaDefinition['iconKey'];
+}
+
+export interface TriggeredStigmaEvent {
+  owner: 'player' | 'opponent';
+  stigmaId: StigmaId;
+  name: string;
+  constellationTitle: string;
+  type: StigmaType;
+  headline: string;
+  effectSummary: string;
+}
 
 export interface PlayerProfile {
   id: string;
@@ -277,21 +353,16 @@ export interface BuyListingResponse {
 }
 
 export interface GameEngineConfig {
-  baseHp: number;
-  hpPerVit: number;
-  strAttackFactor: number;
-  agiSwiftAttackFactor: number;
-  agiDodgePerPoint: number;
-  wisSkillPotencyPerPoint: number;
-  vitGuardArmorFactor: number;
-  chaGuardFactor: number;
-  chaCounterFactor: number;
-  lukCritPerPoint: number;
-  lukCritMultiplier: number;
+  baseWil: number;
+  hpPerWil: number;
+  pwrAttackFactor: number;
+  shdBlockFactor: number;
+  guiTrapFactor: number;
   fleeBaseChance: number;
-  fleeAgiFactor: number;
-  fleeLukFactor: number;
-  fleeChaFactor: number;
+  fleeGuiFactor: number;
+  startingStamina: number;
+  maxStamina: number;
+  staminaRegenPerTurn: number;
   xpPerLevel: number;
   statPointsPerLevel: number;
   skillXpPerUse: number;
@@ -323,7 +394,7 @@ export interface GlobalSystemEvent {
   effectType: SystemEventEffectType;
   durationHours: number;
   pvmCoinMultiplier?: number;
-  vitPercentBonus?: number;
+  wilPercentBonus?: number;
   createdAt: string;
   expiresAt: string;
 }
@@ -342,7 +413,7 @@ export interface SystemOverrideConfig {
   hideCardText: boolean;
   fakeEnemyHp: number | null;
   fakeEnemyMaxHp: number | null;
-  fakeEnemyStr: number | null;
+  fakeEnemyPwr: number | null;
   coinMultiplier: number;
   xpMultiplier: number;
   taxRatePct: number;
@@ -507,6 +578,8 @@ export interface MatchStoryTelemetry {
   attacksUsed: number;
   cursedCardsPlayed: number;
   scenarioTriggered: boolean;
+  trapReversals?: number;
+  oneWillRemainingWin?: boolean;
 }
 
 export interface GrantedFragmentRecord {
@@ -526,4 +599,3 @@ export interface StoryState {
   unlockedGiantStoryIds: string[];
   recentGrants: GrantedFragmentRecord[];
 }
-

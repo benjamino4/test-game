@@ -4,6 +4,7 @@ import {
   HIDDEN_SCENARIO_ARENAS,
   PVM_BAD_OMEN_ARENAS,
 } from '../data/arenas';
+import { calculateMaxWil } from '../data/characters';
 import { MONSTER_ROSTER } from '../data/monsters';
 import {
   createMonsterFighterCharacter,
@@ -23,14 +24,11 @@ test('arena pool defines 5 Hidden Scenario backgrounds and 5 PVM Bad Omen backgr
   assert.equal(PVM_BAD_OMEN_ARENAS.length, 5);
   assert.equal(MONSTER_ROSTER.length, 5);
 
-  // Every monster maps cleanly to one distinct Bad Omen arena
   const omenIds = new Set(MONSTER_ROSTER.map((m) => getMonsterBadOmenArena(m).id));
   assert.equal(omenIds.size, 5);
 });
 
-import { calculateMaxHpFromVit } from '../data/characters';
-
-test('Legendary and Mythic monsters hide stats and HP as ??, while lower tiers reveal stats', () => {
+test('Legendary and Mythic monsters hide stats and WILL as ??, while lower tiers reveal stats', () => {
   const common = MONSTER_ROSTER.find((m) => m.tier === 'Common')!;
   const rare = MONSTER_ROSTER.find((m) => m.tier === 'Rare')!;
   const epic = MONSTER_ROSTER.find((m) => m.tier === 'Epic')!;
@@ -43,12 +41,12 @@ test('Legendary and Mythic monsters hide stats and HP as ??, while lower tiers r
   assert.equal(shouldHideMonsterInfo(legendary.character), true);
   assert.equal(shouldHideMonsterInfo(mythic.character), true);
 
-  assert.equal(formatCharacterStatReadout(legendary.character.maxVit, legendary.character), '??');
-  assert.equal(formatCharacterStatReadout(mythic.character.stats.str, mythic.character), '??');
-  assert.equal(formatCharacterStatReadout(epic.character.stats.str, epic.character), String(epic.character.stats.str));
+  assert.equal(formatCharacterStatReadout(legendary.character.maxWil, legendary.character), '??');
+  assert.equal(formatCharacterStatReadout(mythic.character.stats.pwr, mythic.character), '??');
+  assert.equal(formatCharacterStatReadout(epic.character.stats.pwr, epic.character), String(epic.character.stats.pwr));
 
   for (const monster of MONSTER_ROSTER) {
-    assert.equal(monster.character.maxVit, calculateMaxHpFromVit(monster.character.stats.vit));
+    assert.equal(monster.character.maxWil, calculateMaxWil(monster.character.stats.wil));
   }
 });
 
@@ -61,7 +59,6 @@ test('monster encounter rates make intensive monsters rare, but not too rare', (
     Mythic: 0,
   };
 
-  // Deterministic evenly spaced sampler across [0, 1)
   const samples = 1000;
   for (let i = 0; i < samples; i += 1) {
     const m = rollMonsterEncounter(() => (i + 0.5) / samples);
@@ -86,7 +83,6 @@ test('exclusive monster skills are never in the Skill Card Pack pool and scale w
 });
 
 test('evaluateHiddenScenarioTrigger shifts the battle arena mid-fight when conditions are met', () => {
-  // Turn 1 with full HP should not trigger immediately
   const early = evaluateHiddenScenarioTrigger({
     turnNumber: 1,
     playerHpPct: 100,
@@ -97,7 +93,6 @@ test('evaluateHiddenScenarioTrigger shifts the battle arena mid-fight when condi
   });
   assert.equal(early, null);
 
-  // Turn 3 or low HP triggers one of the 5 Hidden Scenario backgrounds automatically
   const triggered = evaluateHiddenScenarioTrigger({
     turnNumber: 3,
     playerHpPct: 62,
@@ -109,7 +104,6 @@ test('evaluateHiddenScenarioTrigger shifts the battle arena mid-fight when condi
   assert.ok(triggered !== null);
   assert.equal(triggered?.kind, 'scenario');
 
-  // Subsequent trigger picks a different unused scenario
   const secondTrigger = evaluateHiddenScenarioTrigger({
     turnNumber: 4,
     playerHpPct: 45,
@@ -151,6 +145,6 @@ test('rollMonsterSkillDrop grants unowned exclusive monster skill when lucky and
   assert.ok(wyrmReward.xpAwarded > commonReward.xpAwarded);
 
   const fighter = createMonsterFighterCharacter(wyrm);
-  assert.equal(fighter.currentVit, fighter.maxVit);
+  assert.equal(fighter.currentWil, fighter.maxWil);
   assert.equal(fighter.hideStats, true);
 });

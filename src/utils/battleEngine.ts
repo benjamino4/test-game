@@ -4,9 +4,14 @@ import {
   GameUiConfig,
   PlayerStats,
   SkillCardData,
+  SkillSlotRole,
+  StigmaDefinition,
+  StigmaId,
   SystemOverrideConfig,
+  TriggeredStigmaEvent,
 } from '../types';
 import { executeCardScript } from './scriptEngine';
+import { evaluateCombatStigmaTrigger } from './stigmaSystem';
 
 export const DEFAULT_SYSTEM_OVERRIDE: SystemOverrideConfig = {
   playerHitRate: 100,
@@ -20,7 +25,7 @@ export const DEFAULT_SYSTEM_OVERRIDE: SystemOverrideConfig = {
   hideCardText: false,
   fakeEnemyHp: null,
   fakeEnemyMaxHp: null,
-  fakeEnemyStr: null,
+  fakeEnemyPwr: null,
   coinMultiplier: 1,
   xpMultiplier: 1,
   taxRatePct: 5,
@@ -29,9 +34,10 @@ export const DEFAULT_SYSTEM_OVERRIDE: SystemOverrideConfig = {
 };
 
 export function mergeSystemOverride(
-  partial?: Partial<SystemOverrideConfig> | null
+  partial?: (Partial<SystemOverrideConfig> & { fakeEnemyStr?: number | null }) | null
 ): SystemOverrideConfig {
   if (!partial) return { ...DEFAULT_SYSTEM_OVERRIDE };
+  const rawFakePwr = partial.fakeEnemyPwr ?? partial.fakeEnemyStr;
   return {
     ...DEFAULT_SYSTEM_OVERRIDE,
     ...partial,
@@ -72,9 +78,9 @@ export function mergeSystemOverride(
       typeof partial.fakeEnemyMaxHp === 'number' && Number.isFinite(partial.fakeEnemyMaxHp)
         ? Math.max(1, Math.round(partial.fakeEnemyMaxHp))
         : null,
-    fakeEnemyStr:
-      typeof partial.fakeEnemyStr === 'number' && Number.isFinite(partial.fakeEnemyStr)
-        ? Math.max(0, Math.round(partial.fakeEnemyStr))
+    fakeEnemyPwr:
+      typeof rawFakePwr === 'number' && Number.isFinite(rawFakePwr)
+        ? Math.max(0, Math.round(rawFakePwr))
         : null,
     coinMultiplier:
       typeof partial.coinMultiplier === 'number' && Number.isFinite(partial.coinMultiplier)
@@ -102,30 +108,25 @@ export function mergeSystemOverride(
 }
 
 export const DEFAULT_ENGINE_CONFIG: GameEngineConfig = {
-  baseHp: 0,
-  hpPerVit: 1,
-  strAttackFactor: 0.14,
-  agiSwiftAttackFactor: 0.06,
-  agiDodgePerPoint: 0.008,
-  wisSkillPotencyPerPoint: 0.025,
-  vitGuardArmorFactor: 0.12,
-  chaGuardFactor: 0.1,
-  chaCounterFactor: 0.08,
-  lukCritPerPoint: 0.012,
-  lukCritMultiplier: 1.5,
-  fleeBaseChance: 0.32,
-  fleeAgiFactor: 0.022,
-  fleeLukFactor: 0.012,
-  fleeChaFactor: 0.01,
+  baseWil: 0,
+  hpPerWil: 1,
+  pwrAttackFactor: 1,
+  shdBlockFactor: 1,
+  guiTrapFactor: 0.45,
+  fleeBaseChance: 0.45,
+  fleeGuiFactor: 0.045,
+  startingStamina: 3,
+  maxStamina: 5,
+  staminaRegenPerTurn: 1,
   xpPerLevel: 100,
-  statPointsPerLevel: 5,
+  statPointsPerLevel: 4,
   skillXpPerUse: 35,
   skillXpPerBattle: 25,
   skillXpPerLevel: 100,
   marketFeeRate: 0.05,
   coinRewardMultiplier: 1,
   xpRewardMultiplier: 1,
-  customStatPool: 78,
+  customStatPool: 52,
 };
 
 export const DEFAULT_UI_CONFIG: GameUiConfig = {
@@ -140,33 +141,50 @@ export const DEFAULT_UI_CONFIG: GameUiConfig = {
 };
 
 export function mergeEngineConfig(
-  partial?: Partial<GameEngineConfig> | null
+  partial?: (Partial<GameEngineConfig> & { baseHp?: number; hpPerVit?: number }) | null
 ): GameEngineConfig {
   if (!partial) return DEFAULT_ENGINE_CONFIG;
-  return {
+  const numericEntries = Object.entries(partial).filter(
+    ([k, v]) => k in DEFAULT_ENGINE_CONFIG && typeof v === 'number' && Number.isFinite(v)
+  );
+  const merged = {
     ...DEFAULT_ENGINE_CONFIG,
-    ...Object.fromEntries(
-      Object.entries(partial).filter(
-        ([, v]) => typeof v === 'number' && Number.isFinite(v)
-      )
-    ),
+    ...Object.fromEntries(numericEntries),
   } as GameEngineConfig;
+  if (typeof partial.baseHp === 'number' && typeof partial.baseWil !== 'number') {
+    merged.baseWil = Math.max(0, Math.round(partial.baseHp));
+  }
+  if (typeof partial.hpPerVit === 'number' && typeof partial.hpPerWil !== 'number') {
+    merged.hpPerWil = Math.max(0.5, partial.hpPerVit);
+  }
+  return merged;
 }
 
-export function computeMaxHp(
-  vit: number,
+export function computeMaxWil(
+  wil: number,
   engineConfig: GameEngineConfig = DEFAULT_ENGINE_CONFIG
 ): number {
-  const safeVit = Number.isFinite(vit) ? Math.max(0, Math.round(vit)) : 10;
+  const safeWil = Number.isFinite(wil) ? Math.max(0, Math.round(wil)) : 10;
   return Math.max(
     1,
-    Math.round(engineConfig.baseHp + safeVit * engineConfig.hpPerVit)
+    Math.round((engineConfig.baseWil ?? 0) + safeWil * (engineConfig.hpPerWil ?? 1))
   );
 }
 
-function getCombatScaleRatio(engine: GameEngineConfig): number {
-  const refMaxHp = Math.max(10, engine.baseHp + 10 * engine.hpPerVit);
-  return Math.min(2, Math.max(0.24, refMaxHp / 40));
+/** Backwards-compatible alias */
+export const computeMaxHp = computeMaxWil;
+
+export function getSkillSlotRole(
+  skill: SkillCardData | null | undefined
+): SkillSlotRole {
+  if (!skill) return 'equip';
+  if (skill.slotRole === 'trap' || skill.slotRole === 'equip') {
+    return skill.slotRole;
+  }
+  if (skill.forgeType === 'TRAP' || skill.type === 'guard') {
+    return 'trap';
+  }
+  return 'equip';
 }
 
 export function computePvmRetreatPenalty(
@@ -194,13 +212,10 @@ export function computePvmRetreatPenalty(
 }
 
 export interface CombatStatsPreview {
-  maxHp: number;
-  baseAttack: number;
-  guardArmor: number;
-  guardCounter: number;
-  dodgeChance: number;
-  critChance: number;
-  skillPotencyPct: number;
+  maxWil: number;
+  clashPower: number;
+  shieldPower: number;
+  trapPotency: number;
   fleeChance: number;
 }
 
@@ -208,50 +223,20 @@ export function computeCombatStatsPreview(
   stats: PlayerStats,
   engine: GameEngineConfig = DEFAULT_ENGINE_CONFIG
 ): CombatStatsPreview {
-  const maxHp = computeMaxHp(stats.vit, engine);
-  const baseAttack = Math.max(
-    1,
-    Math.round(
-      stats.str * engine.strAttackFactor + stats.agi * engine.agiSwiftAttackFactor
-    )
-  );
-  const guardArmor = Math.max(
-    1,
-    Math.round(
-      stats.vit * engine.vitGuardArmorFactor + stats.cha * engine.chaGuardFactor
-    )
-  );
-  const guardCounter = Math.max(0, Math.round(stats.cha * engine.chaCounterFactor));
-  const dodgeChance = Math.min(
-    0.45,
-    Math.max(0.03, stats.agi * engine.agiDodgePerPoint)
-  );
-  const critChance = Math.min(
-    0.65,
-    Math.max(0.05, stats.luk * engine.lukCritPerPoint)
-  );
-  const skillPotencyPct = Math.round(
-    stats.wis * engine.wisSkillPotencyPerPoint * 100
-  );
+  const maxWil = computeMaxWil(stats.wil, engine);
+  const clashPower = Math.max(1, Math.round(stats.pwr * (engine.pwrAttackFactor ?? 1)));
+  const shieldPower = Math.max(1, Math.round(stats.shd * (engine.shdBlockFactor ?? 1)));
+  const trapPotency = Math.max(2, Math.round(stats.gui * (engine.guiTrapFactor ?? 0.45)));
   const fleeChance = Math.min(
-    0.92,
-    Math.max(
-      0.15,
-      engine.fleeBaseChance +
-        stats.agi * engine.fleeAgiFactor +
-        stats.luk * engine.fleeLukFactor +
-        stats.cha * engine.fleeChaFactor
-    )
+    0.95,
+    Math.max(0.15, (engine.fleeBaseChance ?? 0.45) + (stats.gui - 10) * (engine.fleeGuiFactor ?? 0.045))
   );
 
   return {
-    maxHp,
-    baseAttack,
-    guardArmor,
-    guardCounter,
-    dodgeChance,
-    critChance,
-    skillPotencyPct,
+    maxWil,
+    clashPower,
+    shieldPower,
+    trapPotency,
     fleeChance,
   };
 }
@@ -261,75 +246,49 @@ export function computeFleeSuccessChance(
   opponentStats: PlayerStats,
   engine: GameEngineConfig = DEFAULT_ENGINE_CONFIG
 ): number {
+  const guiDelta = playerStats.gui - opponentStats.gui;
   const raw =
-    engine.fleeBaseChance +
-    (playerStats.agi - opponentStats.agi * 0.45) * engine.fleeAgiFactor +
-    playerStats.luk * engine.fleeLukFactor +
-    playerStats.cha * engine.fleeChaFactor;
-  return Math.min(0.92, Math.max(0.15, Number(raw.toFixed(4))));
+    (engine.fleeBaseChance ?? 0.45) +
+    guiDelta * (engine.fleeGuiFactor ?? 0.045);
+  return Math.min(0.96, Math.max(0.15, Number(raw.toFixed(4))));
 }
 
-function getAmplifiedSkillAttackBonus(
-  skill: SkillCardData | null,
-  stats: PlayerStats,
-  engine: GameEngineConfig
-): number {
-  if (!skill) return 0;
-  if (skill.scriptLogic && !skill.bonusDamage && !skill.summonDamage) {
-    return 0;
-  }
-  const wisMult = 1 + stats.wis * engine.wisSkillPotencyPerPoint;
-  const scale = getCombatScaleRatio(engine);
-  const summonAttack =
-    skill.forgeType === 'SUMMON' || (skill.summonDamage ?? 0) > 0
-      ? Math.round((skill.summonDamage ?? 0) * 0.65)
+function getEquipPowerBonus(card: SkillCardData | null): number {
+  if (!card || getSkillSlotRole(card) !== 'equip') return 0;
+  if (card.scriptLogic && !card.bonusDamage && !card.summonDamage) return 0;
+  const summonAtk =
+    card.forgeType === 'SUMMON' || (card.summonDamage ?? 0) > 0
+      ? Math.round((card.summonDamage ?? 0) * 0.6)
       : 0;
-  if (skill.isCursed) {
-    return Math.max(
-      1,
-      Math.round(((skill.bonusDamage ?? 0) + summonAttack) * scale * wisMult)
-    );
+  if (card.type === 'attack') {
+    return Math.max(1, Math.round((card.bonusDamage ?? 5) + summonAtk));
   }
-  if (skill.type === 'attack') {
-    return Math.max(
-      1,
-      Math.round(((skill.bonusDamage ?? 5) + summonAttack) * scale * wisMult)
-    );
+  if (card.type === 'utility') {
+    return Math.max(1, Math.round((card.bonusDamage ?? 4) + summonAtk));
   }
-  if (skill.type === 'utility') {
-    return Math.max(
-      1,
-      Math.round(((skill.bonusDamage ?? 4) + summonAttack) * scale * wisMult)
-    );
-  }
-  return summonAttack > 0
-    ? Math.max(1, Math.round(summonAttack * scale * wisMult))
-    : 0;
+  return summonAtk;
 }
 
-function getAmplifiedSkillGuardBonus(
-  skill: SkillCardData | null,
-  stats: PlayerStats,
+function getEquipShieldBonus(card: SkillCardData | null): number {
+  if (!card || getSkillSlotRole(card) !== 'equip') return 0;
+  const summonShd =
+    (card.summonHp ?? 0) > 0 ? Math.round((card.summonHp ?? 0) * 0.45) : 0;
+  return (card.bonusBlock ?? 0) + summonShd;
+}
+
+function computeTrapCounterDamage(
+  trapCard: SkillCardData | null,
+  trapperGui: number,
   engine: GameEngineConfig
 ): number {
-  if (!skill) return 0;
-  const wisMult = 1 + stats.wis * engine.wisSkillPotencyPerPoint;
-  const scale = getCombatScaleRatio(engine);
-  const summonWard =
-    (skill.summonHp ?? 0) > 0 ? Math.round((skill.summonHp ?? 0) * 0.45) : 0;
-  if (skill.isCursed && (skill.bonusBlock ?? 0) > 0) {
-    return Math.max(
-      1,
-      Math.round(((skill.bonusBlock ?? 0) + summonWard) * scale * wisMult)
-    );
-  }
-  if (skill.type === 'guard') {
-    return Math.max(
-      1,
-      Math.round(((skill.bonusBlock ?? 6) + summonWard) * scale * wisMult)
-    );
-  }
-  return summonWard > 0 ? Math.max(1, Math.round(summonWard * scale * wisMult)) : 0;
+  if (!trapCard) return 0;
+  const baseCardValue = trapCard.bonusBlock ?? trapCard.bonusDamage ?? 5;
+  const singleTrap = Math.max(
+    2,
+    Math.round(trapperGui * (engine.guiTrapFactor ?? 0.45) * 0.45 + baseCardValue * 0.5)
+  );
+  // Prompt rule: Guile beats Power -> negates attack & deals 2x damage to attacker
+  return singleTrap * 2;
 }
 
 export interface CombatTurnInput {
@@ -337,12 +296,24 @@ export interface CombatTurnInput {
   opponentAction: 'ATTACK' | 'GUARD';
   playerStats: PlayerStats;
   opponentStats: PlayerStats;
-  playerSkill: SkillCardData | null;
-  opponentSkill: SkillCardData | null;
-  playerCurrentHp: number;
-  playerMaxHp: number;
-  opponentCurrentHp: number;
-  opponentMaxHp: number;
+  /** Optional single legacy skill field (auto-routed by slotRole) */
+  playerSkill?: SkillCardData | null;
+  opponentSkill?: SkillCardData | null;
+  /** Explicit Dual Skill Slots (Part 2) */
+  playerEquipCard?: SkillCardData | null;
+  playerTrapCard?: SkillCardData | null;
+  opponentEquipCard?: SkillCardData | null;
+  opponentTrapCard?: SkillCardData | null;
+  playerCurrentWil: number;
+  playerMaxWil: number;
+  opponentCurrentWil: number;
+  opponentMaxWil: number;
+  playerStamina?: number;
+  opponentStamina?: number;
+  playerEquippedStigmas?: StigmaDefinition[];
+  opponentEquippedStigmas?: StigmaDefinition[];
+  playerConsumedStigmas?: StigmaId[];
+  opponentConsumedStigmas?: StigmaId[];
   engineConfig?: GameEngineConfig;
   systemOverride?: Partial<SystemOverrideConfig> | null;
   opponentStunned?: boolean;
@@ -357,8 +328,6 @@ export interface CombatTurnResult {
   dmgToPlayer: number;
   playerCrit: boolean;
   opponentCrit: boolean;
-  playerDodged: boolean;
-  opponentDodged: boolean;
   playerMissed: boolean;
   playerHealed: number;
   opponentHealed: number;
@@ -370,10 +339,24 @@ export interface CombatTurnResult {
   burnAppliedToOpponent: number;
   stunAppliedToOpponent: boolean;
   summonSpawned: { hp: number; dmg: number } | null;
+  playerEquipBuffs: Partial<PlayerStats>;
+  playerEquipActivated: boolean;
+  opponentEquipActivated: boolean;
+  playerTrapTriggered: boolean;
+  opponentTrapTriggered: boolean;
+  trapFailedVsShield: 'player' | 'opponent' | null;
+  staminaStolenBy: 'player' | 'opponent' | null;
+  playerShieldShattered: boolean;
+  opponentShieldShattered: boolean;
+  nextPlayerStamina: number;
+  nextOpponentStamina: number;
+  activatedStigmas: TriggeredStigmaEvent[];
+  stigmaStatBoostsPlayer: Partial<PlayerStats>;
+  stigmaStatBoostsOpponent: Partial<PlayerStats>;
   playerStatBuffs: Partial<PlayerStats>;
   scriptNotes: string[];
-  nextPlayerHp: number;
-  nextOpponentHp: number;
+  nextPlayerWil: number;
+  nextOpponentWil: number;
   playerPopText: string;
   playerPopTone: 'damage' | 'block';
   opponentPopText: string;
@@ -390,157 +373,161 @@ export function resolveCombatTurn(input: CombatTurnInput): CombatTurnResult {
       ? Math.max(0.5, Math.min(2.5, input.scenarioDamageMultiplier))
       : 1;
 
-  const playerScript = input.playerSkill?.scriptLogic
-    ? executeCardScript(input.playerSkill.scriptLogic, {
-        selfHp: input.playerCurrentHp,
-        selfMaxHp: input.playerMaxHp,
-        enemyHp: input.opponentCurrentHp,
-        enemyMaxHp: input.opponentMaxHp,
+  // Route legacy single-skill inputs cleanly into Dual Slots when explicit slots aren't passed
+  let playerEquipCard = input.playerEquipCard ?? null;
+  let playerTrapCard = input.playerTrapCard ?? null;
+  if (!playerEquipCard && !playerTrapCard && input.playerSkill) {
+    if (getSkillSlotRole(input.playerSkill) === 'trap') {
+      playerTrapCard = input.playerSkill;
+    } else {
+      playerEquipCard = input.playerSkill;
+    }
+  }
+
+  let opponentEquipCard = input.opponentEquipCard ?? null;
+  let opponentTrapCard = input.opponentTrapCard ?? null;
+  if (!opponentEquipCard && !opponentTrapCard && input.opponentSkill) {
+    if (getSkillSlotRole(input.opponentSkill) === 'trap') {
+      opponentTrapCard = input.opponentSkill;
+    } else {
+      opponentEquipCard = input.opponentSkill;
+    }
+  }
+
+  const maxStam = engine.maxStamina ?? 5;
+  let nextPlayerStamina = Math.max(
+    0,
+    Math.min(maxStam, input.playerStamina ?? engine.startingStamina ?? 3)
+  );
+  let nextOpponentStamina = Math.max(
+    0,
+    Math.min(maxStam, input.opponentStamina ?? engine.startingStamina ?? 3)
+  );
+
+  const playerScript = playerEquipCard?.scriptLogic
+    ? executeCardScript(playerEquipCard.scriptLogic, {
+        selfHp: input.playerCurrentWil,
+        selfMaxHp: input.playerMaxWil,
+        enemyHp: input.opponentCurrentWil,
+        enemyMaxHp: input.opponentMaxWil,
+      })
+    : null;
+
+  const trapScript = playerTrapCard?.scriptLogic
+    ? executeCardScript(playerTrapCard.scriptLogic, {
+        selfHp: input.playerCurrentWil,
+        selfMaxHp: input.playerMaxWil,
+        enemyHp: input.opponentCurrentWil,
+        enemyMaxHp: input.opponentMaxWil,
       })
     : null;
 
   const opponentScript =
-    !input.opponentStunned && input.opponentSkill?.scriptLogic
-      ? executeCardScript(input.opponentSkill.scriptLogic, {
-          selfHp: input.opponentCurrentHp,
-          selfMaxHp: input.opponentMaxHp,
-          enemyHp: input.playerCurrentHp,
-          enemyMaxHp: input.playerMaxHp,
+    !input.opponentStunned && opponentEquipCard?.scriptLogic
+      ? executeCardScript(opponentEquipCard.scriptLogic, {
+          selfHp: input.opponentCurrentWil,
+          selfMaxHp: input.opponentMaxWil,
+          enemyHp: input.playerCurrentWil,
+          enemyMaxHp: input.playerMaxWil,
         })
       : null;
 
-  const effectivePlayerStats: PlayerStats = {
-    ...input.playerStats,
-    str: input.playerStats.str + (playerScript?.statBuffs.str ?? 0),
-    agi: input.playerStats.agi + (playerScript?.statBuffs.agi ?? 0),
-    wis: input.playerStats.wis + (playerScript?.statBuffs.wis ?? 0),
-    vit: input.playerStats.vit + (playerScript?.statBuffs.vit ?? 0),
+  // Equip Cards temporarily boost stats for this clash
+  const playerEquipBuffs: Partial<PlayerStats> = {
+    pwr:
+      getEquipPowerBonus(playerEquipCard) +
+      (playerScript?.statBuffs.pwr ?? 0) +
+      (trapScript?.statBuffs.pwr ?? 0),
+    shd:
+      getEquipShieldBonus(playerEquipCard) +
+      (playerScript?.statBuffs.shd ?? 0) +
+      (trapScript?.statBuffs.shd ?? 0),
+    gui:
+      (playerScript?.statBuffs.gui ?? 0) + (trapScript?.statBuffs.gui ?? 0),
+    wil:
+      (playerScript?.statBuffs.wil ?? 0) + (trapScript?.statBuffs.wil ?? 0),
   };
 
-  const pPreview = computeCombatStatsPreview(effectivePlayerStats, engine);
-  const oPreview = computeCombatStatsPreview(input.opponentStats, engine);
+  const oppEquipPwr =
+    getEquipPowerBonus(opponentEquipCard) + (opponentScript?.statBuffs.pwr ?? 0);
+  const oppEquipShd =
+    getEquipShieldBonus(opponentEquipCard) + (opponentScript?.statBuffs.shd ?? 0);
+  const oppEquipGui = opponentScript?.statBuffs.gui ?? 0;
 
-  const effectivePlayerCritChance =
-    override.critChancePct !== null
-      ? Math.max(0, Math.min(1, override.critChancePct / 100))
-      : pPreview.critChance;
-  const effectivePlayerDodgeChance =
-    override.dodgeChancePct !== null
-      ? Math.max(0, Math.min(1, override.dodgeChancePct / 100))
-      : pPreview.dodgeChance;
-  const effectiveCritMult =
-    override.critMultiplier !== DEFAULT_SYSTEM_OVERRIDE.critMultiplier
-      ? override.critMultiplier
-      : engine.lukCritMultiplier;
-
-  const pAtkSkillBonus = getAmplifiedSkillAttackBonus(
-    input.playerSkill,
-    effectivePlayerStats,
-    engine
-  );
-  const pGuardSkillBonus = getAmplifiedSkillGuardBonus(
-    input.playerSkill,
-    effectivePlayerStats,
-    engine
-  );
-  const oAtkSkillBonus = getAmplifiedSkillAttackBonus(
-    input.opponentSkill,
-    input.opponentStats,
-    engine
-  );
-  const oGuardSkillBonus = getAmplifiedSkillGuardBonus(
-    input.opponentSkill,
-    input.opponentStats,
-    engine
-  );
-
-  const vitDefRatio = 0.04 * (getCombatScaleRatio(engine) / 0.25);
-  const playerRawAttack = Math.max(
+  const effPlayerPwr = Math.max(
     1,
-    Math.round(
-      (pPreview.baseAttack +
-        pAtkSkillBonus -
-        input.opponentStats.vit * vitDefRatio) *
-        scenarioMult
-    )
+    Math.round((input.playerStats.pwr + (playerEquipBuffs.pwr ?? 0)) * (engine.pwrAttackFactor ?? 1) * scenarioMult)
   );
-  const oppRawAttack = Math.max(
-    1,
-    Math.round(
-      (oPreview.baseAttack +
-        oAtkSkillBonus -
-        effectivePlayerStats.vit * vitDefRatio) *
-        scenarioMult
-    )
+  const effPlayerShd = Math.max(
+    0,
+    Math.round((input.playerStats.shd + (playerEquipBuffs.shd ?? 0)) * (engine.shdBlockFactor ?? 1))
   );
+  const effPlayerGui = Math.max(1, input.playerStats.gui + (playerEquipBuffs.gui ?? 0));
 
-  // Cursed Card Unique Effects + Recoil Penalties (WIS cushions self-recoil)
+  const effOppPwr = Math.max(
+    1,
+    Math.round((input.opponentStats.pwr + oppEquipPwr) * (engine.pwrAttackFactor ?? 1) * scenarioMult)
+  );
+  const effOppShd = Math.max(
+    0,
+    Math.round((input.opponentStats.shd + oppEquipShd) * (engine.shdBlockFactor ?? 1))
+  );
+  const effOppGui = Math.max(1, input.opponentStats.gui + oppEquipGui);
+
+  // Cursed Card Penalties & Unique Modifiers
   let cursedRecoilDamage = 0;
   let cursedSummary: string | null = null;
-  let cursedPierceAllGuard = Boolean(input.playerSkill?.bypassGuard);
+  let cursedPierceAllGuard = Boolean(playerEquipCard?.bypassGuard);
   let cursedLifestealRatio = 0;
   let cursedReflectRatio = 0;
-  let cursedForcedCritMult: number | null = null;
   let cursedVulnerabilityMult = 1;
 
-  if (input.playerSkill?.isCursed) {
-    const wisCushion = effectivePlayerStats.wis * 0.04;
-    const minRecoil = Math.max(1, Math.round(input.playerMaxHp * 0.1));
-    switch (input.playerSkill.curseEffectId) {
+  const cursedCard = playerEquipCard?.isCursed
+    ? playerEquipCard
+    : playerTrapCard?.isCursed
+      ? playerTrapCard
+      : null;
+
+  if (cursedCard) {
+    const minRecoil = Math.max(1, Math.round(input.playerMaxWil * 0.1));
+    switch (cursedCard.curseEffectId) {
       case 'blood_pact':
         cursedPierceAllGuard = true;
-        cursedRecoilDamage = Math.max(
-          minRecoil,
-          Math.round(input.playerMaxHp * 0.18 - wisCushion)
-        );
-        cursedSummary = `Crimson Pact pierced defenses (-${cursedRecoilDamage} HP recoil)`;
+        cursedRecoilDamage = Math.max(minRecoil, Math.round(input.playerMaxWil * 0.16));
+        cursedSummary = `Crimson Pact pierced defenses (-${cursedRecoilDamage} WIL recoil)`;
         break;
       case 'abyssal_reflect':
         cursedReflectRatio = 0.65;
-        cursedRecoilDamage = Math.max(
-          1,
-          Math.round(input.playerMaxHp * 0.12 - wisCushion * 0.5)
-        );
-        cursedSummary = `Abyssal Mirror reflected strike (-${cursedRecoilDamage} HP bleed)`;
+        cursedRecoilDamage = Math.max(1, Math.round(input.playerMaxWil * 0.12));
+        cursedSummary = `Abyssal Mirror cursed clash (-${cursedRecoilDamage} WIL bleed)`;
         break;
       case 'soul_siphon':
-        cursedLifestealRatio = 0.55;
-        cursedRecoilDamage = Math.max(
-          1,
-          Math.round(input.playerMaxHp * 0.12 - wisCushion * 0.6)
-        );
-        cursedSummary = `Soul Siphon drained target (-${cursedRecoilDamage} HP cost)`;
+        cursedLifestealRatio = 0.5;
+        cursedRecoilDamage = Math.max(1, Math.round(input.playerMaxWil * 0.11));
+        cursedSummary = `Soul Siphon drained target (-${cursedRecoilDamage} WIL cost)`;
         break;
       case 'void_gamble':
-        cursedForcedCritMult = Math.max(effectiveCritMult, 2.15);
-        cursedVulnerabilityMult = 1.45;
-        cursedRecoilDamage = Math.max(
-          1,
-          Math.round(input.playerMaxHp * 0.1 - wisCushion * 0.4)
-        );
-        cursedSummary = `Void Gamble surged Crit (-${cursedRecoilDamage} HP burn)`;
+        cursedVulnerabilityMult = 1.25;
+        cursedRecoilDamage = Math.max(1, Math.round(input.playerMaxWil * 0.1));
+        cursedSummary = `Void Gamble surged power (-${cursedRecoilDamage} WIL burn)`;
         break;
       default:
-        cursedRecoilDamage = Math.max(1, Math.round(input.playerMaxHp * 0.12));
-        cursedSummary = `Curse backlash (-${cursedRecoilDamage} HP)`;
+        cursedRecoilDamage = Math.max(1, Math.round(input.playerMaxWil * 0.12));
+        cursedSummary = `Curse backlash (-${cursedRecoilDamage} WIL)`;
         break;
     }
   }
 
-  // Handle FLEE Action
+  // Handle FLEE Action (Part 3: governed by higher GUILE)
   const fleeChance = computeFleeSuccessChance(
-    effectivePlayerStats,
-    input.opponentStats,
+    { ...input.playerStats, gui: effPlayerGui },
+    { ...input.opponentStats, gui: effOppGui },
     engine
   );
   if (input.playerAction === 'FLEE') {
-    const fleeRoll = rng();
-    const fled = fleeRoll <= fleeChance;
+    const fled = rng() <= fleeChance;
     if (fled) {
-      const hpAfterRecoil = Math.max(
-        1,
-        input.playerCurrentHp - cursedRecoilDamage
-      );
+      const wilAfterRecoil = Math.max(1, input.playerCurrentWil - cursedRecoilDamage);
       return {
         fled: true,
         fleeChance,
@@ -548,53 +535,54 @@ export function resolveCombatTurn(input: CombatTurnInput): CombatTurnResult {
         dmgToPlayer: cursedRecoilDamage,
         playerCrit: false,
         opponentCrit: false,
-        playerDodged: false,
-        opponentDodged: false,
         playerMissed: false,
         playerHealed: 0,
         opponentHealed: 0,
         cursedRecoilDamage,
-        cursedSummary: cursedSummary ?? 'Escaped safely from combat!',
+        cursedSummary: cursedSummary ?? 'Outmaneuvered enemy via Guile!',
         reflectedDamage: 0,
         drawCardsCount: 0,
         opponentDiscardCount: 0,
         burnAppliedToOpponent: 0,
         stunAppliedToOpponent: false,
         summonSpawned: null,
-        playerStatBuffs: {},
+        playerEquipBuffs,
+        playerEquipActivated: Boolean(playerEquipCard),
+        opponentEquipActivated: Boolean(opponentEquipCard),
+        playerTrapTriggered: false,
+        opponentTrapTriggered: false,
+        trapFailedVsShield: null,
+        staminaStolenBy: null,
+        playerShieldShattered: false,
+        opponentShieldShattered: false,
+        nextPlayerStamina,
+        nextOpponentStamina,
+        activatedStigmas: [],
+        stigmaStatBoostsPlayer: {},
+        stigmaStatBoostsOpponent: {},
+        playerStatBuffs: playerEquipBuffs,
         scriptNotes: [],
-        nextPlayerHp: hpAfterRecoil,
-        nextOpponentHp: input.opponentCurrentHp,
+        nextPlayerWil: wilAfterRecoil,
+        nextOpponentWil: input.opponentCurrentWil,
         playerPopText: 'ESCAPED!',
         playerPopTone: 'block',
-        opponentPopText: 'DISENGAGED',
+        opponentPopText: 'OUTWIT',
         opponentPopTone: 'block',
       };
     }
 
-    let caughtDmg = 0;
-    let oppCrit = false;
-    if (!input.opponentStunned && input.opponentAction === 'ATTACK') {
-      oppCrit = rng() < oPreview.critChance;
-      caughtDmg = Math.max(
-        1,
-        Math.round(
-          oppRawAttack *
-            (oppCrit ? effectiveCritMult : 1) *
-            cursedVulnerabilityMult
-        )
-      );
-    }
-    const totalPlayerLoss = caughtDmg + cursedRecoilDamage;
+    const caughtDmg =
+      !input.opponentStunned && input.opponentAction === 'ATTACK'
+        ? Math.max(1, Math.round(effOppPwr * 0.6 * cursedVulnerabilityMult))
+        : 0;
+    const totalLoss = caughtDmg + cursedRecoilDamage;
     return {
       fled: false,
       fleeChance,
       dmgToOpponent: 0,
-      dmgToPlayer: totalPlayerLoss,
+      dmgToPlayer: totalLoss,
       playerCrit: false,
-      opponentCrit: oppCrit,
-      playerDodged: false,
-      opponentDodged: false,
+      opponentCrit: false,
       playerMissed: false,
       playerHealed: 0,
       opponentHealed: 0,
@@ -606,17 +594,30 @@ export function resolveCombatTurn(input: CombatTurnInput): CombatTurnResult {
       burnAppliedToOpponent: 0,
       stunAppliedToOpponent: false,
       summonSpawned: null,
-      playerStatBuffs: {},
+      playerEquipBuffs,
+      playerEquipActivated: Boolean(playerEquipCard),
+      opponentEquipActivated: Boolean(opponentEquipCard),
+      playerTrapTriggered: false,
+      opponentTrapTriggered: false,
+      trapFailedVsShield: null,
+      staminaStolenBy: null,
+      playerShieldShattered: false,
+      opponentShieldShattered: false,
+      nextPlayerStamina,
+      nextOpponentStamina,
+      activatedStigmas: [],
+      stigmaStatBoostsPlayer: {},
+      stigmaStatBoostsOpponent: {},
+      playerStatBuffs: playerEquipBuffs,
       scriptNotes: [],
-      nextPlayerHp: Math.max(0, input.playerCurrentHp - totalPlayerLoss),
-      nextOpponentHp: input.opponentCurrentHp,
-      playerPopText:
-        totalPlayerLoss > 0 ? `FLEE FAIL -${totalPlayerLoss}` : 'FLEE FAILED',
-      playerPopTone: totalPlayerLoss > 0 ? 'damage' : 'block',
+      nextPlayerWil: Math.max(0, input.playerCurrentWil - totalLoss),
+      nextOpponentWil: input.opponentCurrentWil,
+      playerPopText: totalLoss > 0 ? `FLEE FAIL -${totalLoss}` : 'FLEE FAILED',
+      playerPopTone: totalLoss > 0 ? 'damage' : 'block',
       opponentPopText: input.opponentStunned
         ? 'STUNNED'
         : input.opponentAction === 'GUARD'
-          ? 'BRACED'
+          ? 'GUARDED'
           : 'CAUGHT!',
       opponentPopTone: 'block',
     };
@@ -626,10 +627,14 @@ export function resolveCombatTurn(input: CombatTurnInput): CombatTurnResult {
   let dmgToPlayer = 0;
   let playerCrit = false;
   let opponentCrit = false;
-  let playerDodged = false;
-  let opponentDodged = false;
   let playerMissed = false;
   let reflectedDamage = 0;
+  let playerTrapTriggered = false;
+  let opponentTrapTriggered = false;
+  let trapFailedVsShield: 'player' | 'opponent' | null = null;
+  let staminaStolenBy: 'player' | 'opponent' | null = null;
+  let playerShieldShattered = false;
+  let opponentShieldShattered = false;
 
   const effectiveOppAction: 'ATTACK' | 'GUARD' = input.opponentStunned
     ? 'GUARD'
@@ -647,122 +652,131 @@ export function resolveCombatTurn(input: CombatTurnInput): CombatTurnResult {
     return true;
   };
 
-  if (input.playerAction === 'ATTACK' && effectiveOppAction === 'ATTACK') {
-    if (checkPlayerHits()) {
-      opponentDodged = rng() < oPreview.dodgeChance;
-      if (!opponentDodged) {
-        playerCrit =
-          Boolean(override.forcedNextCrit) ||
-          cursedForcedCritMult !== null ||
-          rng() < effectivePlayerCritChance;
-        const mult = playerCrit
-          ? cursedForcedCritMult ?? effectiveCritMult
-          : 1;
-        dmgToOpponent = Math.max(1, Math.round(playerRawAttack * mult));
-      }
-    }
+  const oppAttackNegatedByPlayerTrap =
+    Boolean(playerTrapCard) && effectiveOppAction === 'ATTACK' && !input.opponentStunned;
+  const playerAttackNegatedByOppTrap =
+    Boolean(opponentTrapCard) && input.playerAction === 'ATTACK' && !input.opponentStunned;
 
-    if (!input.opponentStunned) {
-      playerDodged = rng() < effectivePlayerDodgeChance;
-      if (!playerDodged) {
-        opponentCrit = rng() < oPreview.critChance;
-        const oppMult = opponentCrit ? effectiveCritMult : 1;
-        dmgToPlayer = Math.max(
-          1,
-          Math.round(oppRawAttack * oppMult * cursedVulnerabilityMult)
-        );
+  // STEP A: Resolve Trap triggers (GUILE vs POWER) & Trap failures (GUILE vs SHIELD)
+  if (playerTrapCard) {
+    if (effectiveOppAction === 'ATTACK' && !input.opponentStunned) {
+      playerTrapTriggered = true;
+      dmgToOpponent += computeTrapCounterDamage(playerTrapCard, effPlayerGui, engine);
+      if (cursedReflectRatio > 0) {
+        const extra = Math.max(1, Math.round(effOppPwr * cursedReflectRatio));
+        reflectedDamage += extra;
+        dmgToOpponent += extra;
+      }
+    } else if (effectiveOppAction === 'GUARD') {
+      // GUILE vs SHIELD: Traps fail against Guards & defender steals 1 Stamina
+      trapFailedVsShield = 'player';
+      staminaStolenBy = 'opponent';
+      if (nextPlayerStamina > 0) {
+        nextPlayerStamina -= 1;
+        nextOpponentStamina = Math.min(maxStam, nextOpponentStamina + 1);
       }
     }
-  } else if (
-    input.playerAction === 'ATTACK' &&
-    effectiveOppAction === 'GUARD'
-  ) {
-    if (checkPlayerHits()) {
-      opponentDodged = input.opponentStunned
-        ? false
-        : rng() < oPreview.dodgeChance * 0.5;
-      if (!opponentDodged) {
-        playerCrit =
-          Boolean(override.forcedNextCrit) ||
-          cursedForcedCritMult !== null ||
-          rng() < effectivePlayerCritChance;
-        const mult = playerCrit
-          ? cursedForcedCritMult ?? effectiveCritMult
-          : 1;
-        const strikePower = Math.round(playerRawAttack * mult);
-        if (input.opponentStunned || cursedPierceAllGuard) {
-          dmgToOpponent = strikePower;
-        } else {
-          const strPierce = Math.floor(effectivePlayerStats.str * 0.08);
-          const totalOppGuard = oPreview.guardArmor + oGuardSkillBonus;
-          dmgToOpponent = Math.max(
-            0,
-            Math.floor(strikePower * 0.55) + strPierce - totalOppGuard
-          );
+  }
+
+  if (opponentTrapCard && !input.opponentStunned) {
+    if (input.playerAction === 'ATTACK') {
+      opponentTrapTriggered = true;
+      dmgToPlayer += computeTrapCounterDamage(opponentTrapCard, effOppGui, engine);
+    } else if (input.playerAction === 'GUARD') {
+      // GUILE vs SHIELD: Opponent's Trap fails & Player steals 1 Stamina
+      trapFailedVsShield = trapFailedVsShield ?? 'opponent';
+      staminaStolenBy = 'player';
+      if (nextOpponentStamina > 0) {
+        nextOpponentStamina -= 1;
+        nextPlayerStamina = Math.min(maxStam, nextPlayerStamina + 1);
+      }
+    }
+  }
+
+  // STEP B: Core Combat V3 Clash Engine (POWER vs POWER, POWER vs SHIELD)
+  const critChanceOverride =
+    override.critChancePct !== null ? override.critChancePct / 100 : 0;
+  const critMult = override.critMultiplier || 1.5;
+
+  if (input.playerAction === 'ATTACK' && effectiveOppAction === 'ATTACK') {
+    // POWER vs POWER: Higher PWR wins, loser takes difference
+    const playerCanStrike = checkPlayerHits() && !playerAttackNegatedByOppTrap;
+    const oppCanStrike = !input.opponentStunned && !oppAttackNegatedByPlayerTrap;
+
+    if (playerCanStrike && oppCanStrike) {
+      playerCrit = Boolean(override.forcedNextCrit) || (critChanceOverride > 0 && rng() < critChanceOverride);
+      const effectiveP = playerCrit ? Math.round(effPlayerPwr * critMult) : effPlayerPwr;
+      if (effectiveP > effOppPwr) {
+        dmgToOpponent += effectiveP - effOppPwr;
+      } else if (effOppPwr > effectiveP) {
+        dmgToPlayer += Math.round((effOppPwr - effectiveP) * cursedVulnerabilityMult);
+      }
+    } else if (playerCanStrike && !oppCanStrike) {
+      playerCrit = Boolean(override.forcedNextCrit) || (critChanceOverride > 0 && rng() < critChanceOverride);
+      const effectiveP = playerCrit ? Math.round(effPlayerPwr * critMult) : effPlayerPwr;
+      const baseDirect = Math.max(1, effectiveP - Math.floor(effOppPwr * 0.4));
+      dmgToOpponent += baseDirect;
+    } else if (!playerCanStrike && oppCanStrike) {
+      dmgToPlayer += Math.round(
+        Math.max(1, effOppPwr - Math.floor(effPlayerPwr * 0.4)) * cursedVulnerabilityMult
+      );
+    }
+  } else if (input.playerAction === 'ATTACK' && effectiveOppAction === 'GUARD') {
+    // POWER vs SHIELD
+    if (checkPlayerHits() && !playerAttackNegatedByOppTrap) {
+      playerCrit = Boolean(override.forcedNextCrit) || (critChanceOverride > 0 && rng() < critChanceOverride);
+      const strikePower = playerCrit ? Math.round(effPlayerPwr * critMult) : effPlayerPwr;
+
+      if (input.opponentStunned || cursedPierceAllGuard) {
+        dmgToOpponent += strikePower;
+        opponentShieldShattered = true;
+      } else if (effOppShd > strikePower) {
+        // Shield > Power -> attacker takes recoil damage!
+        const recoil = effOppShd - strikePower;
+        dmgToPlayer += Math.round(recoil * cursedVulnerabilityMult);
+        reflectedDamage += recoil;
+      } else {
+        const net = strikePower - effOppShd;
+        dmgToOpponent += net;
+        if (net > 0) {
+          opponentShieldShattered = true;
         }
       }
     }
-    if (
-      !input.opponentStunned &&
-      dmgToOpponent + (playerScript?.bonusDamage ?? 0) <= 1 &&
-      oPreview.guardCounter > 0
-    ) {
-      dmgToPlayer = Math.max(1, Math.round(oPreview.guardCounter * 0.6));
-    }
-  } else if (
-    input.playerAction === 'GUARD' &&
-    effectiveOppAction === 'ATTACK'
-  ) {
-    playerDodged = rng() < effectivePlayerDodgeChance * 0.5;
-    if (!playerDodged) {
-      opponentCrit = rng() < oPreview.critChance;
-      const oppMult = opponentCrit ? effectiveCritMult : 1;
-      const oppStrike = Math.round(oppRawAttack * oppMult);
-      const totalPlayerGuard = pPreview.guardArmor + pGuardSkillBonus;
-      const oppPierce = Math.floor(input.opponentStats.str * 0.07);
-      const mitigated = Math.max(
-        0,
-        Math.floor(oppStrike * 0.52) + oppPierce - totalPlayerGuard
-      );
-      dmgToPlayer = Math.round(mitigated * cursedVulnerabilityMult);
-
-      const blockedAmount = Math.max(0, oppStrike - dmgToPlayer);
-      if (cursedReflectRatio > 0 && blockedAmount > 0) {
-        reflectedDamage = Math.max(
-          1,
-          Math.round(blockedAmount * cursedReflectRatio)
-        );
-      } else if (dmgToPlayer === 0 && pPreview.guardCounter > 0) {
-        reflectedDamage = pPreview.guardCounter;
+  } else if (input.playerAction === 'GUARD' && effectiveOppAction === 'ATTACK') {
+    // OPPONENT POWER vs PLAYER SHIELD
+    if (!oppAttackNegatedByPlayerTrap) {
+      if (effPlayerShd > effOppPwr) {
+        // Player Shield > Opponent Power -> opponent takes recoil damage!
+        const recoil = effPlayerShd - effOppPwr;
+        dmgToOpponent += recoil;
+        reflectedDamage += recoil;
+      } else {
+        const net = effOppPwr - effPlayerShd;
+        dmgToPlayer += Math.round(net * cursedVulnerabilityMult);
+        if (net > 0) {
+          playerShieldShattered = true;
+        }
       }
-      dmgToOpponent += reflectedDamage;
     }
-  } else {
-    dmgToOpponent = 0;
-    dmgToPlayer = 0;
   }
 
-  // Apply Safe Script Engine outputs (Player Skill)
+  // Apply Safe Script Engine outputs
   const scriptNotes: string[] = [];
   let scriptPlayerHeal = 0;
   let scriptOppHeal = 0;
   let scriptSelfRecoil = 0;
+
   if (playerScript) {
     if (playerScript.bonusDamage > 0 && !playerMissed) {
       const bonus = playerCrit
-        ? Math.round(playerScript.bonusDamage * effectiveCritMult)
+        ? Math.round(playerScript.bonusDamage * critMult)
         : playerScript.bonusDamage;
       dmgToOpponent += bonus;
     }
-    if (playerScript.healSelf > 0) {
-      scriptPlayerHeal += playerScript.healSelf;
-    }
-    if (playerScript.healEnemy > 0) {
-      scriptOppHeal += playerScript.healEnemy;
-    }
-    if (playerScript.selfRecoilDamage > 0) {
-      scriptSelfRecoil += playerScript.selfRecoilDamage;
-    }
+    scriptPlayerHeal += playerScript.healSelf;
+    scriptOppHeal += playerScript.healEnemy;
+    scriptSelfRecoil += playerScript.selfRecoilDamage;
     if (playerScript.reflectPercent > 0 && dmgToPlayer > 0) {
       const extraReflect = Math.max(
         1,
@@ -774,17 +788,12 @@ export function resolveCombatTurn(input: CombatTurnInput): CombatTurnResult {
     scriptNotes.push(...playerScript.appliedDescriptions);
   }
 
-  // Apply Safe Script Engine outputs (Opponent Skill, e.g. Admin Monster skills)
   if (opponentScript) {
-    if (opponentScript.bonusDamage > 0 && !playerDodged) {
+    if (opponentScript.bonusDamage > 0) {
       dmgToPlayer += opponentScript.bonusDamage;
     }
-    if (opponentScript.healSelf > 0) {
-      scriptOppHeal += opponentScript.healSelf;
-    }
-    if (opponentScript.healEnemy > 0) {
-      scriptPlayerHeal += opponentScript.healEnemy;
-    }
+    scriptOppHeal += opponentScript.healSelf;
+    scriptPlayerHeal += opponentScript.healEnemy;
     scriptNotes.push(...opponentScript.appliedDescriptions.map((n) => `Enemy ${n}`));
   }
 
@@ -792,85 +801,154 @@ export function resolveCombatTurn(input: CombatTurnInput): CombatTurnResult {
 
   const directHeal = Math.max(
     0,
-    Math.round((input.playerSkill?.healAmount ?? 0) + scriptPlayerHeal)
+    Math.round((playerEquipCard?.healAmount ?? 0) + scriptPlayerHeal)
   );
   const siphonHeal =
     cursedLifestealRatio > 0 && dmgToOpponent > 0
       ? Math.max(1, Math.round(dmgToOpponent * cursedLifestealRatio))
       : 0;
-  const playerHealed = siphonHeal + directHeal;
+  let playerHealed = siphonHeal + directHeal;
+  let opponentHealed = scriptOppHeal;
 
   const scriptSummonHp = playerScript?.summonHp ?? 0;
   const scriptSummonDmg = playerScript?.summonDamage ?? 0;
   const summonWardMitigation =
     input.playerAction !== 'GUARD' &&
-    ((input.playerSkill?.summonHp ?? 0) > 0 || scriptSummonHp > 0) &&
+    ((playerEquipCard?.summonHp ?? 0) > 0 || scriptSummonHp > 0) &&
     dmgToPlayer > 0
       ? Math.min(
           dmgToPlayer,
           Math.max(
             1,
-            Math.floor(((input.playerSkill?.summonHp ?? 0) + scriptSummonHp) * 0.25)
+            Math.floor(((playerEquipCard?.summonHp ?? 0) + scriptSummonHp) * 0.25)
           )
         )
       : 0;
   dmgToPlayer = Math.max(0, dmgToPlayer - summonWardMitigation);
 
-  const totalHpDeltaToPlayer = dmgToPlayer + cursedRecoilDamage - playerHealed;
-  const nextPlayerHp = Math.max(
+  // Automatic Stigma Checks (Part 4 & Part 5)
+  const activatedStigmas: TriggeredStigmaEvent[] = [];
+  const stigmaStatBoostsPlayer: Partial<PlayerStats> = {};
+  const stigmaStatBoostsOpponent: Partial<PlayerStats> = {};
+  let stigmaExtraDraw = 0;
+
+  let projectedPlayerWil = Math.max(
     0,
-    Math.min(input.playerMaxHp, input.playerCurrentHp - totalHpDeltaToPlayer)
+    Math.min(input.playerMaxWil, input.playerCurrentWil - (dmgToPlayer + cursedRecoilDamage - playerHealed))
   );
-  const nextOpponentHp = Math.max(
+  let projectedOppWil = Math.max(
     0,
-    Math.min(
-      input.opponentMaxHp,
-      input.opponentCurrentHp - dmgToOpponent + scriptOppHeal
-    )
+    Math.min(input.opponentMaxWil, input.opponentCurrentWil - dmgToOpponent + opponentHealed)
   );
+
+  if (input.playerEquippedStigmas && input.playerEquippedStigmas.length > 0) {
+    const pStigma = evaluateCombatStigmaTrigger({
+      owner: 'player',
+      equippedStigmas: input.playerEquippedStigmas,
+      consumedStigmaIds: input.playerConsumedStigmas ?? [],
+      currentWilBeforeHit: input.playerCurrentWil,
+      projectedWilAfterHit: projectedPlayerWil,
+      maxWil: input.playerMaxWil,
+      shieldShattered: opponentShieldShattered,
+    });
+    if (pStigma.event) {
+      activatedStigmas.push(pStigma.event);
+      if (pStigma.negateIncomingDamage) {
+        dmgToPlayer = 0;
+        cursedRecoilDamage = 0;
+      }
+      playerHealed += pStigma.healWil;
+      dmgToOpponent += pStigma.damageEnemyWil;
+      nextPlayerStamina = Math.min(maxStam, nextPlayerStamina + pStigma.staminaRestore);
+      if (pStigma.drawExtraCard) stigmaExtraDraw += 1;
+      stigmaStatBoostsPlayer.pwr = (stigmaStatBoostsPlayer.pwr ?? 0) + (pStigma.statBoosts.pwr ?? 0);
+      stigmaStatBoostsPlayer.shd = (stigmaStatBoostsPlayer.shd ?? 0) + (pStigma.statBoosts.shd ?? 0);
+      stigmaStatBoostsPlayer.gui = (stigmaStatBoostsPlayer.gui ?? 0) + (pStigma.statBoosts.gui ?? 0);
+    }
+  }
+
+  if (input.opponentEquippedStigmas && input.opponentEquippedStigmas.length > 0) {
+    const oStigma = evaluateCombatStigmaTrigger({
+      owner: 'opponent',
+      equippedStigmas: input.opponentEquippedStigmas,
+      consumedStigmaIds: input.opponentConsumedStigmas ?? [],
+      currentWilBeforeHit: input.opponentCurrentWil,
+      projectedWilAfterHit: Math.max(0, input.opponentCurrentWil - dmgToOpponent + opponentHealed),
+      maxWil: input.opponentMaxWil,
+      shieldShattered: playerShieldShattered,
+    });
+    if (oStigma.event) {
+      activatedStigmas.push(oStigma.event);
+      if (oStigma.negateIncomingDamage) {
+        dmgToOpponent = 0;
+      }
+      opponentHealed += oStigma.healWil;
+      dmgToPlayer += oStigma.damageEnemyWil;
+      nextOpponentStamina = Math.min(maxStam, nextOpponentStamina + oStigma.staminaRestore);
+      stigmaStatBoostsOpponent.pwr = (stigmaStatBoostsOpponent.pwr ?? 0) + (oStigma.statBoosts.pwr ?? 0);
+      stigmaStatBoostsOpponent.shd = (stigmaStatBoostsOpponent.shd ?? 0) + (oStigma.statBoosts.shd ?? 0);
+      stigmaStatBoostsOpponent.gui = (stigmaStatBoostsOpponent.gui ?? 0) + (oStigma.statBoosts.gui ?? 0);
+    }
+  }
+
+  const netSelfLoss = dmgToPlayer + cursedRecoilDamage - playerHealed;
+  projectedPlayerWil = Math.max(
+    0,
+    Math.min(input.playerMaxWil, input.playerCurrentWil - netSelfLoss)
+  );
+  projectedOppWil = Math.max(
+    0,
+    Math.min(input.opponentMaxWil, input.opponentCurrentWil - dmgToOpponent + opponentHealed)
+  );
+
+  const totalPlayerDamageTaken = dmgToPlayer + cursedRecoilDamage;
 
   const oppPopText = playerMissed
     ? 'MISSED!'
-    : opponentDodged
-      ? 'DODGED!'
-      : dmgToOpponent > 0
-        ? reflectedDamage > 0 && input.playerAction === 'GUARD'
-          ? `REFLECT -${dmgToOpponent}`
-          : playerCrit
-            ? `CRIT -${dmgToOpponent}`
-            : `-${dmgToOpponent}`
-        : input.opponentStunned
-          ? 'STUNNED'
-          : 'FULL BLOCK';
+    : playerTrapTriggered
+      ? `TRAP 2X -${dmgToOpponent}`
+      : opponentShieldShattered
+        ? `SHIELD CRACK -${dmgToOpponent}`
+        : dmgToOpponent > 0
+          ? reflectedDamage > 0 && input.playerAction === 'GUARD'
+            ? `SHD RECOIL -${dmgToOpponent}`
+            : playerCrit
+              ? `CRIT -${dmgToOpponent}`
+              : `-${dmgToOpponent}`
+          : staminaStolenBy === 'opponent'
+            ? '+1 STAMINA'
+            : input.opponentStunned
+              ? 'STUNNED'
+              : 'BLOCKED';
 
-  const netSelfDamageShown = dmgToPlayer + cursedRecoilDamage;
-  const plyPopText = playerDodged
-    ? 'DODGED!'
-    : playerHealed > 0 && netSelfDamageShown === 0
-      ? `+${playerHealed} HP`
-      : netSelfDamageShown > 0
-        ? opponentCrit
-          ? `CRIT -${netSelfDamageShown}`
-          : `-${netSelfDamageShown}`
-        : 'FULL BLOCK';
+  const plyPopText =
+    opponentTrapTriggered
+      ? `TRAP 2X -${totalPlayerDamageTaken}`
+      : playerShieldShattered
+        ? `SHIELD CRACK -${totalPlayerDamageTaken}`
+        : staminaStolenBy === 'player'
+          ? 'TRAP READ +1 STM'
+          : playerHealed > 0 && totalPlayerDamageTaken === 0
+            ? `+${playerHealed} WIL`
+            : totalPlayerDamageTaken > 0
+              ? `-${totalPlayerDamageTaken}`
+              : 'NO DAMAGE';
 
   return {
     fled: false,
     fleeChance,
     dmgToOpponent,
-    dmgToPlayer: netSelfDamageShown,
+    dmgToPlayer: totalPlayerDamageTaken,
     playerCrit,
     opponentCrit,
-    playerDodged,
-    opponentDodged,
     playerMissed,
     playerHealed,
-    opponentHealed: scriptOppHeal,
+    opponentHealed,
     cursedRecoilDamage,
     cursedSummary,
     reflectedDamage,
     drawCardsCount:
-      (input.playerSkill?.drawCardsCount ?? 0) + (playerScript?.drawCards ?? 0),
+      (playerEquipCard?.drawCardsCount ?? 0) + (playerScript?.drawCards ?? 0) + stigmaExtraDraw,
     opponentDiscardCount: playerScript?.discardEnemyCards ?? 0,
     burnAppliedToOpponent: playerScript?.burnEnemyDamage ?? 0,
     stunAppliedToOpponent: Boolean(playerScript?.stunEnemy),
@@ -878,12 +956,26 @@ export function resolveCombatTurn(input: CombatTurnInput): CombatTurnResult {
       scriptSummonHp > 0 || scriptSummonDmg > 0
         ? { hp: scriptSummonHp, dmg: scriptSummonDmg }
         : null,
-    playerStatBuffs: playerScript?.statBuffs ?? {},
+    playerEquipBuffs,
+    playerEquipActivated: Boolean(playerEquipCard),
+    opponentEquipActivated: Boolean(opponentEquipCard),
+    playerTrapTriggered,
+    opponentTrapTriggered,
+    trapFailedVsShield,
+    staminaStolenBy,
+    playerShieldShattered,
+    opponentShieldShattered,
+    nextPlayerStamina,
+    nextOpponentStamina,
+    activatedStigmas,
+    stigmaStatBoostsPlayer,
+    stigmaStatBoostsOpponent,
+    playerStatBuffs: playerEquipBuffs,
     scriptNotes,
-    nextPlayerHp,
-    nextOpponentHp,
+    nextPlayerWil: projectedPlayerWil,
+    nextOpponentWil: projectedOppWil,
     playerPopText: plyPopText,
-    playerPopTone: netSelfDamageShown > 0 ? 'damage' : 'block',
+    playerPopTone: totalPlayerDamageTaken > 0 ? 'damage' : 'block',
     opponentPopText: oppPopText,
     opponentPopTone: dmgToOpponent > 0 ? 'damage' : 'block',
   };

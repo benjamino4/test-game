@@ -130,7 +130,7 @@ const SYSTEM_EVENT_PRESETS: {
   title: string;
   description: string;
   pvmCoinMultiplier?: number;
-  vitPercentBonus?: number;
+  wilPercentBonus?: number;
 }[] = [
   {
     id: 'preset-pvm-2x',
@@ -139,17 +139,17 @@ const SYSTEM_EVENT_PRESETS: {
     title: 'Double Coins from PvM',
     description: 'All PvM monster hunts grant 2x Coin rewards for 24 hours.',
     pvmCoinMultiplier: 2,
-    vitPercentBonus: 0,
+    wilPercentBonus: 0,
   },
   {
     id: 'preset-vit-20',
-    label: 'All Player VIT +20%',
+    label: 'All Player WILL +20%',
     effectType: 'vit_boost_20',
-    title: 'All Player VIT Increased by 20%',
+    title: 'All Player WILL Increased by 20%',
     description:
-      'Constellation blessing raises every contender’s VIT & Max HP by +20% for 24 hours.',
+      'Constellation blessing raises every contender’s WILL endurance by +20% for 24 hours.',
     pvmCoinMultiplier: 1,
-    vitPercentBonus: 20,
+    wilPercentBonus: 20,
   },
 ];
 
@@ -355,7 +355,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           effectType: eventEffectType,
           durationHours: Math.max(1, Math.round(Number(eventDurationHours) || 24)),
           pvmCoinMultiplier: eventEffectType === 'double_pvm_coins' ? 2 : 1,
-          vitPercentBonus: eventEffectType === 'vit_boost_20' ? 20 : 0,
+          wilPercentBonus: eventEffectType === 'vit_boost_20' ? 20 : 0,
         },
         adminToken.trim()
       );

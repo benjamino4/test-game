@@ -62,6 +62,7 @@ export interface GlobalSystemEventInput {
   effectType: SystemEventEffectType;
   durationHours?: number;
   pvmCoinMultiplier?: number;
+  wilPercentBonus?: number;
   vitPercentBonus?: number;
 }
 
@@ -329,6 +330,7 @@ export function buildForgedCardDraft(
     name: safeName,
     cost,
     type: mappedType,
+    slotRole: mappedType === 'guard' ? 'trap' : 'equip',
     forgeType: input.forgeType,
     rarity: input.rarity,
     category: input.forgeType,
@@ -379,9 +381,9 @@ export function parseBoostModifiers(boostText: string): {
   const amount = numMatch ? Number(numMatch[1]) || 0 : 0;
 
   const mentionsBlock =
-    lower.includes('block') || lower.includes('guard') || lower.includes('armor') || lower.includes('hp');
+    lower.includes('block') || lower.includes('guard') || lower.includes('shield') || lower.includes('shd') || lower.includes('wil');
   const mentionsDamage =
-    lower.includes('damage') || lower.includes('dmg') || lower.includes('atk') || lower.includes('power');
+    lower.includes('damage') || lower.includes('dmg') || lower.includes('atk') || lower.includes('power') || lower.includes('pwr');
   const addsPierce =
     lower.includes('pierce') || lower.includes('bypass');
 
@@ -529,7 +531,6 @@ export function evaluateCardLevel1to10(
   const resolvedLevel = clampSkillCardLevel(Math.max(progress.level || 1, unlockedByGrind));
   const extraLevels = resolvedLevel - 1;
 
-  // Core Level 1-10 Math: Every level adds +2 Base Damage and +1 Effect Value
   let extraDamage = extraLevels * 2;
   const extraEffect = extraLevels * 1;
   let extraBlock = extraEffect;
@@ -703,14 +704,14 @@ export function createGlobalSystemEvent(
     (input.effectType === 'double_pvm_coins'
       ? 'Dokkaebi Bounty Surge'
       : input.effectType === 'vit_boost_20'
-        ? 'Constellation Vitality Blessing'
+        ? 'Constellation Willpower Blessing'
         : 'Star Stream Decree');
   const description =
     (input.description || '').trim() ||
     (input.effectType === 'double_pvm_coins'
       ? 'Double Coins from PvM monster hunts for 24 hours.'
       : input.effectType === 'vit_boost_20'
-        ? 'All Player VIT increased by 20% for 24 hours.'
+        ? 'All Player WILL increased by 20% for 24 hours.'
         : 'Active Star Stream System Event.');
 
   const pvmCoinMultiplier =
@@ -718,10 +719,11 @@ export function createGlobalSystemEvent(
       ? Math.max(2, Number(input.pvmCoinMultiplier) || 2)
       : Math.max(1, Number(input.pvmCoinMultiplier) || 1);
 
-  const vitPercentBonus =
+  const rawWilBonus = input.wilPercentBonus ?? input.vitPercentBonus;
+  const wilPercentBonus =
     input.effectType === 'vit_boost_20'
-      ? Math.max(20, Number(input.vitPercentBonus) || 20)
-      : Math.max(0, Number(input.vitPercentBonus) || 0);
+      ? Math.max(20, Number(rawWilBonus) || 20)
+      : Math.max(0, Number(rawWilBonus) || 0);
 
   return {
     id: `sys-evt-${nowMs}-${Math.floor(Math.random() * 1000)}`,
@@ -730,7 +732,7 @@ export function createGlobalSystemEvent(
     effectType: input.effectType,
     durationHours,
     pvmCoinMultiplier,
-    vitPercentBonus,
+    wilPercentBonus,
     createdAt: new Date(nowMs).toISOString(),
     expiresAt: new Date(expiresAtMs).toISOString(),
   };
@@ -753,12 +755,12 @@ export function computeGlobalEventModifiers(
 ): {
   activeEvents: GlobalSystemEvent[];
   pvmCoinMultiplier: number;
-  vitPercentBonus: number;
-  vitMultiplier: number;
+  wilPercentBonus: number;
+  wilMultiplier: number;
 } {
   const activeEvents = getActiveSystemEvents(events, nowMs);
   let pvmCoinMultiplier = 1;
-  let vitPercentBonus = 0;
+  let wilPercentBonus = 0;
 
   for (const evt of activeEvents) {
     if (evt.effectType === 'double_pvm_coins') {
@@ -768,17 +770,17 @@ export function computeGlobalEventModifiers(
     }
 
     if (evt.effectType === 'vit_boost_20') {
-      vitPercentBonus += evt.vitPercentBonus ?? 20;
-    } else if (typeof evt.vitPercentBonus === 'number' && evt.vitPercentBonus > 0) {
-      vitPercentBonus += evt.vitPercentBonus;
+      wilPercentBonus += evt.wilPercentBonus ?? 20;
+    } else if (typeof evt.wilPercentBonus === 'number' && evt.wilPercentBonus > 0) {
+      wilPercentBonus += evt.wilPercentBonus;
     }
   }
 
   return {
     activeEvents,
     pvmCoinMultiplier,
-    vitPercentBonus,
-    vitMultiplier: 1 + vitPercentBonus / 100,
+    wilPercentBonus,
+    wilMultiplier: 1 + wilPercentBonus / 100,
   };
 }
 

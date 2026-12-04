@@ -36,7 +36,7 @@ export function executeAdminBotCommand(rawCommand, source = 'admin-console') {
           'THE TIDE · GOD-MODE ADMIN BOT COMMANDS:',
           '/status — View live UI, Engine, Scenarios & Custom Cards',
           '/set_ui <key> <value> — Customize UI title, theme, accent, banner',
-          '/set_engine <key> <value> — e.g. /set_engine baseHp 0 | hpPerVit 1 | coinRewardMultiplier 2',
+          '/set_engine <key> <value> — e.g. /set_engine baseWil 0 | hpPerWil 1 | coinRewardMultiplier 2',
           '/add_category <name> | <accentHex> | <description>',
           '/add_skill <name> | <category> | <type> | <rarity> | <cost> | <bonusVal> | <effect> | <buffDesc> | <imageUrl>',
           '/list_skills — List Admin-forged Categories & Skill Cards',
@@ -57,7 +57,7 @@ export function executeAdminBotCommand(rawCommand, source = 'admin-console') {
         ok: true,
         reply: [
           `Config v${s.version} | Title: "${s.ui.appTitle}" | Theme: ${s.ui.themePreset} (${s.ui.primaryAccent})`,
-          `HP Formula: ${s.engine.baseHp} + VIT×${s.engine.hpPerVit} | Coin Mult: ${s.engine.coinRewardMultiplier}x | XP/Lv: ${s.engine.xpPerLevel}`,
+          `WILL Formula: ${s.engine.baseWil} + WIL×${s.engine.hpPerWil} | Coin Mult: ${s.engine.coinRewardMultiplier}x | XP/Lv: ${s.engine.xpPerLevel}`,
           `Custom Categories: ${s.customCategories.length} | Custom Skills: ${s.customSkillCards.length} | Scenarios: ${s.customScenarios.length}`,
           `Pending Trigger: ${s.pendingForcedScenarioId || 'None'} | Forced Monster: ${s.forcedMonsterId || 'Random'}`,
         ].join('\n'),

@@ -57,7 +57,7 @@ test('evaluatePostMatchStoryFragment returns null on defeat', () => {
   assert.equal(result, null);
 });
 
-test('collecting 5 fragments unlocks Giant Story stat buff and applies permanent stats', () => {
+test('collecting 5 fragments unlocks Giant Story stat buff (SHD/WIL) and prevents duplicate forging', () => {
   let state = {
     ...INITIAL_STORY_STATE,
     fragmentCounts: { ...INITIAL_STORY_STATE.fragmentCounts },
@@ -90,15 +90,14 @@ test('collecting 5 fragments unlocks Giant Story stat buff and applies permanent
   if (forged.ok) {
     assert.ok(forged.nextState.unlockedGiantStoryIds.includes('giant-unbreakable-wall'));
     const bonuses = computeGiantStoryStatBonuses(forged.nextState.unlockedGiantStoryIds);
-    assert.equal(bonuses.vit, 4);
-    assert.equal(bonuses.cha, 3);
-    // Cannot forge the same Giant Story twice
+    assert.equal(bonuses.wil, 4);
+    assert.equal(bonuses.shd, 4);
     const secondForge = forgeGiantStory(forged.nextState, 'giant-unbreakable-wall');
     assert.equal(secondForge.ok, false);
   }
 });
 
-test('forging "Gospel of the Merciless Sovereign" at 5 "The Merciless" fragments grants unique Mythic Skill Card', () => {
+test('forging "Gospel of the Merciless Sovereign" grants King\'s Execution (+12 PWR)', () => {
   const story = GIANT_STORIES.find((g) => g.id === 'giant-merciless-king');
   assert.ok(story);
   const readyState = {
@@ -115,6 +114,6 @@ test('forging "Gospel of the Merciless Sovereign" at 5 "The Merciless" fragments
     assert.ok(forged.unlockedSkillCard);
     assert.equal(forged.unlockedSkillCard.name, "King's Execution");
     assert.equal(forged.unlockedSkillCard.rarity, 'Mythic');
-    assert.equal(forged.unlockedSkillCard.bonusDamage, 14);
+    assert.equal(forged.unlockedSkillCard.bonusDamage, 12);
   }
 });

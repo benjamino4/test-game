@@ -15,7 +15,7 @@ interface PvpMatchmakingModalProps {
 const SEARCH_MESSAGES = [
   'Opening Star Stream channel relay...',
   'Scanning Seoul Dome contenders near your rank...',
-  'Calibrating VIT & probability brackets...',
+  'Calibrating WILL & psychological brackets...',
   'Target lock acquired! Synchronizing duel...',
 ];
 
@@ -181,7 +181,7 @@ export const PvpMatchmakingModal: React.FC<PvpMatchmakingModalProps> = ({
                     {playerCharacter.name}
                   </p>
                   <p className="text-[10px] text-cyan-300 font-mono tabular-nums">
-                    VIT {playerCharacter.stats.vit} HP
+                    WIL {playerCharacter.stats.wil} · PWR {playerCharacter.stats.pwr}
                   </p>
                 </div>
 
@@ -200,7 +200,7 @@ export const PvpMatchmakingModal: React.FC<PvpMatchmakingModalProps> = ({
                     {matchedOpponent.name}
                   </p>
                   <p className="text-[10px] text-rose-300 font-mono tabular-nums">
-                    VIT {matchedOpponent.stats.vit} HP
+                    WIL {matchedOpponent.stats.wil} · PWR {matchedOpponent.stats.pwr}
                   </p>
                 </div>
               </div>

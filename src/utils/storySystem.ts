@@ -64,8 +64,8 @@ export function evaluatePostMatchStoryFragment(telemetry: MatchStoryTelemetry): 
       fragmentId: 'frag-merciless',
       reason:
         telemetry.critsLanded === 1
-          ? 'Landed a decisive Critical Hit to seal victory'
-          : `Landed ${telemetry.critsLanded} Critical Hits to shatter your foe`,
+          ? 'Landed a decisive Shield Shatter or Crit to seal victory'
+          : `Landed ${telemetry.critsLanded} Critical strikes to shatter your foe`,
     };
   }
 
@@ -202,16 +202,14 @@ export function forgeGiantStory(
 export function computeGiantStoryStatBonuses(
   unlockedGiantStoryIds: string[]
 ): PlayerStats {
-  const totals: PlayerStats = { str: 0, agi: 0, wis: 0, vit: 0, cha: 0, luk: 0 };
+  const totals: PlayerStats = { pwr: 0, shd: 0, gui: 0, wil: 0 };
   for (const storyId of unlockedGiantStoryIds) {
     const story = GIANT_STORIES.find((g) => g.id === storyId);
     if (!story?.statBuff) continue;
-    totals.str += story.statBuff.str ?? 0;
-    totals.agi += story.statBuff.agi ?? 0;
-    totals.wis += story.statBuff.wis ?? 0;
-    totals.vit += story.statBuff.vit ?? 0;
-    totals.cha += story.statBuff.cha ?? 0;
-    totals.luk += story.statBuff.luk ?? 0;
+    totals.pwr += story.statBuff.pwr ?? 0;
+    totals.shd += story.statBuff.shd ?? 0;
+    totals.gui += story.statBuff.gui ?? 0;
+    totals.wil += story.statBuff.wil ?? 0;
   }
   return totals;
 }

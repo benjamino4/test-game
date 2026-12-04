@@ -635,9 +635,163 @@
   .card-tier-cosmic,
   .animate-cosmic-particle,
   .card-rarity-godtier,
-  .animate-system-glitch {
+  .animate-system-glitch,
+  .stigma-gold-shockwave,
+  .stigma-gold-particle,
+  .stigma-legendary-jitter,
+  .stigma-legendary-warp {
     animation: none !important;
   }
 }
 
+/* ============================================================================
+   COMBAT V3 & STIGMA ACTIVATION VFX (Compositor-Only transform/opacity/filter)
+   ============================================================================ */
 
+/* Cursed Stigma: Full high-contrast monochrome invert + violent shake */
+.stigma-cursed-invert {
+  filter: invert(1) grayscale(1) contrast(200%);
+  transition: filter 140ms ease-out;
+}
+
+/* Blessed Stigma: Desaturate arena backdrop while triggering CharacterCard glows */
+.stigma-blessed-arena-desat {
+  filter: grayscale(100%) brightness(0.6);
+  transition: filter 220ms ease-out;
+}
+
+@keyframes stigma-gold-aura-pulse {
+  0%, 100% {
+    box-shadow:
+      0 0 26px rgba(250, 204, 21, 0.72),
+      0 0 58px rgba(245, 158, 11, 0.5),
+      inset 0 0 20px rgba(254, 240, 138, 0.45);
+  }
+  50% {
+    box-shadow:
+      0 0 40px rgba(254, 240, 138, 0.96),
+      0 0 84px rgba(245, 158, 11, 0.72),
+      inset 0 0 32px rgba(254, 240, 138, 0.75);
+  }
+}
+
+.stigma-golden-aura {
+  animation: stigma-gold-aura-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes stigma-shockwave-expand {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+
+.stigma-gold-shockwave {
+  animation: stigma-shockwave-expand 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes stigma-gold-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) scale(0.5);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(8px, 140px, 0) scale(1.1);
+  }
+}
+
+.stigma-gold-particle {
+  animation: stigma-gold-fall 1.35s ease-in infinite;
+}
+
+/* Legendary Stigma: Hue warp + RGB Chromatic Aberration + Corrupted Glitch */
+@keyframes stigma-legendary-hue {
+  0% {
+    filter: hue-rotate(90deg) blur(2px) contrast(1.25);
+  }
+  100% {
+    filter: hue-rotate(0deg) blur(0px) contrast(1);
+  }
+}
+
+.stigma-legendary-warp {
+  animation: stigma-legendary-hue 0.5s ease-out forwards;
+}
+
+.stigma-chromatic-text {
+  text-shadow:
+    -2px 0 0 rgba(255, 0, 110, 0.92),
+    2px 0 0 rgba(0, 240, 255, 0.92),
+    0 0 14px rgba(255, 255, 255, 0.55);
+}
+
+.stigma-corrupted-scanlines {
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(236, 72, 153, 0.14) 0px,
+      rgba(236, 72, 153, 0.14) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(34, 211, 238, 0.12) 0px,
+      rgba(34, 211, 238, 0.12) 2px,
+      transparent 2px,
+      transparent 7px
+    );
+}
+
+@keyframes stigma-corrupt-jitter {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-3px, 1px, 0);
+  }
+  40% {
+    transform: translate3d(3px, -1px, 0);
+  }
+  60% {
+    transform: translate3d(-2px, 0, 0);
+  }
+  80% {
+    transform: translate3d(2px, 1px, 0);
+  }
+}
+
+.stigma-legendary-jitter {
+  animation: stigma-corrupt-jitter 0.22s steps(2, end) infinite;
+}
+
+/* 3D Hexagonal Shield Fracture Shards */
+@keyframes hex-shard-left {
+  0% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  100% { opacity: 0; transform: translate3d(-44px, 16px, 0) rotate(-34deg) scale(0.55); }
+}
+@keyframes hex-shard-right {
+  0% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  100% { opacity: 0; transform: translate3d(44px, 18px, 0) rotate(36deg) scale(0.55); }
+}
+@keyframes hex-shard-top {
+  0% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  100% { opacity: 0; transform: translate3d(4px, -42px, 0) rotate(18deg) scale(0.6); }
+}
+.hex-shield-shatter-l {
+  animation: hex-shard-left 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.hex-shield-shatter-r {
+  animation: hex-shard-right 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.hex-shield-shatter-t {
+  animation: hex-shard-top 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}

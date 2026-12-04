@@ -24,12 +24,10 @@ interface StoriesModalProps {
 }
 
 const STAT_LABELS: { key: keyof PlayerStats; label: string }[] = [
-  { key: 'str', label: 'STR' },
-  { key: 'agi', label: 'AGI' },
-  { key: 'wis', label: 'WIS' },
-  { key: 'vit', label: 'VIT' },
-  { key: 'cha', label: 'CHA' },
-  { key: 'luk', label: 'LUK' },
+  { key: 'pwr', label: 'PWR' },
+  { key: 'shd', label: 'SHD' },
+  { key: 'gui', label: 'GUI' },
+  { key: 'wil', label: 'WIL' },
 ];
 
 export const StoriesModal: React.FC<StoriesModalProps> = ({

@@ -384,7 +384,7 @@ export async function createCustomMonsterApi(
     assertValidPreviewAdminToken(token);
     const name = String(monsterPayload.name || 'Abyssal Anomaly').trim();
     const tier = (monsterPayload.tier as MonsterDefinition['tier']) || 'Elite';
-    const maxHp = Math.max(8, Number(monsterPayload.maxHp) || 24);
+    const maxWil = Math.max(8, Number(monsterPayload.wil ?? monsterPayload.maxHp) || 24);
     const id = `mon-custom-${Date.now()}`;
     const fallbackMonster: MonsterDefinition = {
       id,
@@ -402,20 +402,18 @@ export async function createCustomMonsterApi(
         id,
         name,
         level: tier === 'Boss' ? 12 : tier === 'Elite' ? 7 : 3,
-        primaryType: 'STR',
+        primaryType: 'PWR',
         imageUrl:
           String(monsterPayload.imageUrl || '') ||
           '/src/assets/images/monster_rift_chimera_1796183379872.jpg',
         stats: {
-          str: Number(monsterPayload.str) || 14,
-          agi: Number(monsterPayload.agi) || 12,
-          wis: Number(monsterPayload.wis) || 12,
-          vit: maxHp,
-          cha: 10,
-          luk: 10,
+          pwr: Number(monsterPayload.pwr ?? monsterPayload.str) || 14,
+          shd: Number(monsterPayload.shd ?? monsterPayload.cha) || 12,
+          gui: Number(monsterPayload.gui ?? monsterPayload.wis) || 12,
+          wil: maxWil,
         },
-        currentVit: maxHp,
-        maxVit: maxHp,
+        currentWil: maxWil,
+        maxWil,
         isMonster: true,
         monsterTier: tier,
         hideStats: Boolean(monsterPayload.hideStats),

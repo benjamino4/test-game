@@ -17,7 +17,6 @@ import { shouldHideMonsterInfo } from '../utils/pvmEngine';
 const CHARACTER_FRAME_URL =
   '/assets/aistudio/A_blank_premium_trading_card_template_die-cut_crest_shape_wi_c0c950f2.jpg';
 
-// Matches the metallic crest border silhouette of the 832x1248 card template
 const CREST_FRAME_CLIP_PATH =
   'polygon(4.5% 7%, 9% 3.2%, 42.5% 3.2%, 50% 9.5%, 57.5% 3.2%, 91% 3.2%, 95.5% 7%, 95.5% 88.5%, 89.5% 93.8%, 56% 95.4%, 50% 98%, 44% 95.4%, 10.5% 93.8%, 4.5% 88.5%)';
 
@@ -25,6 +24,7 @@ interface CharacterCardProps {
   character: Character;
   stats?: PlayerStats;
   isDefeated?: boolean;
+  goldenAura?: boolean;
   overrideHideStats?: boolean;
   overrideFakeStats?: Partial<PlayerStats> & { level?: number };
   className?: string;
@@ -34,6 +34,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
   character,
   stats,
   isDefeated = false,
+  goldenAura = false,
   overrideHideStats = false,
   overrideFakeStats,
   className = '',
@@ -48,16 +49,14 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
 
   const variantKey =
     character.variant ?? DEFAULT_VARIANT_BY_TYPE[character.primaryType];
-  const variantStyle = CHARACTER_VARIANT_STYLES[variantKey];
-  const ambientGlow = variantStyle.glow;
+  const variantStyle = CHARACTER_VARIANT_STYLES[variantKey] ?? CHARACTER_VARIANT_STYLES.obsidian;
+  const ambientGlow = goldenAura ? 'rgba(251, 191, 36, 0.85)' : variantStyle.glow;
   const activeStats: PlayerStats = {
     ...(stats ?? character.stats),
-    ...(overrideFakeStats?.str !== undefined ? { str: overrideFakeStats.str } : {}),
-    ...(overrideFakeStats?.agi !== undefined ? { agi: overrideFakeStats.agi } : {}),
-    ...(overrideFakeStats?.wis !== undefined ? { wis: overrideFakeStats.wis } : {}),
-    ...(overrideFakeStats?.vit !== undefined ? { vit: overrideFakeStats.vit } : {}),
-    ...(overrideFakeStats?.cha !== undefined ? { cha: overrideFakeStats.cha } : {}),
-    ...(overrideFakeStats?.luk !== undefined ? { luk: overrideFakeStats.luk } : {}),
+    ...(overrideFakeStats?.pwr !== undefined ? { pwr: overrideFakeStats.pwr } : {}),
+    ...(overrideFakeStats?.shd !== undefined ? { shd: overrideFakeStats.shd } : {}),
+    ...(overrideFakeStats?.gui !== undefined ? { gui: overrideFakeStats.gui } : {}),
+    ...(overrideFakeStats?.wil !== undefined ? { wil: overrideFakeStats.wil } : {}),
   };
   const maskText = overrideHideStats
     ? '???'
@@ -65,7 +64,6 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
       ? '??'
       : null;
 
-  // Framer Motion 3D Tilt Tracking (normalized -0.5 to 0.5)
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
 
@@ -73,7 +71,6 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
   const smoothX = useSpring(mouseX, springConfig);
   const smoothY = useSpring(mouseY, springConfig);
 
-  // Tilt toward the cursor cleanly around X and Y axes
   const rotateX = useTransform(
     smoothY,
     [-0.5, 0.5],
@@ -85,7 +82,6 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
     prefersReducedMotion ? [0, 0] : [-22, 22]
   );
 
-  // Diagonal holographic glare sweeping across the metallic frame and art
   const glarePos = useTransform(
     [smoothX, smoothY],
     ([x, y]: number[]) => 50 + x * 90 + y * 65
@@ -103,14 +99,8 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
     const el = cardRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const nx = Math.max(
-      -0.5,
-      Math.min(0.5, (clientX - rect.left) / rect.width - 0.5)
-    );
-    const ny = Math.max(
-      -0.5,
-      Math.min(0.5, (clientY - rect.top) / rect.height - 0.5)
-    );
+    const nx = Math.max(-0.5, Math.min(0.5, (clientX - rect.left) / rect.width - 0.5));
+    const ny = Math.max(-0.5, Math.min(0.5, (clientY - rect.top) / rect.height - 0.5));
     mouseX.set(nx);
     mouseY.set(ny);
   };
@@ -121,17 +111,19 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
   };
 
   const leftStats = [
-    { label: 'STR', value: maskText ?? activeStats.str },
-    { label: 'AGI', value: maskText ?? activeStats.agi },
-    { label: 'WIS', value: maskText ?? activeStats.wis },
+    { label: 'PWR', value: maskText ?? activeStats.pwr, colorClass: 'text-rose-300' },
+    { label: 'SHD', value: maskText ?? activeStats.shd, colorClass: 'text-sky-300' },
   ];
 
   const rightStats = [
-    { label: 'VIT', value: maskText ?? activeStats.vit },
-    { label: 'CHA', value: maskText ?? activeStats.cha },
-    { label: 'LUK', value: maskText ?? activeStats.luk },
+    { label: 'GUI', value: maskText ?? activeStats.gui, colorClass: 'text-violet-300' },
+    { label: 'WIL', value: maskText ?? activeStats.wil, colorClass: 'text-emerald-300' },
   ];
 
+  const wilRatio = Math.max(
+    0,
+    Math.min(100, (character.currentWil / Math.max(1, character.maxWil)) * 100)
+  );
   const showImage = Boolean(character.imageUrl) && !imageFailed;
   const topRightBadgeLabel = character.isMonster
     ? (character.monsterTier ?? 'MONSTER').toUpperCase()
@@ -143,7 +135,9 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
 
   const renderCardBody = (withGlare = false) => (
     <div
-      className="card-container-query relative w-full h-full overflow-hidden"
+      className={`card-container-query relative w-full h-full overflow-hidden ${
+        goldenAura ? 'stigma-golden-aura rounded-xl' : ''
+      }`}
       style={{
         backgroundImage: `url("${CHARACTER_FRAME_URL}")`,
         backgroundSize: '100% 100%',
@@ -152,19 +146,21 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
       }}
     >
       {/* Unique Character Frame Aura Tint Clipped to Crest Silhouette */}
-      {variantKey !== 'obsidian' && (
+      {(variantKey !== 'obsidian' || goldenAura) && (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-[5]"
           style={{
             clipPath: CREST_FRAME_CLIP_PATH,
-            background: variantStyle.tintOverlay,
+            background: goldenAura
+              ? 'radial-gradient(circle at 50% 40%, rgba(253,224,71,0.75) 0%, rgba(245,158,11,0.45) 70%)'
+              : variantStyle.tintOverlay,
             mixBlendMode: 'color',
           }}
         />
       )}
 
-      {/* Top-Left Level / Overall Rating */}
+      {/* Top-Left Level / Primary Psychological Class */}
       <div className="absolute top-[10%] left-[12.5%] z-20 inline-flex flex-col items-center pointer-events-none">
         <span className="font-crest italic text-[19cqw] font-extrabold leading-[0.8] tracking-tight tabular-nums text-white drop-shadow-[0_3px_10px_rgba(0,0,0,0.98)] pr-[1.5cqw]">
           {maskText ?? (overrideFakeStats?.level ?? character.level)}
@@ -190,7 +186,9 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
 
       {/* Center Character Art Slot */}
       <div
-        className={`absolute top-[16%] left-[21%] right-[21%] bottom-[38%] z-10 overflow-hidden border ${variantStyle.borderAccentClass} bg-black/55 shadow-[inset_0_0_24px_rgba(0,0,0,0.9)] pointer-events-none`}
+        className={`absolute top-[16%] left-[21%] right-[21%] bottom-[38%] z-10 overflow-hidden border ${
+          goldenAura ? 'border-amber-300' : variantStyle.borderAccentClass
+        } bg-black/55 shadow-[inset_0_0_24px_rgba(0,0,0,0.9)] pointer-events-none`}
       >
         {showImage ? (
           <>
@@ -228,9 +226,9 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
         )}
       </div>
 
-      {/* Bottom Dark Panel: Character Name & Stats */}
-      <div className="absolute top-[67%] bottom-[10.5%] left-[11%] right-[11%] z-20 flex flex-col justify-between px-[3.5%] pt-[1.2cqw] pb-[0.8cqw] pointer-events-none">
-        <div className="text-center border-b border-white/20 pb-[1.2cqw]">
+      {/* Bottom Dark Panel: Name + 4 Psychological Stats (PWR / SHD / GUI / WIL) */}
+      <div className="absolute top-[66.5%] bottom-[10%] left-[11%] right-[11%] z-20 flex flex-col justify-between px-[3.5%] pt-[1cqw] pb-[0.8cqw] pointer-events-none">
+        <div className="text-center border-b border-white/20 pb-[1cqw]">
           <h2
             className={`font-crest font-extrabold uppercase text-white leading-none truncate drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] ${
               character.name.length > 15
@@ -240,15 +238,22 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
           >
             {character.name}
           </h2>
+          {/* Micro WILL bar */}
+          <div className="mt-[1cqw] mx-auto w-[72%] h-[1.4cqw] rounded-full bg-zinc-900/90 overflow-hidden border border-white/15">
+            <div
+              className="h-full bg-gradient-to-r from-emerald-500 to-cyan-300 transition-[width] duration-300"
+              style={{ width: `${maskText ? 100 : wilRatio}%` }}
+            />
+          </div>
         </div>
 
-        <div className="relative grid grid-cols-2 gap-x-[7%] pt-[1cqw]">
+        <div className="relative grid grid-cols-2 gap-x-[8%] pt-[1.4cqw]">
           <div
-            className="absolute left-1/2 top-[1.2cqw] bottom-0 w-px bg-white/20 -translate-x-1/2"
+            className="absolute left-1/2 top-[1.4cqw] bottom-0 w-px bg-white/20 -translate-x-1/2"
             aria-hidden="true"
           />
 
-          <div className="flex flex-col gap-[1cqw] pr-[2%]">
+          <div className="flex flex-col gap-[1.8cqw] pr-[2%]">
             {leftStats.map((stat) => {
               const isPrimary = stat.label === character.primaryType;
               return (
@@ -257,13 +262,13 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
                   className="flex items-baseline justify-between"
                 >
                   <span
-                    className={`font-crest text-[4.8cqw] font-bold tracking-[0.1em] leading-none ${
-                      isPrimary ? variantStyle.statAccentClass : 'text-zinc-400'
+                    className={`font-crest text-[5.4cqw] font-bold tracking-[0.1em] leading-none ${
+                      isPrimary ? stat.colorClass : 'text-zinc-300'
                     }`}
                   >
                     {stat.label}
                   </span>
-                  <span className="font-crest italic text-[6.2cqw] leading-none font-extrabold tabular-nums text-white">
+                  <span className="font-crest italic text-[7.4cqw] leading-none font-extrabold tabular-nums text-white">
                     {stat.value}
                   </span>
                 </div>
@@ -271,7 +276,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
             })}
           </div>
 
-          <div className="flex flex-col gap-[1cqw] pl-[2%]">
+          <div className="flex flex-col gap-[1.8cqw] pl-[2%]">
             {rightStats.map((stat) => {
               const isPrimary = stat.label === character.primaryType;
               return (
@@ -280,13 +285,13 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
                   className="flex items-baseline justify-between"
                 >
                   <span
-                    className={`font-crest text-[4.8cqw] font-bold tracking-[0.1em] leading-none ${
-                      isPrimary ? variantStyle.statAccentClass : 'text-zinc-400'
+                    className={`font-crest text-[5.4cqw] font-bold tracking-[0.1em] leading-none ${
+                      isPrimary ? stat.colorClass : 'text-zinc-300'
                     }`}
                   >
                     {stat.label}
                   </span>
-                  <span className="font-crest italic text-[6.2cqw] leading-none font-extrabold tabular-nums text-white">
+                  <span className="font-crest italic text-[7.4cqw] leading-none font-extrabold tabular-nums text-white">
                     {stat.value}
                   </span>
                 </div>
@@ -296,7 +301,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
         </div>
       </div>
 
-      {/* Holographic Glare Overlay Clipped to the Metallic Frame */}
+      {/* Holographic Glare Overlay */}
       {withGlare && (
         <motion.div
           aria-hidden="true"
@@ -336,37 +341,23 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
       className={`relative aspect-[2/3] select-none touch-manipulation ${
         className || 'w-full'
       }`}
-      style={{
-        perspective: '800px',
-      }}
+      style={{ perspective: '800px' }}
     >
       {isDefeated ? (
         <>
           <div className="w-full h-full animate-card-shatter">
             {renderCardBody(false)}
           </div>
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 animate-shard-tl"
-          >
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 animate-shard-tl">
             {renderCardBody(false)}
           </div>
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 animate-shard-tr"
-          >
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 animate-shard-tr">
             {renderCardBody(false)}
           </div>
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 animate-shard-bl"
-          >
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 animate-shard-bl">
             {renderCardBody(false)}
           </div>
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 animate-shard-br"
-          >
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 animate-shard-br">
             {renderCardBody(false)}
           </div>
         </>

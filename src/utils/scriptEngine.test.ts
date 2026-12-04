@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { executeCardScript, validateCardScript } from './scriptEngine';
 
-test('executes DAMAGE, HEAL, LIFESTEAL, BUFF, DRAW, DISCARD, REFLECT, BURN, STUN, SUMMON cleanly', () => {
+test('executes DAMAGE, HEAL, LIFESTEAL, BUFF(PWR/SHD/GUI/WIL + legacy aliases), DRAW, DISCARD, REFLECT, BURN, STUN, SUMMON cleanly', () => {
   const script = `
     DAMAGE(TARGET, 8);
     HEAL(SELF, 4);
     LIFESTEAL(5);
-    BUFF(SELF, STR, 3);
-    BUFF(SELF, WIS, 2);
+    BUFF(SELF, PWR, 3);
+    BUFF(SELF, GUI, 2);
     DRAW(2);
     DISCARD(ENEMY, 1);
     REFLECT(ENEMY, 40);
@@ -25,10 +25,10 @@ test('executes DAMAGE, HEAL, LIFESTEAL, BUFF, DRAW, DISCARD, REFLECT, BURN, STUN
   });
 
   assert.equal(res.errors.length, 0);
-  assert.equal(res.bonusDamage, 13); // 8 + 5
-  assert.equal(res.healSelf, 9); // 4 + 5
-  assert.equal(res.statBuffs.str, 3);
-  assert.equal(res.statBuffs.wis, 2);
+  assert.equal(res.bonusDamage, 13);
+  assert.equal(res.healSelf, 9);
+  assert.equal(res.statBuffs.pwr, 3);
+  assert.equal(res.statBuffs.gui, 2);
   assert.equal(res.drawCards, 2);
   assert.equal(res.discardEnemyCards, 1);
   assert.equal(res.reflectPercent, 40);
@@ -36,6 +36,18 @@ test('executes DAMAGE, HEAL, LIFESTEAL, BUFF, DRAW, DISCARD, REFLECT, BURN, STUN
   assert.equal(res.stunEnemy, true);
   assert.equal(res.summonHp, 6);
   assert.equal(res.summonDamage, 5);
+});
+
+test('supports legacy STR/AGI/WIS/VIT script aliases cleanly', () => {
+  const res = executeCardScript('BUFF(SELF, STR, 4); BUFF(SELF, CHA, 3);', {
+    selfHp: 10,
+    selfMaxHp: 10,
+    enemyHp: 10,
+    enemyMaxHp: 10,
+  });
+  assert.equal(res.errors.length, 0);
+  assert.equal(res.statBuffs.pwr, 4);
+  assert.equal(res.statBuffs.shd, 3);
 });
 
 test('evaluates IF(HP(SELF) < X) conditional branch accurately', () => {

@@ -50,10 +50,16 @@ const PlayerProfile = lazy(() =>
 const SkillCard3D = lazy(() =>
   import('./SkillCard3D').then((m) => ({ default: m.SkillCard3D }))
 );
+const StigmaSanctuaryModal = lazy(() =>
+  import('./StigmaSanctuaryModal').then((m) => ({
+    default: m.StigmaSanctuaryModal,
+  }))
+);
 const StoriesModal = lazy(() =>
   import('./StoriesModal').then((m) => ({ default: m.StoriesModal }))
 );
 import { XP_PER_LEVEL } from '../data/characters';
+import { MAX_EQUIPPED_STIGMAS, STIGMA_CATALOG } from '../data/stigmas';
 import { GIANT_STORIES } from '../data/stories';
 import {
   AdminSkillCategory,
@@ -69,6 +75,8 @@ import {
   PlayerStats,
   PrimaryType,
   SkillCardData,
+  StigmaId,
+  StigmaState,
   StoryState,
   WeeklyBiography,
 } from '../types';
@@ -123,6 +131,8 @@ interface DashboardProps {
   weeklyBiography: WeeklyBiography;
   dailyScenarios: DailyScenarioState;
   storyState: StoryState;
+  stigmaState: StigmaState;
+  onToggleEquipStigma: (stigmaId: StigmaId) => void;
   onForgeGiantStory: (giantStoryId: string) => { ok: boolean; message: string };
   onRefreshBiography: () => void;
   onClaimDailyScenario: (taskId: string) => void;
@@ -161,12 +171,10 @@ interface DashboardProps {
 }
 
 const SPOTLIGHT_BY_TYPE: Record<PrimaryType, string> = {
-  STR: 'radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(239,68,68,0.34) 38%, transparent 72%)',
-  AGI: 'radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(56,189,248,0.34) 38%, transparent 72%)',
-  WIS: 'radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(168,85,247,0.34) 38%, transparent 72%)',
-  VIT: 'radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(16,185,129,0.34) 38%, transparent 72%)',
-  CHA: 'radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(245,158,11,0.34) 38%, transparent 72%)',
-  LUK: 'radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(236,72,153,0.34) 38%, transparent 72%)',
+  PWR: 'radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(239,68,68,0.34) 38%, transparent 72%)',
+  SHD: 'radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(56,189,248,0.34) 38%, transparent 72%)',
+  GUI: 'radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(168,85,247,0.34) 38%, transparent 72%)',
+  WIL: 'radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(16,185,129,0.34) 38%, transparent 72%)',
 };
 
 const DOKKAEBI_LEDGER = [
@@ -358,6 +366,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   weeklyBiography,
   dailyScenarios,
   storyState,
+  stigmaState,
+  onToggleEquipStigma,
   onForgeGiantStory,
   onRefreshBiography,
   onClaimDailyScenario,
@@ -394,6 +404,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showDailyModal, setShowDailyModal] = useState(false);
   const [showStoriesModal, setShowStoriesModal] = useState(false);
+  const [showStigmaSanctuaryModal, setShowStigmaSanctuaryModal] = useState(false);
   const [showXpTooltip, setShowXpTooltip] = useState(false);
   const [showLedgerModal, setShowLedgerModal] = useState(false);
   const [showCardZoom, setShowCardZoom] = useState(false);
@@ -666,7 +677,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           {evt.effectType === 'double_pvm_coins'
                             ? `${evt.pvmCoinMultiplier ?? 2}X PVM COINS`
                             : evt.effectType === 'vit_boost_20'
-                              ? `+${evt.vitPercentBonus ?? 20}% VIT`
+                              ? `+${evt.wilPercentBonus ?? 20}% WIL`
                               : 'BUFF ACTIVE'}
                         </span>
                       </div>
@@ -947,6 +958,43 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     );
                   })()}
                 </div>
+
+                {/* STIGMA SANCTUARY TRIGGER */}
+                {(() => {
+                  const equippedCount = stigmaState.equippedStigmaIds.length;
+                  const unlockedCount = stigmaState.unlockedStigmaIds.length;
+                  const hasUnequippedSeal =
+                    unlockedCount > equippedCount && equippedCount < MAX_EQUIPPED_STIGMAS;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => setShowStigmaSanctuaryModal(true)}
+                      aria-label="Open Stigma Sanctuary"
+                      className="w-full rounded-2xl bg-gradient-to-r from-indigo-950/45 via-zinc-950/90 to-fuchsia-950/35 hover:brightness-110 border border-indigo-400/40 px-3 py-2 flex items-center justify-between gap-2 transition-all cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Sparkles className="w-3.5 h-3.5 text-indigo-300 shrink-0" aria-hidden="true" />
+                        <div className="text-left min-w-0">
+                          <span className="block font-mono text-[10px] font-black uppercase tracking-wider text-indigo-200 truncate">
+                            STIGMAS · {equippedCount}/{MAX_EQUIPPED_STIGMAS} EQUIPPED
+                          </span>
+                          <span className="block text-[9px] text-white/65 truncate tabular-nums">
+                            Constellation Seals: {unlockedCount}/{STIGMA_CATALOG.length} Unlocked
+                          </span>
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
+                          hasUnequippedSeal
+                            ? 'bg-amber-400 text-black'
+                            : 'bg-white/10 text-indigo-200 border border-indigo-400/35'
+                        }`}
+                      >
+                        {hasUnequippedSeal ? 'EQUIP' : 'SANCTUARY'}
+                      </span>
+                    </button>
+                  );
+                })()}
 
                 {/* 3. BATTLE MODE BUTTONS: PVP DUEL & PVM MONSTER HUNT */}
                 <div className="grid grid-cols-2 gap-2.5">
@@ -1308,6 +1356,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
           )}
         </AnimatePresence>
 
+        {/* MODAL 1D: STIGMA SANCTUARY */}
+        <AnimatePresence>
+          {showStigmaSanctuaryModal && (
+            <Suspense fallback={null}>
+              <StigmaSanctuaryModal
+                stigmaState={stigmaState}
+                onToggleEquip={onToggleEquipStigma}
+                onClose={() => setShowStigmaSanctuaryModal(false)}
+              />
+            </Suspense>
+          )}
+        </AnimatePresence>
+
         {/* MODAL 1B: DAILY SCENARIOS PANEL */}
         <AnimatePresence>
           {showDailyModal && (
@@ -1560,14 +1621,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       Stat Points: {activeUnspentStatPoints}
                     </span>
                   </div>
-                  <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+                  <div className="grid grid-cols-2 gap-2 text-xs tabular-nums">
                     {STAT_KEYS.map((statKey) => {
                       const label = statKey.toUpperCase();
                       const val = character.stats[statKey];
                       return (
                         <div
                           key={statKey}
-                          className="rounded-lg bg-black/50 border border-white/10 px-2 py-1.5 flex items-center justify-between gap-1"
+                          className="rounded-lg bg-black/50 border border-white/10 px-2.5 py-1.5 flex items-center justify-between gap-1"
                         >
                           <span className="text-[10px] font-bold text-white/55">
                             {label}
@@ -1597,28 +1658,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   {/* Live Engine Combat Stat Impact */}
                   <div className="mt-2.5 rounded-xl bg-black/50 border border-cyan-400/20 px-2.5 py-2 grid grid-cols-3 gap-x-2 gap-y-1 text-[10px] tabular-nums">
                     <span className="text-white/65">
-                      HP (VIT) <strong className="text-emerald-300">{combatPreview.maxHp}</strong>
+                      WILL <strong className="text-emerald-300">{combatPreview.maxWil}</strong>
                     </span>
                     <span className="text-white/65">
-                      ATK <strong className="text-red-300">{combatPreview.baseAttack}</strong>
+                      PWR <strong className="text-red-300">{combatPreview.clashPower}</strong>
                     </span>
                     <span className="text-white/65">
-                      DEF <strong className="text-sky-300">{combatPreview.guardArmor}</strong>
+                      SHD <strong className="text-sky-300">{combatPreview.shieldPower}</strong>
                     </span>
                     <span className="text-white/65">
-                      Dodge{' '}
-                      <strong className="text-cyan-300">
-                        {Math.round(combatPreview.dodgeChance * 100)}%
-                      </strong>
+                      TRAP <strong className="text-purple-300">{combatPreview.trapPotency}</strong>
                     </span>
                     <span className="text-white/65">
-                      Crit{' '}
-                      <strong className="text-amber-300">
-                        {Math.round(combatPreview.critChance * 100)}%
-                      </strong>
-                    </span>
-                    <span className="text-white/65">
-                      Flee{' '}
+                      FLEE{' '}
                       <strong className="text-fuchsia-300">
                         {Math.round(combatPreview.fleeChance * 100)}%
                       </strong>

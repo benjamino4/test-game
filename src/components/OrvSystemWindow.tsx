@@ -1,6 +1,8 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import { Minus, Square, X } from 'lucide-react';
+import { OpponentStigmaBadge } from '../types';
+import { StigmaIcon } from './StigmaIcon';
 
 interface OrvSystemWindowLine {
   label?: string;
@@ -15,16 +17,25 @@ export interface OrvSystemWindowAction {
   onClick: () => void;
 }
 
+export type OrvSystemWindowVariant =
+  | 'cyan'
+  | 'judgment'
+  | 'cursed-stigma'
+  | 'blessed-stigma'
+  | 'legendary-stigma';
+
 interface OrvSystemWindowProps {
   title?: string;
   systemTag?: string;
-  variant?: 'cyan' | 'judgment';
+  variant?: OrvSystemWindowVariant;
   lines?: OrvSystemWindowLine[];
   buttonLabel?: string;
   onAccept?: () => void;
   onClose?: () => void;
   actions?: OrvSystemWindowAction[];
   requireChoice?: boolean;
+  /** Pre-battle opponent Stigma icons ONLY (NO effect descriptions!) */
+  stigmaBadges?: OpponentStigmaBadge[];
 }
 
 const DEFAULT_LINES: OrvSystemWindowLine[] = [
@@ -43,9 +54,67 @@ export const OrvSystemWindow: React.FC<OrvSystemWindowProps> = ({
   onClose,
   actions,
   requireChoice = false,
+  stigmaBadges,
 }) => {
   const handleDismiss = requireChoice ? undefined : (onClose ?? onAccept);
   const isJudgment = variant === 'judgment';
+  const isCursed = variant === 'cursed-stigma';
+  const isBlessed = variant === 'blessed-stigma';
+  const isLegendary = variant === 'legendary-stigma';
+
+  const outerDropShadow = isCursed
+    ? 'drop-shadow(0 0 26px rgba(255, 255, 255, 0.55))'
+    : isBlessed
+      ? 'drop-shadow(0 0 28px rgba(251, 191, 36, 0.85)) drop-shadow(0 0 54px rgba(245, 158, 11, 0.55))'
+      : isLegendary
+        ? 'drop-shadow(0 0 26px rgba(236, 72, 153, 0.72)) drop-shadow(0 0 48px rgba(34, 211, 238, 0.65))'
+        : isJudgment
+          ? 'drop-shadow(0 0 24px rgba(244, 63, 94, 0.55)) drop-shadow(0 0 46px rgba(0, 200, 255, 0.4))'
+          : 'drop-shadow(0 0 24px rgba(0, 200, 255, 0.65)) drop-shadow(0 0 50px rgba(0, 200, 255, 0.45))';
+
+  const outerBorderColor = isBlessed
+    ? 'bg-amber-300'
+    : isLegendary
+      ? 'bg-gradient-to-r from-cyan-300 via-fuchsia-400 to-amber-200'
+      : 'bg-white/90';
+
+  const bodyBgClass = isCursed
+    ? 'bg-black border-white text-white'
+    : isBlessed
+      ? 'bg-gradient-to-br from-amber-950 via-yellow-900/95 to-amber-950 border-amber-300 text-amber-50'
+      : isLegendary
+        ? 'bg-slate-950 border-cyan-300 text-white'
+        : isJudgment
+          ? 'bg-slate-950/95 border-white/80 text-white'
+          : 'bg-cyan-950/92 border-white/80 text-white';
+
+  const bodyShadow = isCursed
+    ? '0 0 42px rgba(255, 255, 255, 0.35), inset 0 0 24px rgba(255, 255, 255, 0.12)'
+    : isBlessed
+      ? '0 0 54px rgba(251, 191, 36, 0.68), inset 0 0 28px rgba(254, 240, 138, 0.36)'
+      : isLegendary
+        ? '0 0 48px rgba(34, 211, 238, 0.65), 0 0 70px rgba(232, 121, 249, 0.4), inset 0 0 24px rgba(34, 211, 238, 0.3)'
+        : isJudgment
+          ? '0 0 50px rgba(244, 63, 94, 0.45), inset 0 0 22px rgba(255, 255, 255, 0.22), inset 0 0 48px rgba(0, 200, 255, 0.25)'
+          : '0 0 50px rgba(0, 200, 255, 0.6), inset 0 0 20px rgba(255, 255, 255, 0.3), inset 0 0 44px rgba(0, 200, 255, 0.28)';
+
+  const tagColor = isCursed
+    ? 'text-white'
+    : isBlessed
+      ? 'text-amber-200'
+      : isLegendary
+        ? 'text-fuchsia-200'
+        : isJudgment
+          ? 'text-rose-200'
+          : 'text-cyan-100';
+
+  const controlBtnClass = isCursed
+    ? 'bg-black border-white text-white'
+    : isBlessed
+      ? 'bg-amber-500/25 border-amber-200 text-amber-100'
+      : isLegendary
+        ? 'bg-fuchsia-500/25 border-cyan-200 text-white'
+        : 'bg-cyan-400/20 border-white/80 text-white';
 
   return (
     <motion.div
@@ -58,13 +127,14 @@ export const OrvSystemWindow: React.FC<OrvSystemWindowProps> = ({
       aria-modal="true"
       aria-labelledby="orv-scenario-title"
     >
-      {/* Violent Star Stream Materialization: 0.4s Horizontal Jitter + White Reality Flash */}
       <motion.div
         initial={{ opacity: 0, scale: 0.9 }}
         animate={{
           opacity: 1,
           scale: 1,
-          x: [-15, 15, -10, 10, -5, 5, 0],
+          x: isCursed
+            ? [-18, 18, -14, 14, -8, 8, 0]
+            : [-15, 15, -10, 10, -5, 5, 0],
         }}
         exit={{
           opacity: 0,
@@ -81,82 +151,61 @@ export const OrvSystemWindow: React.FC<OrvSystemWindowProps> = ({
             ease: 'linear',
           },
         }}
-        className="relative w-full max-w-[366px]"
+        className={`relative w-full max-w-[366px] ${
+          isLegendary ? 'stigma-legendary-jitter' : ''
+        }`}
       >
-        {/* Intense Cyan/Crimson Hologram Outer Glow (Hugs Aggressive Cut Corners) */}
-        <div
-          className="relative"
-          style={{
-            filter: isJudgment
-              ? 'drop-shadow(0 0 24px rgba(244, 63, 94, 0.55)) drop-shadow(0 0 46px rgba(0, 200, 255, 0.4))'
-              : 'drop-shadow(0 0 24px rgba(0, 200, 255, 0.65)) drop-shadow(0 0 50px rgba(0, 200, 255, 0.45))',
-          }}
-        >
-          {/* Sharp 2px Solid White Border Following Aggressive Cut Corners */}
-          <div className="orv-window-clip p-[2px] bg-white/80">
-            {/* Deep Translucent Cyan/Obsidian Liquid Glass Hologram Body */}
+        <div className="relative" style={{ filter: outerDropShadow }}>
+          <div className={`orv-window-clip p-[2px] ${outerBorderColor}`}>
             <div
-              className={`relative orv-window-clip border-2 border-white/80 px-5 pt-4 pb-5 text-white overflow-hidden ${
-                isJudgment ? 'bg-slate-950/95' : 'bg-cyan-950/92'
-              }`}
-              style={{
-                boxShadow: isJudgment
-                  ? '0 0 50px rgba(244, 63, 94, 0.45), inset 0 0 22px rgba(255, 255, 255, 0.22), inset 0 0 48px rgba(0, 200, 255, 0.25)'
-                  : '0 0 50px rgba(0, 200, 255, 0.6), inset 0 0 20px rgba(255, 255, 255, 0.3), inset 0 0 44px rgba(0, 200, 255, 0.28)',
-              }}
+              className={`relative orv-window-clip border-2 px-5 pt-4 pb-5 overflow-hidden ${bodyBgClass}`}
+              style={{ boxShadow: bodyShadow }}
             >
-              {/* Liquid Glass Specular Sheen & Subtle Holographic Scanlines */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 z-0"
-                style={{
-                  backgroundImage: isJudgment
-                    ? 'linear-gradient(135deg, rgba(244,63,94,0.18) 0%, rgba(0,210,255,0.12) 48%, rgba(15,23,42,0.4) 100%), repeating-linear-gradient(0deg, rgba(165,243,252,0.06) 0px, rgba(165,243,252,0.06) 1px, transparent 1px, transparent 4px)'
-                    : 'linear-gradient(135deg, rgba(255,255,255,0.22) 0%, rgba(0,210,255,0.08) 38%, rgba(6,78,120,0.18) 100%), repeating-linear-gradient(0deg, rgba(165,243,252,0.06) 0px, rgba(165,243,252,0.06) 1px, transparent 1px, transparent 4px)',
-                }}
-              />
+              {/* Scanline / Corrupted Texture Overlay */}
+              {!isCursed && (
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 z-0 ${
+                    isLegendary ? 'stigma-corrupted-scanlines' : ''
+                  }`}
+                  style={
+                    isLegendary
+                      ? undefined
+                      : isBlessed
+                        ? {
+                            backgroundImage:
+                              'linear-gradient(135deg, rgba(254,240,138,0.22) 0%, rgba(245,158,11,0.14) 50%, rgba(120,53,15,0.28) 100%)',
+                          }
+                        : {
+                            backgroundImage: isJudgment
+                              ? 'linear-gradient(135deg, rgba(244,63,94,0.18) 0%, rgba(0,210,255,0.12) 48%, rgba(15,23,42,0.4) 100%), repeating-linear-gradient(0deg, rgba(165,243,252,0.06) 0px, rgba(165,243,252,0.06) 1px, transparent 1px, transparent 4px)'
+                              : 'linear-gradient(135deg, rgba(255,255,255,0.22) 0%, rgba(0,210,255,0.08) 38%, rgba(6,78,120,0.18) 100%), repeating-linear-gradient(0deg, rgba(165,243,252,0.06) 0px, rgba(165,243,252,0.06) 1px, transparent 1px, transparent 4px)',
+                          }
+                  }
+                />
+              )}
 
-              {/* Star Stream Ambient Pulse */}
-              <motion.div
-                aria-hidden="true"
-                animate={{ opacity: [0.35, 0.75, 0.35] }}
-                transition={{
-                  duration: 2.4,
-                  repeat: Infinity,
-                  ease: 'easeInOut',
-                }}
-                className="pointer-events-none absolute inset-0 z-0"
-                style={{
-                  boxShadow: isJudgment
-                    ? 'inset 0 0 36px rgba(244, 63, 94, 0.32)'
-                    : 'inset 0 0 32px rgba(0, 210, 255, 0.35)',
-                }}
-              />
-
-              {/* Brief White Flash Overlay Upon Materialization */}
+              {/* Brief Flash Overlay Upon Materialization */}
               <motion.div
                 aria-hidden="true"
                 initial={{ opacity: 0 }}
-                animate={{ opacity: [0, 1, 0] }}
+                animate={{ opacity: [0, 0.85, 0] }}
                 transition={{
-                  duration: 0.26,
+                  duration: 0.24,
                   times: [0, 0.25, 1],
                   ease: 'easeOut',
                 }}
-                className="pointer-events-none absolute inset-0 bg-white z-30"
+                className={`pointer-events-none absolute inset-0 z-30 ${
+                  isBlessed ? 'bg-amber-200' : 'bg-white'
+                }`}
               />
 
-              {/* Top Bar: Star Stream Tag + Glowing Glass [-] [□] [X] Controls */}
+              {/* Top Bar */}
               <div className="relative z-10 flex items-center justify-between gap-2 pb-2">
                 <span
-                  className={`font-mono text-[10px] font-bold uppercase tracking-[0.22em] ${
-                    isJudgment ? 'text-rose-200' : 'text-cyan-100'
+                  className={`font-mono text-[10px] font-bold uppercase tracking-[0.22em] ${tagColor} ${
+                    isLegendary ? 'stigma-chromatic-text' : ''
                   }`}
-                  style={{
-                    textShadow: isJudgment
-                      ? '0 0 10px rgba(244, 63, 94, 0.85)'
-                      : '0 0 10px rgba(0, 200, 255, 0.85)',
-                  }}
                 >
                   {systemTag}
                 </span>
@@ -167,15 +216,15 @@ export const OrvSystemWindow: React.FC<OrvSystemWindowProps> = ({
                     disabled={!handleDismiss}
                     onClick={handleDismiss}
                     aria-label="Minimize system window"
-                    className={`w-6 h-6 rounded-none bg-cyan-400/20 border border-white/80 text-white flex items-center justify-center shadow-[0_0_12px_rgba(0,200,255,0.55),inset_0_0_8px_rgba(255,255,255,0.3)] transition-all ${
-                      handleDismiss ? 'hover:bg-white/25 cursor-pointer' : 'opacity-45 cursor-not-allowed'
+                    className={`w-6 h-6 rounded-none border flex items-center justify-center transition-all ${controlBtnClass} ${
+                      handleDismiss ? 'hover:opacity-80 cursor-pointer' : 'opacity-45 cursor-not-allowed'
                     }`}
                   >
                     <Minus className="w-3.5 h-3.5" strokeWidth={2.6} aria-hidden="true" />
                   </button>
                   <div
                     aria-hidden="true"
-                    className="w-6 h-6 rounded-none bg-cyan-400/20 border border-white/80 text-white flex items-center justify-center shadow-[0_0_12px_rgba(0,200,255,0.55),inset_0_0_8px_rgba(255,255,255,0.3)]"
+                    className={`w-6 h-6 rounded-none border flex items-center justify-center ${controlBtnClass}`}
                   >
                     <Square className="w-3 h-3" strokeWidth={2.4} />
                   </div>
@@ -184,8 +233,8 @@ export const OrvSystemWindow: React.FC<OrvSystemWindowProps> = ({
                     disabled={!handleDismiss}
                     onClick={handleDismiss}
                     aria-label="Close system window"
-                    className={`w-6 h-6 rounded-none bg-cyan-400/20 border border-white/80 text-white flex items-center justify-center shadow-[0_0_12px_rgba(0,200,255,0.55),inset_0_0_8px_rgba(255,255,255,0.3)] transition-all ${
-                      handleDismiss ? 'hover:bg-white/25 cursor-pointer' : 'opacity-45 cursor-not-allowed'
+                    className={`w-6 h-6 rounded-none border flex items-center justify-center transition-all ${controlBtnClass} ${
+                      handleDismiss ? 'hover:opacity-80 cursor-pointer' : 'opacity-45 cursor-not-allowed'
                     }`}
                   >
                     <X className="w-3.5 h-3.5" strokeWidth={2.6} aria-hidden="true" />
@@ -193,47 +242,67 @@ export const OrvSystemWindow: React.FC<OrvSystemWindowProps> = ({
                 </div>
               </div>
 
-              {/* Bold Spaced-Out Cinematic Title */}
+              {/* Cinematic Title */}
               <h2
                 id="orv-scenario-title"
-                className="relative z-10 mt-2 font-crest text-[20px] font-black uppercase tracking-[0.2em] text-white text-left leading-tight"
-                style={{
-                  textShadow: isJudgment
-                    ? '0 0 14px rgba(255, 255, 255, 0.7), 0 0 24px rgba(244, 63, 94, 0.8)'
-                    : '0 0 14px rgba(255, 255, 255, 0.65), 0 0 24px rgba(0, 200, 255, 0.85)',
-                }}
+                className={`relative z-10 mt-2 font-crest text-[20px] font-black uppercase tracking-[0.2em] text-left leading-tight ${
+                  isBlessed ? 'text-amber-200' : 'text-white'
+                } ${isLegendary ? 'stigma-chromatic-text' : ''}`}
               >
                 {title}
               </h2>
 
-              {/* Thick Solid White Horizontal Divider */}
-              <div className="relative z-10 my-3.5 h-[3px] w-full bg-white shadow-[0_0_12px_rgba(255,255,255,0.85)]" />
-
-              {/* Monospace Left-Aligned Structured List */}
               <div
-                className="relative z-10 space-y-2.5 text-left font-mono text-xs text-white leading-relaxed"
-                style={{
-                  textShadow:
-                    '0 0 8px rgba(0, 200, 255, 0.75), 0 1px 3px rgba(0, 0, 0, 0.85)',
-                }}
-              >
+                className={`relative z-10 my-3.5 h-[3px] w-full ${
+                  isBlessed
+                    ? 'bg-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.9)]'
+                    : isLegendary
+                      ? 'bg-gradient-to-r from-cyan-300 via-white to-fuchsia-400'
+                      : 'bg-white shadow-[0_0_12px_rgba(255,255,255,0.85)]'
+                }`}
+              />
+
+              {/* Structured Lines */}
+              <div className="relative z-10 space-y-2.5 text-left font-mono text-xs text-white leading-relaxed">
                 {lines.map((line, index) => (
-                  <p key={index} className="text-white tracking-wide">
+                  <p key={index} className="tracking-wide">
                     {line.label ? (
                       <>
-                        <span className="font-bold uppercase tracking-[0.08em] text-white">
+                        <span className="font-bold uppercase tracking-[0.08em]">
                           {line.label}:
                         </span>{' '}
-                        <span className="font-semibold text-white">{line.value}</span>
+                        <span className="font-semibold">{line.value}</span>
                       </>
                     ) : (
-                      <span className="font-bold text-white">{line.value}</span>
+                      <span className="font-bold">{line.value}</span>
                     )}
                   </p>
                 ))}
               </div>
 
-              {/* Dual Choice Actions (KILL / SPARE) or Single ACCEPT Button */}
+              {/* Opponent Stigma Icons ONLY (Pre-Battle System Warning — Zero Effect Descriptions) */}
+              {stigmaBadges && stigmaBadges.length > 0 && (
+                <div className="relative z-10 mt-3.5 pt-3 border-t border-white/20">
+                  <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-cyan-200 mb-2">
+                    DETECTED OPPONENT STIGMA SEALS
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {stigmaBadges.map((badge) => (
+                      <div
+                        key={badge.id}
+                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-black/55 border border-white/25"
+                      >
+                        <StigmaIcon iconKey={badge.iconKey} type={badge.type} size="sm" />
+                        <span className="font-crest text-xs font-extrabold uppercase tracking-wider text-white">
+                          {badge.name}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Actions */}
               {actions && actions.length > 0 ? (
                 <div className="relative z-10 mt-5 grid grid-cols-2 gap-2.5">
                   {actions.map((action) => {
@@ -268,10 +337,18 @@ export const OrvSystemWindow: React.FC<OrvSystemWindowProps> = ({
               ) : (
                 <motion.button
                   type="button"
-                  whileHover={{ scale: 1.01, backgroundColor: '#ecfeff' }}
+                  whileHover={{ scale: 1.01 }}
                   whileTap={{ y: 2, scale: 0.98 }}
                   onClick={onAccept}
-                  className="relative z-10 mt-6 w-full py-3 rounded-none bg-white text-black font-mono text-xs font-black uppercase tracking-[0.3em] border-2 border-white shadow-[0_0_24px_rgba(255,255,255,0.55)] cursor-pointer"
+                  className={`relative z-10 mt-6 w-full py-3 rounded-none font-mono text-xs font-black uppercase tracking-[0.3em] border-2 cursor-pointer ${
+                    isCursed
+                      ? 'bg-white text-black border-white'
+                      : isBlessed
+                        ? 'bg-amber-300 text-amber-950 border-amber-100 shadow-[0_0_24px_rgba(251,191,36,0.7)]'
+                        : isLegendary
+                          ? 'bg-cyan-300 text-slate-950 border-white shadow-[0_0_24px_rgba(34,211,238,0.7)]'
+                          : 'bg-white text-black border-white shadow-[0_0_24px_rgba(255,255,255,0.55)]'
+                  }`}
                 >
                   {buttonLabel}
                 </motion.button>

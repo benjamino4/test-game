@@ -252,7 +252,7 @@ test('Global System Events enforce 24h duration, expiration, and PvM coin / VIT 
 
   const mods = computeGlobalEventModifiers([pvmEvt, vitEvt], now + 1000);
   assert.equal(mods.pvmCoinMultiplier, 2);
-  assert.equal(mods.vitPercentBonus, 20);
-  assert.ok(Math.abs(mods.vitMultiplier - 1.2) < 0.0001);
+  assert.equal(mods.wilPercentBonus, 20);
+  assert.ok(Math.abs(mods.wilMultiplier - 1.2) < 0.0001);
 });
 
