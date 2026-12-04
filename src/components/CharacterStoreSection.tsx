@@ -320,7 +320,7 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
               return (
                 <div
                   key={char.id}
-                  className="rounded-2xl bg-white/[0.06] border border-white/15 p-2.5 flex flex-col items-center justify-between gap-2 offscreen-auto"
+                  className="rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 p-2.5 flex flex-col items-center justify-between gap-2 offscreen-auto shadow-[0_20px_50px_rgba(0,0,0,0.85)]"
                 >
                   <button
                     type="button"
@@ -388,7 +388,7 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
       {showCustomForge && (
         <section
           aria-label="Custom Character Card Forge"
-          className="rounded-3xl bg-white/[0.06] border border-white/20 p-4 space-y-4"
+          className="rounded-3xl bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-4 space-y-4"
         >
           <div className="flex items-baseline justify-between gap-2">
             <div>

@@ -63,7 +63,8 @@ export interface DeckVaultProps {
   coins: number;
   engineConfig: GameEngineConfig;
   allies: { id: string; name: string }[];
-  onClose: () => void;
+  embedded?: boolean;
+  onClose?: () => void;
   onToggleDeckCard: (cardId: string) => void;
   onUpgradeSkillCard: (
     cardId: string,
@@ -486,6 +487,7 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
   coins,
   engineConfig,
   allies,
+  embedded = false,
   onClose,
   onToggleDeckCard,
   onUpgradeSkillCard,
@@ -646,60 +648,50 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
   // Unused set check to keep custom categories cleanly supported if needed
   void customCategorySlugs;
 
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.2 }}
-      className="fixed inset-0 z-[95] bg-black/90 flex items-center justify-center p-2 sm:p-5"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Tactical Deck Vault"
+  const shellInner = (
+    <div
+      className={
+        embedded
+          ? 'relative w-full flex-1 min-h-0 rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden'
+          : 'relative w-full max-w-[1060px] h-[94dvh] max-h-[860px] rounded-2xl bg-slate-950/75 backdrop-blur-xl border border-white/10 border-t border-t-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden'
+      }
     >
-      <motion.div
-        initial={{ scale: 0.96, opacity: 0, y: 16 }}
-        animate={{ scale: 1, opacity: 1, y: 0 }}
-        exit={{ scale: 0.96, opacity: 0, y: 16 }}
-        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-        style={{ backgroundColor: '#090A0F' }}
-        className="relative w-full max-w-[1060px] h-[94dvh] max-h-[860px] rounded-2xl border border-white/15 shadow-[0_32px_90px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.08)] flex flex-col overflow-hidden"
+      {/* Subtle Constellation Dust & Atmospheric Gradients */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
       >
-        {/* Subtle Constellation Dust & Atmospheric Gradients */}
         <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
-        >
-          <div
-            className="animate-constellation-a absolute inset-0"
-            style={{
-              backgroundImage:
-                'radial-gradient(1.5px 1.5px at 14% 22%, rgba(255,255,255,0.55) 0%, transparent 100%), radial-gradient(1px 1px at 38% 12%, rgba(56,189,248,0.65) 0%, transparent 100%), radial-gradient(1.5px 1.5px at 72% 28%, rgba(251,191,36,0.5) 0%, transparent 100%), radial-gradient(1px 1px at 88% 64%, rgba(217,70,239,0.5) 0%, transparent 100%), radial-gradient(1.5px 1.5px at 24% 78%, rgba(255,255,255,0.4) 0%, transparent 100%)',
-            }}
-          />
-          <div
-            className="animate-constellation-b absolute inset-0"
-            style={{
-              backgroundImage:
-                'radial-gradient(1px 1px at 56% 42%, rgba(255,255,255,0.45) 0%, transparent 100%), radial-gradient(1.5px 1.5px at 82% 16%, rgba(56,189,248,0.5) 0%, transparent 100%), radial-gradient(1px 1px at 12% 58%, rgba(16,185,129,0.45) 0%, transparent 100%), radial-gradient(1px 1px at 64% 84%, rgba(244,63,94,0.45) 0%, transparent 100%)',
-            }}
-          />
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                'radial-gradient(ellipse at 50% 0%, rgba(56,189,248,0.08) 0%, transparent 55%), radial-gradient(ellipse at 85% 90%, rgba(168,85,247,0.08) 0%, transparent 55%)',
-            }}
-          />
-        </div>
+          className="animate-constellation-a absolute inset-0"
+          style={{
+            backgroundImage:
+              'radial-gradient(1.5px 1.5px at 14% 22%, rgba(255,255,255,0.55) 0%, transparent 100%), radial-gradient(1px 1px at 38% 12%, rgba(56,189,248,0.65) 0%, transparent 100%), radial-gradient(1.5px 1.5px at 72% 28%, rgba(251,191,36,0.5) 0%, transparent 100%), radial-gradient(1px 1px at 88% 64%, rgba(217,70,239,0.5) 0%, transparent 100%), radial-gradient(1.5px 1.5px at 24% 78%, rgba(255,255,255,0.4) 0%, transparent 100%)',
+          }}
+        />
+        <div
+          className="animate-constellation-b absolute inset-0"
+          style={{
+            backgroundImage:
+              'radial-gradient(1px 1px at 56% 42%, rgba(255,255,255,0.45) 0%, transparent 100%), radial-gradient(1.5px 1.5px at 82% 16%, rgba(56,189,248,0.5) 0%, transparent 100%), radial-gradient(1px 1px at 12% 58%, rgba(16,185,129,0.45) 0%, transparent 100%), radial-gradient(1px 1px at 64% 84%, rgba(244,63,94,0.45) 0%, transparent 100%)',
+          }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse at 50% 0%, rgba(56,189,248,0.08) 0%, transparent 55%), radial-gradient(ellipse at 85% 90%, rgba(168,85,247,0.08) 0%, transparent 55%)',
+          }}
+        />
+      </div>
 
-        {/* Ornate Runic Corner Filigree */}
-        <CornerFiligree className="absolute top-2.5 left-2.5 z-20 text-amber-300/40" />
-        <CornerFiligree className="absolute top-2.5 right-2.5 z-20 rotate-90 text-amber-300/40" />
-        <CornerFiligree className="absolute bottom-2.5 left-2.5 z-20 -rotate-90 text-cyan-300/35" />
-        <CornerFiligree className="absolute bottom-2.5 right-2.5 z-20 rotate-180 text-cyan-300/35" />
+      {/* Ornate Runic Corner Filigree */}
+      <CornerFiligree className="absolute top-2.5 left-2.5 z-20 text-amber-300/40" />
+      <CornerFiligree className="absolute top-2.5 right-2.5 z-20 rotate-90 text-amber-300/40" />
+      <CornerFiligree className="absolute bottom-2.5 left-2.5 z-20 -rotate-90 text-cyan-300/35" />
+      <CornerFiligree className="absolute bottom-2.5 right-2.5 z-20 rotate-180 text-cyan-300/35" />
 
-        {/* 1. TOP GRIMOIRE BAR */}
+      {/* 1. TOP GRIMOIRE BAR (Only shown in modal mode or compact summary when embedded) */}
+      {!embedded && (
         <header className="relative z-10 px-3 sm:px-6 py-2.5 sm:py-3 border-b border-white/10 bg-[#0c0e16]/95 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
           <button
             type="button"
@@ -729,11 +721,12 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
             <span>{coins.toLocaleString()}</span>
           </div>
         </header>
+      )}
 
         {/* 1B. SCULPTED ACTIVE LOADOUT TRAY (4 RECESSED SLOTS) */}
         <section
           aria-label="Active Loadout Tray"
-          className="relative z-10 px-3 sm:px-6 py-2.5 sm:py-3 bg-[#0b0d14]/95 border-b border-white/10 shrink-0"
+          className="relative z-10 px-3 sm:px-6 py-2.5 sm:py-3 bg-slate-950/55 backdrop-blur-md border-b border-white/10 shrink-0"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-2 flex-nowrap overflow-x-auto no-scrollbar">
@@ -1004,8 +997,11 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
             </div>
           )}
         </div>
-      </motion.div>
+      </div>
+  );
 
+  const modals = (
+    <>
       {/* 4. 3D-INSPECTABLE CARD MODAL / ACTION DRAWER */}
       <AnimatePresence>
         {selectedCard && selectedNarrative && (
@@ -1486,7 +1482,7 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
                     type="button"
                     onClick={() => {
                       setLockedPreview(null);
-                      onClose();
+                      onClose?.();
                       onHuntMonster();
                     }}
                     className="flex-1 min-h-[38px] rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-black uppercase tracking-wider text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
@@ -1500,6 +1496,31 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="flex-1 min-h-0 flex flex-col">
+        {shellInner}
+        {modals}
+      </div>
+    );
+  }
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.2 }}
+      className="fixed inset-0 z-[95] bg-black/90 flex items-center justify-center p-2 sm:p-5"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Tactical Deck Vault"
+    >
+      {shellInner}
+      {modals}
     </motion.div>
   );
 };

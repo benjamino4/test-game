@@ -81,7 +81,7 @@ export const PlayerProfile: React.FC<PlayerProfileProps> = ({
         exit={{ scale: 0.92, opacity: 0, y: 12 }}
         transition={{ type: 'spring', stiffness: 360, damping: 26 }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[368px] max-h-[88dvh] overflow-y-auto no-scrollbar rounded-3xl bg-zinc-950/95 border border-white/25 p-4 text-white shadow-[0_24px_60px_rgba(0,0,0,0.95)]"
+        className="w-full max-w-[368px] max-h-[88dvh] overflow-y-auto no-scrollbar rounded-3xl bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 p-4 text-white shadow-[0_20px_50px_rgba(0,0,0,0.85)]"
       >
         {/* Top Back + Identity Header */}
         <div className="flex items-center justify-between gap-2.5 mb-3.5">
@@ -96,16 +96,15 @@ export const PlayerProfile: React.FC<PlayerProfileProps> = ({
           </button>
 
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-white/60 bg-zinc-900 shrink-0">
-              {character.imageUrl && (
-                <img
-                  src={character.imageUrl}
-                  alt={username}
-                  loading="lazy"
-                  decoding="async"
-                  className="w-full h-full object-cover object-top"
-                />
-              )}
+            <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-cyan-300/65 bg-slate-950 shrink-0 shadow-[0_0_16px_rgba(56,189,248,0.35)]">
+              <img
+                src="/avatar-player.jpg"
+                alt={username}
+                loading="lazy"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-top"
+              />
             </div>
             <div className="min-w-0 text-right">
               <h3 className="text-sm font-black tracking-tight text-white truncate">

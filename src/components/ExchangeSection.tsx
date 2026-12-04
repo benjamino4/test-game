@@ -81,11 +81,11 @@ export const ExchangeSection: React.FC<ExchangeSectionProps> = ({
   return (
     <div className="flex-1 flex flex-col gap-3 py-1 overflow-y-auto no-scrollbar pb-4">
       {/* Sticky Top Back Bar */}
-      <div className="sticky top-0 z-20 -mx-1 px-1 py-1.5 bg-black/92 flex items-center justify-between gap-2 border-b border-white/10">
+      <div className="sticky top-0 z-20 -mx-1 px-2.5 py-2 rounded-2xl bg-slate-950/75 backdrop-blur-xl flex items-center justify-between gap-2 border border-white/10 border-t border-t-white/20 shadow-[0_12px_30px_rgba(0,0,0,0.65)]">
         <button
           type="button"
           onClick={onBack}
-          aria-label="Back to Home"
+          aria-label="Back to Packs"
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-[11px] font-bold uppercase tracking-wider text-white cursor-pointer"
         >
           <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -153,7 +153,7 @@ export const ExchangeSection: React.FC<ExchangeSectionProps> = ({
       )}
 
       {tradeMode === 'sell' && (
-        <section className="rounded-2xl bg-white/[0.06] border border-amber-300/30 p-3.5 space-y-3">
+        <section className="rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-amber-300/30 border-t border-t-amber-200/40 shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-3.5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-300">
               <Tag className="w-3.5 h-3.5" aria-hidden="true" />
@@ -223,7 +223,7 @@ export const ExchangeSection: React.FC<ExchangeSectionProps> = ({
       )}
 
       {tradeMode === 'gift' && (
-        <section className="rounded-2xl bg-white/[0.06] border border-cyan-300/30 p-3.5 space-y-3">
+        <section className="rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-cyan-300/30 border-t border-t-cyan-200/40 shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-3.5 space-y-3">
           <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-cyan-300">
             <Gift className="w-3.5 h-3.5" aria-hidden="true" />
             Gift Skill Card to Contender
@@ -412,7 +412,7 @@ export const ExchangeSection: React.FC<ExchangeSectionProps> = ({
                   return (
                     <div
                       key={listing.id}
-                      className="w-full text-left rounded-2xl bg-white/10 border border-white/20 p-3 space-y-2.5 offscreen-auto"
+                      className="w-full text-left rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 shadow-[0_16px_40px_rgba(0,0,0,0.75)] p-3.5 space-y-2.5 offscreen-auto"
                     >
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0">

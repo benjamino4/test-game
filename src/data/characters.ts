@@ -139,8 +139,9 @@ export const CHARACTER_CATALOG: Character[] = [
     stats: { ...DEFAULT_REGULAR_STATS },
     currentWil: calculateMaxWil(DEFAULT_REGULAR_STATS.wil),
     maxWil: calculateMaxWil(DEFAULT_REGULAR_STATS.wil),
-    imageUrl:
-      '/assets/aistudio/Dark_fantasy_character_portrait_glowing_red_eyes_wearing_a_h_e6a7beac.jpg',
+    imageUrl: '/knight-art.jpg',
+    imageScale: 1.46,
+    imageObjectPosition: '50% 42%',
     lore: 'Forged inside the sunken abyssal rift, Kaelen begins at Level 1 with balanced psychological instincts ready for growth.',
   },
   {

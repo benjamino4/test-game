@@ -78,18 +78,18 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-[392px] max-h-[90vh] rounded-3xl bg-zinc-950/95 border border-rose-500/40 overflow-hidden flex flex-col shadow-[0_28px_70px_rgba(0,0,0,0.98)]"
       >
-        {/* Header (No Free Exit Once Monster Is Encountered) */}
-        <div className="px-4 py-3 border-b border-white/15 bg-black/70 flex items-center justify-between gap-2 shrink-0">
+        {/* Header (Monster Selection & Bad Omen Lock) */}
+        <div className="px-4 py-3 border-b border-white/15 bg-gradient-to-r from-emerald-950/35 via-black/80 to-cyan-950/35 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <Skull className="w-4 h-4 text-rose-400 shrink-0" aria-hidden="true" />
+              <Skull className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
               <h2 className="text-xs font-black uppercase tracking-[0.16em] text-white truncate">
-                PVM ENCOUNTER LOCKED
+                MONSTER SELECTION
               </h2>
             </div>
             <p className="mt-0.5 text-[11px] text-white/60 tabular-nums flex items-center gap-1.5">
-              <Shuffle className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
-              <span>No Free Exit · Slain: <strong className="text-white">{pvmVictories}</strong></span>
+              <Shuffle className="w-3 h-3 text-cyan-300 shrink-0" aria-hidden="true" />
+              <span>Bad Omen Active · Slain: <strong className="text-white">{pvmVictories}</strong></span>
             </p>
           </div>
           <button
@@ -149,24 +149,24 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
               onClick={() => setActiveView('omen')}
               className={`min-h-[32px] rounded-xl text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 activeView === 'omen'
-                  ? 'bg-white text-black'
+                  ? 'bg-emerald-400 text-slate-950'
                   : 'text-white/70 hover:text-white'
               }`}
             >
               <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-              Assigned Omen
+              Active Target
             </button>
             <button
               type="button"
               onClick={() => setActiveView('bestiary')}
               className={`min-h-[32px] rounded-xl text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 activeView === 'bestiary'
-                  ? 'bg-white text-black'
+                  ? 'bg-cyan-400 text-slate-950'
                   : 'text-white/70 hover:text-white'
               }`}
             >
               <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-              Omen Guide ({combinedRoster.length})
+              Monster Roster ({combinedRoster.length})
             </button>
           </div>
         </div>
@@ -266,37 +266,50 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
                 <button
                   type="button"
                   onClick={() => onStartPvmBattle(encounterMonster)}
-                  className="w-full min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 border border-rose-300/60 text-xs font-black uppercase tracking-[0.16em] text-white inline-flex items-center justify-center gap-2 shadow-[0_0_24px_rgba(244,63,94,0.45)] transition-colors cursor-pointer"
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 border border-cyan-300/60 text-xs font-black uppercase tracking-[0.16em] text-white inline-flex items-center justify-center gap-2 shadow-[0_0_24px_rgba(16,185,129,0.45)] transition-all cursor-pointer"
                 >
                   <Swords className="w-4 h-4" aria-hidden="true" />
-                  Confront Monster
+                  Confront {encounterMonster.character.name}
                 </button>
-                <p className="text-center text-[10px] text-rose-200/70">
-                  Once encountered, retreating costs -{penalty.coinPenalty} Coins &amp; -{penalty.xpPenalty} XP.
+                <p className="text-center text-[10px] text-white/60">
+                  Or switch to Monster Roster to select another target. Retreating costs -{penalty.coinPenalty} Coins.
                 </p>
               </div>
             </>
           ) : (
             <>
-              <p className="text-[11px] text-white/60 leading-snug px-0.5">
-                PVM matchmaking locks a random opponent upon entry. Study each Bad Omen below to anticipate who awaits inside the arena.
+              <p className="text-[11px] text-white/65 leading-snug px-0.5">
+                Select any Star Stream beast below to inspect its Bad Omen domain, exclusive drop table, and engage in combat.
               </p>
 
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              <div className="grid grid-cols-2 gap-1.5 pb-1">
                 {combinedRoster.map((monster) => {
                   const selected = monster.id === inspectedMonster.id;
+                  const isOmen = monster.id === encounterMonster.id;
                   return (
                     <button
                       key={monster.id}
                       type="button"
                       onClick={() => setSelectedBestiaryId(monster.id)}
-                      className={`shrink-0 px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`px-2.5 py-2 rounded-xl text-left border transition-all cursor-pointer ${
                         selected
-                          ? 'bg-white text-black border-white'
-                          : 'bg-white/10 text-white/80 border-white/20 hover:bg-white/15'
+                          ? 'bg-emerald-950/75 text-white border-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.25)]'
+                          : 'bg-white/[0.06] text-white/80 border-white/15 hover:bg-white/10'
                       }`}
                     >
-                      {monster.character.name.split(' ')[0]} · {monster.tier}
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-black uppercase tracking-wider truncate">
+                          {monster.character.name}
+                        </span>
+                        {isOmen && (
+                          <span className="text-[8px] font-mono font-black uppercase text-amber-300 shrink-0">
+                            OMEN
+                          </span>
+                        )}
+                      </div>
+                      <span className="block text-[9px] font-mono text-white/55 uppercase mt-0.5">
+                        {monster.tier} · +{monster.rewardCoins}C
+                      </span>
                     </button>
                   );
                 })}
@@ -361,12 +374,12 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
                 type="button"
                 onClick={() => {
                   setActiveView('omen');
-                  onStartPvmBattle(encounterMonster);
+                  onStartPvmBattle(inspectedMonster);
                 }}
-                className="w-full min-h-[42px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 border border-rose-300/60 text-xs font-black uppercase tracking-[0.16em] text-white inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="w-full min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 border border-cyan-300/60 text-xs font-black uppercase tracking-[0.16em] text-white inline-flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
                 <Swords className="w-4 h-4" aria-hidden="true" />
-                Enter Assigned Match ({encounterMonster.character.name})
+                Hunt {inspectedMonster.character.name}
               </button>
             </>
           )}

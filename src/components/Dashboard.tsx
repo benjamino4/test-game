@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -7,25 +7,30 @@ import {
   Check,
   CheckCircle2,
   Coins,
-  Eye,
   Flame,
   Gift,
-  Home,
-  Layers,
   Lock,
   Plus,
-  Scale,
   Shield,
-  ShoppingBag,
   Skull,
   Sparkles,
   Sword,
   Swords,
   Tag,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
+import { AmbientEmbersCanvas } from './AmbientEmbersCanvas';
 import { CharacterCard } from './CharacterCard';
+import {
+  CastleKeepIcon,
+  CrossedSwordsIcon,
+  FannedCardsIcon,
+  GothicCornerBracket,
+  GothicSparkleEmblem,
+  TreasureChestIcon,
+} from './HomeGothicChrome';
 
 const CharacterStoreSection = lazy(() =>
   import('./CharacterStoreSection').then((m) => ({
@@ -37,9 +42,6 @@ const DeckVault = lazy(() =>
 );
 const ExchangeSection = lazy(() =>
   import('./ExchangeSection').then((m) => ({ default: m.ExchangeSection }))
-);
-const OrvSystemWindow = lazy(() =>
-  import('./OrvSystemWindow').then((m) => ({ default: m.OrvSystemWindow }))
 );
 const PackOpening = lazy(() =>
   import('./PackOpening').then((m) => ({ default: m.PackOpening }))
@@ -97,8 +99,17 @@ import { CustomCharacterInput, STAT_KEYS } from '../utils/characterStore';
 import { calculateMarketFee } from '../utils/marketEconomy';
 import { canToggleDeckCard } from '../utils/skillProgression';
 
-type DashboardTab = 'home' | 'deck' | 'market' | 'exchange' | 'spectate';
+type DashboardTab = 'home' | 'battle' | 'deck' | 'market';
+type DeckSubTab = 'cards' | 'stigmas';
+type MarketSubTab = 'store' | 'exchange';
 type MarketFilter = 'all' | 'packs' | 'characters' | 'custom';
+
+const TAB_ORDER: Record<DashboardTab, number> = {
+  home: 0,
+  battle: 1,
+  deck: 2,
+  market: 3,
+};
 
 interface DashboardProps {
   character: Character;
@@ -186,12 +197,16 @@ const DOKKAEBI_LEDGER = [
   { id: 'ldg-6', label: 'Dokkaebi Entry Tribute', amount: '-50', isTax: true, time: '3h ago' },
 ];
 
+const PLAYER_PROFILE_AVATAR = '/avatar-player.jpg';
+
 type AllyStatus = 'Online' | 'In Duel' | 'Offline' | 'Invited';
 
 interface Ally {
   id: string;
   name: string;
+  title: string;
   initials: string;
+  avatarUrl: string;
   status: AllyStatus;
   accent: string;
 }
@@ -200,30 +215,38 @@ const INITIAL_ALLIES: Ally[] = [
   {
     id: 'ally-1',
     name: 'Yoo_Joonghyuk',
+    title: 'Stoic Swordsman',
     initials: 'YJ',
+    avatarUrl: '/avatar-rival.jpg',
     status: 'Online',
-    accent: 'from-cyan-500/40 to-blue-900/60',
+    accent: 'from-blue-500/40 to-indigo-900/60',
   },
   {
     id: 'ally-2',
     name: 'Han_Sooyoung',
+    title: 'Voidweaver Mage',
     initials: 'HS',
+    avatarUrl: '/avatar-mage.jpg',
     status: 'Online',
     accent: 'from-purple-500/40 to-fuchsia-900/60',
   },
   {
     id: 'ally-3',
     name: 'Jung_Heewon',
+    title: 'Astral Arcanist',
     initials: 'JH',
+    avatarUrl: '/avatar-mage.jpg',
     status: 'In Duel',
-    accent: 'from-red-500/40 to-rose-900/60',
+    accent: 'from-rose-500/40 to-red-900/60',
   },
   {
     id: 'ally-4',
     name: 'Lee_Hyunsung',
+    title: 'Bastion Knight',
     initials: 'LH',
+    avatarUrl: '/avatar-player.jpg',
     status: 'Offline',
-    accent: 'from-zinc-500/40 to-zinc-800/60',
+    accent: 'from-sky-500/40 to-slate-800/60',
   },
 ];
 
@@ -248,7 +271,7 @@ const AscensionProtocol: React.FC<AscensionProtocolProps> = ({
   return (
     <section
       aria-label="Ascension Protocol"
-      className="border border-dashed border-white bg-[#0e1017]/95 rounded-2xl p-4 text-white"
+      className="bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] rounded-2xl p-4 text-white"
     >
       <div className="flex items-center justify-between gap-2 mb-3">
         <h2 className="text-[11px] font-black tracking-[0.24em] uppercase text-white">
@@ -329,10 +352,10 @@ const AscensionProtocol: React.FC<AscensionProtocolProps> = ({
 };
 
 const THEME_SHELL_BG: Record<GameUiConfig['themePreset'], string> = {
-  abyss: 'bg-black',
-  crimson: 'bg-gradient-to-b from-[#160509] via-black to-[#120408]',
-  cyber: 'bg-gradient-to-b from-[#04121b] via-black to-[#07111a]',
-  solar: 'bg-gradient-to-b from-[#171104] via-black to-[#120b03]',
+  abyss: 'bg-slate-950/35',
+  crimson: 'bg-gradient-to-b from-[#1a050a]/45 via-slate-950/35 to-[#120408]/45',
+  cyber: 'bg-gradient-to-b from-[#041421]/45 via-slate-950/35 to-[#07111a]/45',
+  solar: 'bg-gradient-to-b from-[#1a1304]/45 via-slate-950/35 to-[#120b03]/45',
 };
 
 export const Dashboard: React.FC<DashboardProps> = ({
@@ -391,27 +414,28 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenAdminPanel,
 }) => {
   const [activeTab, setActiveTab] = useState<DashboardTab>('home');
+  const [navDirection, setNavDirection] = useState<1 | -1>(1);
+  const [battleGlitchSeq, setBattleGlitchSeq] = useState(0);
+  const [showBattleOverrideFlash, setShowBattleOverrideFlash] = useState(false);
+  const [deckSubTab, setDeckSubTab] = useState<DeckSubTab>('cards');
+  const [marketSubTab, setMarketSubTab] = useState<MarketSubTab>('store');
   const [marketFilter, setMarketFilter] = useState<MarketFilter>('all');
   const [tabBounceKey, setTabBounceKey] = useState<Record<DashboardTab, number>>({
     home: 0,
+    battle: 0,
     deck: 0,
     market: 0,
-    exchange: 0,
-    spectate: 0,
   });
 
   // Interactive Modal / Tooltip States
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showDailyModal, setShowDailyModal] = useState(false);
   const [showStoriesModal, setShowStoriesModal] = useState(false);
-  const [showStigmaSanctuaryModal, setShowStigmaSanctuaryModal] = useState(false);
   const [showXpTooltip, setShowXpTooltip] = useState(false);
   const [showLedgerModal, setShowLedgerModal] = useState(false);
   const [showCardZoom, setShowCardZoom] = useState(false);
-  const [showLockedWindow, setShowLockedWindow] = useState(false);
 
-  // Flip-Open Deck Overlay & Skill Card Detail + Sell/Gift Modal
-  const [showDeckOverlay, setShowDeckOverlay] = useState(false);
+  // Skill Card Detail + Sell/Gift Modal (for Pack inspection)
   const [selectedDeckCard, setSelectedDeckCard] = useState<SkillCardData | null>(null);
   const [deckActionNotice, setDeckActionNotice] = useState<string | null>(null);
   const [cardInspectAction, setCardInspectAction] = useState<'none' | 'sell' | 'gift'>('none');
@@ -420,6 +444,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   // Nebula / Allies State
   const [allies, setAllies] = useState<Ally[]>(INITIAL_ALLIES);
+  const [showAlliesModal, setShowAlliesModal] = useState(false);
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [invitePlayerId, setInvitePlayerId] = useState('');
 
@@ -437,7 +462,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
         {
           id: `ally-${Date.now()}`,
           name: cleanName,
+          title: 'Star Stream Pact',
           initials,
+          avatarUrl: '/avatar-rival.jpg',
           status: 'Invited',
           accent: 'from-emerald-500/40 to-teal-900/60',
         },
@@ -451,29 +478,31 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   const handleSelectTab = useCallback(
     (tab: DashboardTab) => {
+      setShowXpTooltip(false);
       setTabBounceKey((prev) => ({
         ...prev,
         [tab]: prev[tab] + 1,
       }));
 
-      if (tab === 'deck') {
-        setShowDeckOverlay(true);
-        setActiveTab('deck');
-        return;
+      if (tab !== activeTab) {
+        setNavDirection(TAB_ORDER[tab] >= TAB_ORDER[activeTab] ? 1 : -1);
       }
 
-      setShowDeckOverlay(false);
+      if (tab === 'battle' && activeTab !== 'battle') {
+        setBattleGlitchSeq((n) => n + 1);
+        setShowBattleOverrideFlash(true);
+        window.setTimeout(() => {
+          setShowBattleOverrideFlash(false);
+        }, 420);
+      }
+
       setActiveTab(tab);
 
-      if (tab === 'exchange') {
+      if (tab === 'market') {
         onRefreshListings();
       }
-
-      if (tab === 'spectate' && character.level < 50) {
-        setShowLockedWindow(true);
-      }
     },
-    [character.level, onRefreshListings]
+    [activeTab, onRefreshListings]
   );
 
   const handleSetInDeck = useCallback(
@@ -502,146 +531,183 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setSelectedDeckCard(card);
   }, []);
 
-  const handleCloseDeckOverlay = useCallback(() => {
-    setShowDeckOverlay(false);
-    setSelectedDeckCard(null);
-    setDeckActionNotice(null);
-    setActiveTab('home');
+  // Warm up primary tab modules cleanly after first paint so switching DECK / STIGMAS / MARKET feels instant
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void import('./DeckVault');
+      void import('./StigmaSanctuaryModal');
+      void import('./PackOpening');
+      void import('./CharacterStoreSection');
+      void import('./ExchangeSection');
+    }, 350);
+    return () => window.clearTimeout(timer);
   }, []);
-
-  const handleHuntFromDeck = useCallback(() => {
-    setShowDeckOverlay(false);
-    setActiveTab('home');
-    onHuntMonster();
-  }, [onHuntMonster]);
-
-  const handleSelectHomeTab = useCallback(() => {
-    handleSelectTab('home');
-  }, [handleSelectTab]);
 
   const shellBgClass = THEME_SHELL_BG[uiConfig.themePreset] ?? 'bg-black';
 
   return (
-    <div className="font-ios min-h-screen bg-black text-white flex items-center justify-center sm:py-3">
-      {/* Mobile Shell with Liquid Glass Controls */}
+    <div className="font-ios h-[100dvh] bg-[#030408] text-white flex items-center justify-center sm:p-3 overflow-hidden relative">
+      {/* Full-Screen Atmospheric Dungeon Sanctuary Backdrop */}
       <div
-        className={`w-full max-w-[404px] min-h-screen sm:min-h-[844px] sm:rounded-[34px] sm:border sm:border-white/15 ${shellBgClass} flex flex-col justify-between px-4 pt-4 pb-4 relative overflow-hidden`}
-      >
-        {/* TOP LIQUID GLASS PILL HEADER */}
-        <header
-          style={{
-            boxShadow:
-              'inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 8px 32px rgba(0, 0, 0, 0.5)',
-          }}
-          className="relative z-30 flex items-center justify-between gap-2 px-3 py-2 bg-white/10 backdrop-blur-2xl border border-white/30 rounded-full shadow-[0_8px_32px_rgba(0,0,0,0.5)]"
+        aria-hidden="true"
+        data-testid="dungeon-bg-layer"
+        className="pointer-events-none fixed inset-0 z-0 bg-cover-hq scale-[1.02]"
+        style={{
+          backgroundImage: 'url("/dungeon-bg.jpg")',
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+        }}
+      />
+      {/* Dark Vignette & Depth Overlay */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-[1] bg-black/60"
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at 50% 35%, transparent 18%, rgba(2,4,10,0.84) 92%)',
+        }}
+      />
+      {/* Lightweight HTML5 Canvas Glowing Embers & Dust Particles */}
+      <AmbientEmbersCanvas />
+
+      {/* SYSTEM OVERRIDE GLITCH FLASH (Triggered on BATTLE tab entry) */}
+      {showBattleOverrideFlash && (
+        <div
+          key={`override-flash-${battleGlitchSeq}`}
+          aria-hidden="true"
+          className="system-override-flash pointer-events-none fixed inset-0 z-[140] bg-white flex flex-col items-center justify-center overflow-hidden"
         >
-          {/* Left: Interactive Profile Avatar & Username */}
-          <motion.div
-            role="button"
-            tabIndex={0}
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
+          <div className="w-full h-1 bg-black/90 mb-2" />
+          <p className="font-crest text-3xl sm:text-5xl font-black italic uppercase tracking-[0.28em] text-black">
+            SYSTEM OVERRIDE
+          </p>
+          <p className="font-mono text-xs font-black uppercase tracking-[0.3em] text-rose-700 mt-1">
+            BATTLE LAYER ENGAGED
+          </p>
+          <div className="w-full h-1 bg-black/90 mt-2" />
+        </div>
+      )}
+
+      {/* Responsive App Shell (Thumb-first Mobile + Spacious Multi-Column Desktop) */}
+      <div
+        className={`relative z-10 w-full max-w-[430px] md:max-w-[780px] lg:max-w-[1080px] h-[100dvh] sm:h-[min(880px,95dvh)] sm:rounded-[32px] sm:border sm:border-white/15 sm:border-t-white/25 ${shellBgClass} shadow-[0_32px_90px_rgba(0,0,0,0.95)] flex flex-col justify-between px-3.5 sm:px-6 pt-3 pb-3 overflow-hidden`}
+      >
+        {/* TOP ORNATE GOTHIC STEEL HEADER BAR */}
+        <header
+          data-testid="gothic-top-header"
+          className="relative z-30 flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2 bg-gradient-to-b from-slate-800/45 via-slate-950/85 to-[#06070b]/95 backdrop-blur-xl border border-zinc-400/25 border-t-zinc-200/35 shadow-[0_14px_38px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.16)] rounded-2xl shrink-0"
+        >
+          <GothicCornerBracket
+            side="left"
+            className="pointer-events-none absolute -left-0.5 inset-y-0 h-full w-5 opacity-85"
+          />
+          <GothicCornerBracket
+            side="right"
+            className="pointer-events-none absolute -right-0.5 inset-y-0 h-full w-5 opacity-85"
+          />
+
+          {/* Left: Silver-Ringed Profile Avatar & Contender Handle */}
+          <motion.button
+            type="button"
+            whileHover={{ scale: 1.03 }}
+            whileTap={{ scale: 0.96 }}
             onClick={() => {
               setShowXpTooltip(false);
               setShowProfileModal(true);
             }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                setShowXpTooltip(false);
-                setShowProfileModal(true);
-              }
-            }}
             aria-label="Open Contender Profile"
-            className="flex items-center gap-2.5 min-w-0 cursor-pointer focus-visible:outline-none"
+            className="relative z-10 flex items-center gap-2 min-w-0 cursor-pointer focus-visible:outline-none text-left"
           >
-            <div className="w-8 h-8 rounded-full overflow-hidden border border-white/50 shrink-0 bg-zinc-900">
-              {character.imageUrl ? (
+            <div className="w-9 h-9 rounded-full p-[2px] bg-gradient-to-b from-zinc-200/80 via-zinc-500/60 to-zinc-800 shadow-[0_2px_10px_rgba(0,0,0,0.85)] shrink-0">
+              <div className="w-full h-full rounded-full overflow-hidden bg-slate-950 border border-black/80">
                 <img
-                  src={character.imageUrl}
+                  src={PLAYER_PROFILE_AVATAR}
                   alt={username}
                   loading="lazy"
                   decoding="async"
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-top"
                 />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center font-black text-xs text-white">
-                  {username.slice(0, 2).toUpperCase()}
-                </div>
-              )}
+              </div>
             </div>
-            <div className="min-w-0">
-              <span className="block text-[9px] font-semibold uppercase tracking-[0.16em] text-white/55 leading-none">
+            <div className="hidden sm:block min-w-0">
+              <span className="block text-[9px] font-semibold uppercase tracking-[0.16em] text-white/55 leading-none truncate">
                 {alignment.title || uiConfig.appTitle || 'THE TIDE'}
               </span>
               <span className="block mt-0.5 text-xs font-bold tracking-tight text-white truncate">
                 {username}
               </span>
             </div>
-          </motion.div>
+          </motion.button>
 
-          {/* Center: Clickable Level Badge with Hover Bounce + XP Tooltip */}
+          {/* Center: Glossy Dark-Obsidian Level Capsule */}
           <motion.button
             type="button"
-            whileHover={{ y: [0, -4, 0] }}
-            transition={{ duration: 0.35, ease: 'easeInOut' }}
-            whileTap={{ scale: 0.94 }}
+            whileHover={{ y: [0, -2, 0] }}
+            transition={{ duration: 0.25, ease: 'easeInOut' }}
+            whileTap={{ scale: 0.95 }}
             onClick={() => setShowXpTooltip((prev) => !prev)}
             aria-expanded={showXpTooltip}
             aria-label="Toggle XP details"
-            className="shrink-0 px-3 py-1 rounded-full bg-white/10 border border-white/30 hover:border-white/60 transition-colors cursor-pointer"
+            className="relative z-10 overflow-hidden shrink-0 min-w-[78px] sm:min-w-[92px] h-9 px-4 rounded-full bg-gradient-to-b from-slate-700/55 via-slate-900/90 to-[#090b10] border border-zinc-300/35 border-t-zinc-100/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.28),0_4px_12px_rgba(0,0,0,0.85)] hover:border-cyan-300/60 transition-colors cursor-pointer flex items-center justify-center"
           >
-            <span className="text-xs font-black italic tracking-tight text-white tabular-nums">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-2 top-0.5 h-2 rounded-full bg-gradient-to-b from-white/25 to-transparent"
+            />
+            <span className="relative z-10 text-xs font-black italic tracking-tight text-white tabular-nums whitespace-nowrap">
               Lv. {character.level}
             </span>
           </motion.button>
 
-          {/* Right: Clickable Coin Balance with Hover Shine + Dokkaebi Ledger */}
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.04 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={() => {
-              setShowXpTooltip(false);
-              setShowLedgerModal(true);
-            }}
-            aria-label="Open Dokkaebi Ledger"
-            className="group relative overflow-hidden shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/55 border border-white/25 hover:border-amber-300/70 transition-colors cursor-pointer"
-          >
-            {/* Hover Diagonal Shine Sweep */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 -left-full w-full bg-gradient-to-r from-transparent via-white/40 to-transparent skew-x-[-20deg] group-hover:translate-x-[200%] transition-transform duration-700 ease-out"
-            />
-            <Coins className="relative z-10 w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-            <span className="relative z-10 text-xs font-black italic tracking-tight text-white tabular-nums">
-              {coins.toLocaleString()}
-            </span>
-          </motion.button>
+          {/* Right: Glossy Obsidian Dual-Coin Capsule + Optional Admin Card Forge */}
+          <div className="relative z-10 flex items-center gap-1.5 shrink-0">
+            {onOpenAdminPanel && (
+              <button
+                type="button"
+                onClick={onOpenAdminPanel}
+                data-testid="open-card-forge-btn"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/55 text-[10px] font-black uppercase tracking-wider text-amber-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Flame className="w-3 h-3 text-amber-300" aria-hidden="true" />
+                <span className="hidden sm:inline">Card Forge</span>
+                <span className="sm:hidden">Forge</span>
+              </button>
+            )}
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.96 }}
+              onClick={() => {
+                setShowXpTooltip(false);
+                setShowLedgerModal(true);
+              }}
+              aria-label="Open Dokkaebi Ledger"
+              className="group relative overflow-hidden shrink-0 min-w-[96px] sm:min-w-[116px] h-9 flex items-center justify-between gap-2 px-3 rounded-full bg-gradient-to-b from-slate-700/50 via-slate-900/90 to-[#090b10] border border-zinc-300/35 border-t-zinc-100/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.25),0_4px_12px_rgba(0,0,0,0.85)] hover:border-amber-300/65 transition-colors cursor-pointer"
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-2 top-0.5 h-2 rounded-full bg-gradient-to-b from-white/20 to-transparent"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 -left-full w-full bg-gradient-to-r from-transparent via-white/30 to-transparent skew-x-[-20deg] group-hover:translate-x-[200%] transition-transform duration-700 ease-out"
+              />
+              <Coins className="relative z-10 w-4 h-4 text-zinc-200 shrink-0" aria-hidden="true" />
+              <span className="relative z-10 text-xs font-black italic tracking-tight text-white tabular-nums whitespace-nowrap">
+                {coins.toLocaleString()}
+              </span>
+            </motion.button>
+          </div>
         </header>
 
-        {/* DOKKAEBI CARD FORGE QUICK ACCESS & ACTIVE GLOBAL SYSTEM EVENTS */}
+        {/* ACTIVE GLOBAL SYSTEM EVENTS (ONLY WHEN DEPLOYED) */}
         {(() => {
           const activeEvents = getActiveSystemEvents(systemEvents);
+          const hasBanner = Boolean(uiConfig.activeEventBanner?.trim());
+          if (activeEvents.length === 0 && !hasBanner) return null;
           return (
-            <div className="relative z-20 mt-2 space-y-2">
-              {onOpenAdminPanel && (
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-white/45 truncate">
-                    Star Stream Scenario
-                  </span>
-                  <button
-                    type="button"
-                    onClick={onOpenAdminPanel}
-                    data-testid="open-card-forge-btn"
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/55 text-[10px] font-black uppercase tracking-[0.12em] text-amber-200 shadow-[0_0_16px_rgba(245,158,11,0.25)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Flame className="w-3 h-3 text-amber-300" aria-hidden="true" />
-                    Card Forge
-                  </button>
-                </div>
-              )}
-
+            <div className="relative z-20 mt-2 space-y-1.5 shrink-0">
               {activeEvents.length > 0 && (
                 <section
                   aria-label="Active System Event Buffs"
@@ -649,48 +715,40 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   data-testid="system-event-window"
                   style={{
                     boxShadow:
-                      '0 0 26px rgba(34, 211, 238, 0.35), inset 0 1px 0 rgba(165, 243, 252, 0.45)',
+                      '0 0 22px rgba(34, 211, 238, 0.25), inset 0 1px 0 rgba(165, 243, 252, 0.35)',
                   }}
-                  className="rounded-2xl border border-cyan-400/75 bg-gradient-to-br from-[#061829]/95 via-[#07111e]/95 to-[#100a24]/95 px-3.5 py-2.5 text-left"
+                  className="rounded-2xl border border-cyan-400/65 bg-gradient-to-br from-[#061829]/95 via-[#07111e]/95 to-[#100a24]/95 px-3.5 py-2 text-left"
                 >
-                  <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-cyan-400/25">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-black uppercase tracking-[0.18em] text-cyan-300">
-                      <Sparkles className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
-                      SYSTEM WINDOW · GLOBAL BUFF
+                  <div className="flex items-center justify-between gap-2 pb-1 mb-1 border-b border-cyan-400/20">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-black uppercase tracking-[0.16em] text-cyan-300">
+                      <Sparkles className="w-3 h-3 text-cyan-300" aria-hidden="true" />
+                      GLOBAL SYSTEM EVENT
                     </span>
                     <span className="font-mono text-[10px] font-bold text-amber-300 tabular-nums shrink-0">
                       {formatEventRemaining(activeEvents[0].expiresAt)}
                     </span>
                   </div>
-                  <div className="space-y-1.5">
-                    {activeEvents.map((evt) => (
-                      <div key={evt.id} className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-xs font-extrabold text-white leading-tight truncate">
-                            {evt.title}
-                          </p>
-                          <p className="text-[10px] text-cyan-100/80 leading-snug line-clamp-2 mt-0.5">
-                            {evt.description}
-                          </p>
-                        </div>
-                        <span className="shrink-0 px-2 py-0.5 rounded bg-cyan-400/20 border border-cyan-300/45 font-mono text-[9px] font-black uppercase text-cyan-200 whitespace-nowrap">
-                          {evt.effectType === 'double_pvm_coins'
-                            ? `${evt.pvmCoinMultiplier ?? 2}X PVM COINS`
-                            : evt.effectType === 'vit_boost_20'
-                              ? `+${evt.wilPercentBonus ?? 20}% WIL`
-                              : 'BUFF ACTIVE'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                  {activeEvents.slice(0, 1).map((evt) => (
+                    <div key={evt.id} className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-extrabold text-white truncate">
+                        {evt.title} — <span className="font-normal text-cyan-100/80">{evt.description}</span>
+                      </p>
+                      <span className="shrink-0 font-mono text-[10px] font-black uppercase text-cyan-200 whitespace-nowrap">
+                        {evt.effectType === 'double_pvm_coins'
+                          ? `${evt.pvmCoinMultiplier ?? 2}X PVM`
+                          : evt.effectType === 'vit_boost_20'
+                            ? `+${evt.wilPercentBonus ?? 20}% WIL`
+                            : 'ACTIVE'}
+                      </span>
+                    </div>
+                  ))}
                 </section>
               )}
-
-              {uiConfig.activeEventBanner?.trim() && (
+              {hasBanner && (
                 <div
                   role="status"
                   style={{ borderColor: uiConfig.primaryAccent }}
-                  className="rounded-xl bg-white/10 border px-3 py-1.5 text-[11px] font-bold text-center text-white shadow-lg"
+                  className="rounded-xl bg-white/10 border px-3 py-1.5 text-[11px] font-bold text-center text-white"
                 >
                   {uiConfig.activeEventBanner}
                 </div>
@@ -707,7 +765,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -8, scale: 0.96 }}
               transition={{ duration: 0.16 }}
-              className="absolute top-[68px] inset-x-4 z-40 rounded-2xl bg-[#0b0d14]/95 border border-white/30 p-3.5 shadow-[0_16px_40px_rgba(0,0,0,0.9)]"
+              className="absolute top-[60px] inset-x-4 sm:left-1/2 sm:-translate-x-1/2 sm:max-w-[360px] z-40 rounded-2xl bg-[#0b0d14]/98 border border-white/25 p-3.5 shadow-[0_16px_40px_rgba(0,0,0,0.9)]"
             >
               <div className="flex items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-1.5">
@@ -744,520 +802,886 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <span className="font-bold text-cyan-300">
                   +{engineConfig.statPointsPerLevel} Stat Points
                 </span>{' '}
-                to upgrade any stat you choose!
+                to allocate across PWR, SHD, GUI, or WIL.
               </p>
             </motion.div>
           )}
         </AnimatePresence>
 
         {(isAuthenticating || backendNotice) && (
-          <div className="relative z-20 mt-2 rounded-xl bg-white/5 border border-white/15 px-3 py-1.5 text-[11px] text-white/75 flex items-center justify-between gap-2">
+          <div className="relative z-20 mt-1.5 rounded-xl bg-white/5 border border-white/10 px-3 py-1 text-[10px] text-white/65 flex items-center justify-between gap-2 shrink-0">
             <span className="truncate">
               {isAuthenticating ? 'Syncing Contender profile...' : backendNotice}
             </span>
           </div>
         )}
 
-        {/* MAIN STAGE */}
-        <main className="relative z-10 flex-1 flex flex-col justify-between py-3 gap-3">
-          <AnimatePresence mode="wait">
+        {/* MAIN ROUTE STAGE (4 CLEAN HIERARCHICAL SCREENS WITH ANIMATED TRANSITIONS) */}
+        <main className="relative z-10 flex-1 min-h-0 flex flex-col py-2.5 overflow-hidden">
+          <AnimatePresence mode="wait" custom={navDirection}>
+            {/* ===================================================================== */}
+            {/* 1. HOME TAB (Gothic Showcase Layout matching Attached Reference)      */}
+            {/* ===================================================================== */}
             {activeTab === 'home' && (
-              <motion.div
+              <motion.section
                 key="tab-home"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.18 }}
-                className="flex-1 flex flex-col justify-between gap-3"
+                aria-label="Home Profile Dashboard"
+                initial={{ opacity: 0, x: navDirection * 28, scale: 0.985 }}
+                animate={{ opacity: 1, x: 0, scale: 1 }}
+                exit={{ opacity: 0, x: navDirection * -28, scale: 0.985 }}
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                className="flex-1 min-h-0 overflow-y-auto no-scrollbar grid grid-cols-1 lg:grid-cols-[400px_1fr] gap-3 lg:gap-7 items-center py-1"
               >
-                {/* CENTER STAGE: FULL-COLOR CHARACTER CARD (TAP TO ZOOM) */}
-                <section
+                {/* LEFT / PRIMARY MOBILE STAGE: Floating Card + Gold Sparkle Banner + Gothic Steel Plinth */}
+                <div
                   aria-label="Contender Showcase"
-                  className="relative flex-1 flex flex-col items-center justify-center py-2"
+                  className="relative flex flex-col items-center justify-between lg:justify-center w-full h-full lg:h-auto gap-3 py-1"
                 >
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute w-80 h-96 rounded-full blur-2xl"
-                    style={{
-                      background: SPOTLIGHT_BY_TYPE[character.primaryType],
-                    }}
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute w-48 h-56 rounded-full blur-xl bg-white/10"
-                  />
+                  {/* Open Atmospheric Card Spotlight (No Boxy Card Container) */}
+                  <div className="relative flex-1 lg:flex-none flex flex-col items-center justify-center w-full py-1">
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute w-64 h-80 sm:w-72 sm:h-96 rounded-full blur-3xl opacity-95"
+                      style={{
+                        background: SPOTLIGHT_BY_TYPE[character.primaryType],
+                      }}
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute w-56 h-72 rounded-2xl bg-red-700/25 blur-xl"
+                    />
 
-                  <motion.div
-                    animate={{ y: [0, -10, 0] }}
-                    transition={{
-                      duration: 4,
-                      repeat: Infinity,
-                      ease: 'easeInOut',
-                    }}
-                    onClick={() => setShowCardZoom(true)}
-                    role="button"
-                    tabIndex={0}
-                    aria-label="Tap to inspect full character card lore and stats"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setShowCardZoom(true);
-                      }
-                    }}
-                    className="gpu-accelerated relative z-10 w-[166px] min-[390px]:w-[184px] cursor-pointer focus-visible:outline-none"
-                  >
-                    <CharacterCard character={character} stats={character.stats} />
-                  </motion.div>
-                  <span className="relative z-10 mt-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-white/45">
-                    Tap Card to Inspect
-                  </span>
-                  {activeUnspentStatPoints > 0 && (
-                    <button
-                      type="button"
+                    <motion.div
+                      animate={{ y: [0, -6, 0] }}
+                      transition={{
+                        duration: 4.2,
+                        repeat: Infinity,
+                        ease: 'easeInOut',
+                      }}
                       onClick={() => setShowCardZoom(true)}
-                      className="relative z-10 mt-2 px-3.5 py-1.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-300/60 text-[11px] font-black uppercase tracking-wider text-amber-200 inline-flex items-center gap-1.5 shadow-[0_0_18px_rgba(245,158,11,0.35)] cursor-pointer"
+                      role="button"
+                      tabIndex={0}
+                      aria-label="Tap to inspect full character card lore and stats"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setShowCardZoom(true);
+                        }
+                      }}
+                      className="gpu-accelerated relative z-10 w-[190px] min-[390px]:w-[214px] lg:w-[244px] cursor-pointer focus-visible:outline-none drop-shadow-[0_22px_38px_rgba(0,0,0,0.95)]"
                     >
-                      <Sparkles className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-                      Upgrade Stats (+{activeUnspentStatPoints} pts)
-                    </button>
-                  )}
-                </section>
-
-                {/* NEBULA / ALLIES HORIZONTAL LIST */}
-                <section aria-label="Nebula Allies" className="relative z-20">
-                  <div className="flex items-center justify-between gap-2 mb-2 px-0.5">
-                    <span className="text-[10px] font-black uppercase tracking-[0.22em] text-white/75">
-                      NEBULA / ALLIES
-                    </span>
-                    <motion.button
-                      type="button"
-                      whileHover={{ scale: 1.04 }}
-                      whileTap={{ scale: 0.95 }}
-                      onClick={() => setShowInviteModal(true)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-[10px] font-bold uppercase tracking-[0.14em] text-white transition-colors cursor-pointer"
-                    >
-                      <Plus className="w-3 h-3 text-white" aria-hidden="true" />
-                      Invite Ally
-                    </motion.button>
+                      <CharacterCard character={character} stats={character.stats} />
+                    </motion.div>
                   </div>
 
-                  <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-                    {allies.map((ally) => {
-                      const dotColor =
-                        ally.status === 'Online'
-                          ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
-                          : ally.status === 'In Duel'
-                            ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]'
-                            : ally.status === 'Invited'
-                              ? 'bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.9)]'
-                              : 'bg-zinc-500';
-                      return (
+                  {/* GOLD-TRIMMED POINTED SPARKLE BANNER CTA */}
+                  <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => setShowCardZoom(true)}
+                    data-testid="home-gold-banner-btn"
+                    style={{
+                      clipPath:
+                        'polygon(14px 0%, calc(100% - 14px) 0%, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0% 50%)',
+                      background:
+                        'linear-gradient(180deg, rgba(66,54,30,0.88) 0%, rgba(28,23,14,0.95) 56%, rgba(102,78,34,0.75) 100%)',
+                      boxShadow:
+                        '0 10px 26px rgba(0,0,0,0.85), inset 0 1px 0 rgba(253,224,138,0.45)',
+                    }}
+                    className="relative z-10 w-full max-w-[308px] min-h-[44px] px-6 py-2 flex items-center justify-between gap-2 border border-amber-300/55 hover:border-amber-200/80 text-amber-100 cursor-pointer transition-colors"
+                  >
+                    <GothicSparkleEmblem className="w-5 h-5 shrink-0" />
+                    <span className="flex-1 text-center font-crest text-sm font-bold uppercase tracking-[0.16em] text-amber-100 truncate">
+                      {activeUnspentStatPoints > 0
+                        ? `Allocate +${activeUnspentStatPoints} Stat Points`
+                        : 'Inspect & Switch Hero'}
+                    </span>
+                    <span className="w-5 shrink-0" aria-hidden="true" />
+                  </motion.button>
+
+                  {/* MOBILE LOWER GOTHIC STEEL CONTENDER BAR + RECESSED TEXTURED ARCH PLINTH */}
+                  <div className="lg:hidden relative z-10 w-full max-w-[372px] shrink-0">
+                    {/* Upper Metallic Steel Horizontal Bar */}
+                    <div
+                      className="relative rounded-xl bg-gradient-to-b from-slate-700/50 via-slate-900/90 to-[#090b10]/95 border border-zinc-300/35 border-t-zinc-100/50 shadow-[0_14px_30px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.22)] px-3.5 py-2.5 flex items-center justify-between gap-2.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-crest text-base font-black uppercase tracking-wider text-white truncate leading-tight">
+                          {character.name}
+                        </p>
+                        <p className="font-mono text-[10px] text-white/70 tabular-nums truncate">
+                          PWR {character.stats.pwr} · SHD {character.stats.shd} · GUI {character.stats.gui} · WIL {combatPreview.maxWil}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowProfileModal(true)}
+                        className="shrink-0 min-h-[34px] px-3.5 rounded-full bg-gradient-to-b from-slate-600/55 via-slate-900/90 to-black border border-zinc-300/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] text-[10px] font-black uppercase tracking-wider text-white hover:border-cyan-300/60 cursor-pointer whitespace-nowrap"
+                      >
+                        Dossier
+                      </button>
+                    </div>
+
+                    {/* Recessed Textured Gothic Arch Base */}
+                    <div
+                      className="mx-3 -mt-0.5 rounded-b-xl border-x border-b border-zinc-400/25 bg-[#080a0f]/92 px-2.5 py-2 shadow-[inset_0_4px_14px_rgba(0,0,0,0.9)]"
+                      style={{
+                        backgroundImage:
+                          'radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px)',
+                        backgroundSize: '8px 8px',
+                      }}
+                    >
+                      {(() => {
+                        const claimedCount = dailyScenarios.tasks.filter((t) => t.claimed).length;
+                        const awakenedCount = storyState.unlockedGiantStoryIds.length;
+                        return (
+                          <div className="grid grid-cols-3 gap-1.5 text-center">
+                            <button
+                              type="button"
+                              onClick={() => setShowAlliesModal(true)}
+                              aria-label="Open Nebula Allies"
+                              className="min-h-[32px] px-2 rounded-lg bg-black/55 hover:bg-white/10 border border-white/10 text-[10px] font-bold uppercase tracking-wider text-cyan-200 inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+                            >
+                              <Users className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              Allies · {allies.length}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowDailyModal(true)}
+                              aria-label="Open Daily Scenarios"
+                              className="min-h-[32px] px-2 rounded-lg bg-black/55 hover:bg-white/10 border border-white/10 text-[10px] font-bold uppercase tracking-wider text-white/85 inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap tabular-nums"
+                            >
+                              <CalendarCheck className="w-3 h-3 text-cyan-300 shrink-0" aria-hidden="true" />
+                              Daily {claimedCount}/{dailyScenarios.tasks.length}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowStoriesModal(true)}
+                              aria-label="Open Stories and Fables"
+                              className="min-h-[32px] px-2 rounded-lg bg-black/55 hover:bg-white/10 border border-white/10 text-[10px] font-bold uppercase tracking-wider text-amber-200 inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap tabular-nums"
+                            >
+                              <BookOpen className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
+                              Fables {awakenedCount}/{GIANT_STORIES.length}
+                            </button>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  </div>
+                </div>
+
+                {/* RIGHT COLUMN (DESKTOP): Gothic Steel Contender Inspection, Ascension, Nebula Allies, Dailies & Fables */}
+                <div className="hidden lg:flex flex-col gap-3 w-full max-w-[580px] mx-auto">
+                  {/* Primary Profile Snapshot: Gothic Steel Bezel + Glossy Dark Interior */}
+                  <div className="rounded-2xl bg-gradient-to-b from-slate-800/45 via-slate-950/75 to-[#06070b]/85 backdrop-blur-xl border border-zinc-400/25 border-t-zinc-200/35 p-4 shadow-[0_20px_50px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.12)]">
+                    <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/10">
+                      <div className="min-w-0">
+                        <p className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-cyan-300">
+                          {character.title || 'Star Stream Contender'}
+                        </p>
+                        <h1 className="font-crest text-3xl font-black uppercase tracking-wide text-white truncate">
+                          {character.name}
+                        </h1>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowProfileModal(true)}
+                        className="shrink-0 px-4 py-1.5 rounded-full bg-gradient-to-b from-slate-600/55 via-slate-900/90 to-black border border-zinc-300/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] text-[10px] font-black uppercase tracking-wider text-white hover:border-cyan-300/60 cursor-pointer whitespace-nowrap"
+                      >
+                        Full Dossier
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2.5 pt-3 tabular-nums">
+                      <button
+                        type="button"
+                        onClick={() => setShowXpTooltip((prev) => !prev)}
+                        className="rounded-xl bg-slate-950/65 border border-white/10 hover:border-cyan-400/50 p-2.5 text-left transition-colors cursor-pointer"
+                      >
+                        <span className="block font-mono text-[9px] font-bold uppercase tracking-wider text-white/55">
+                          Player Level
+                        </span>
+                        <span className="block mt-0.5 font-crest text-xl font-black italic text-white">
+                          Lv. {character.level}
+                        </span>
+                        <span className="block text-[10px] font-mono text-cyan-300 truncate">
+                          {xp}/{xpPerLevel} XP
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowLedgerModal(true)}
+                        className="rounded-xl bg-slate-950/65 border border-white/10 hover:border-amber-400/50 p-2.5 text-left transition-colors cursor-pointer"
+                      >
+                        <span className="block font-mono text-[9px] font-bold uppercase tracking-wider text-white/55">
+                          Vault Coins
+                        </span>
+                        <span className="block mt-0.5 font-crest text-xl font-black italic text-amber-300 truncate">
+                          {coins.toLocaleString()}
+                        </span>
+                        <span className="block text-[10px] font-mono text-white/55">
+                          View Ledger
+                        </span>
+                      </button>
+
+                      <div className="rounded-xl bg-slate-950/65 border border-white/10 p-2.5 text-left">
+                        <span className="block font-mono text-[9px] font-bold uppercase tracking-wider text-white/55">
+                          Win Rate
+                        </span>
+                        <span className="block mt-0.5 font-crest text-xl font-black italic text-emerald-300">
+                          {winRate}%
+                        </span>
+                        <span className="block text-[10px] font-mono text-white/55">
+                          {wins}W · {losses}L
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* 4 Core Psychological Combat Summary */}
+                    <div className="mt-3 pt-3 border-t border-white/10 grid grid-cols-4 gap-2 text-center tabular-nums">
+                      <div className="rounded-lg bg-black/45 border border-rose-500/30 py-1.5 px-1">
+                        <span className="block font-mono text-[9px] font-bold text-rose-300">PWR</span>
+                        <span className="font-crest text-base font-black text-white">{character.stats.pwr}</span>
+                      </div>
+                      <div className="rounded-lg bg-black/45 border border-sky-500/30 py-1.5 px-1">
+                        <span className="block font-mono text-[9px] font-bold text-sky-300">SHD</span>
+                        <span className="font-crest text-base font-black text-white">{character.stats.shd}</span>
+                      </div>
+                      <div className="rounded-lg bg-black/45 border border-violet-500/30 py-1.5 px-1">
+                        <span className="block font-mono text-[9px] font-bold text-violet-300">GUI</span>
+                        <span className="font-crest text-base font-black text-white">{character.stats.gui}</span>
+                      </div>
+                      <div className="rounded-lg bg-black/45 border border-emerald-500/30 py-1.5 px-1">
+                        <span className="block font-mono text-[9px] font-bold text-emerald-300">WIL</span>
+                        <span className="font-crest text-base font-black text-white">{combatPreview.maxWil}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Ascension Protocol (Rendered when Level 50+) */}
+                  <AscensionProtocol
+                    level={character.level}
+                    winRate={winRate}
+                    coins={coins}
+                  />
+
+                  {/* Nebula Allies Gothic Glass Roster */}
+                  <section
+                    aria-label="Nebula Allies"
+                    className="rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-zinc-400/20 border-t border-t-zinc-200/25 shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-2.5">
+                      <div>
+                        <h2 className="font-mono text-[10px] font-black uppercase tracking-[0.2em] text-cyan-200">
+                          Nebula Allies
+                        </h2>
+                        <p className="text-[11px] text-white/55">
+                          Sworn Star Stream pact companions
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowInviteModal(true)}
+                        className="px-2.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 border-t-white/25 text-[10px] font-bold uppercase tracking-wider text-white inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        <UserPlus className="w-3 h-3 text-cyan-300" aria-hidden="true" />
+                        Invite
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {allies.slice(0, 4).map((ally) => (
                         <div
                           key={ally.id}
-                          className="shrink-0 flex items-center gap-2.5 rounded-2xl bg-zinc-900/90 border border-white/15 px-2.5 py-2 min-w-[138px]"
+                          className="rounded-xl bg-black/45 border border-white/10 p-2 flex items-center gap-2 min-w-0"
                         >
-                          <div className="relative shrink-0">
-                            <div
-                              className={`w-8 h-8 rounded-full bg-gradient-to-br ${ally.accent} border border-white/40 flex items-center justify-center text-[11px] font-black text-white`}
-                            >
-                              {ally.initials}
-                            </div>
-                            <span
-                              aria-hidden="true"
-                              className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-black ${dotColor}`}
+                          <div className="w-9 h-9 rounded-full overflow-hidden border border-white/30 bg-slate-900 shrink-0">
+                            <img
+                              src={ally.avatarUrl}
+                              alt={ally.name}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover object-top"
                             />
                           </div>
                           <div className="min-w-0">
-                            <p className="text-[11px] font-bold text-white truncate max-w-[92px]">
+                            <p className="text-[11px] font-bold text-white truncate">
                               {ally.name}
                             </p>
-                            <p className="text-[9px] font-semibold uppercase tracking-wider text-white/55">
+                            <p
+                              className={`text-[9px] font-mono font-bold truncate ${
+                                ally.status === 'Online'
+                                  ? 'text-emerald-300'
+                                  : ally.status === 'In Duel'
+                                    ? 'text-rose-300'
+                                    : ally.status === 'Invited'
+                                      ? 'text-amber-300'
+                                      : 'text-white/45'
+                              }`}
+                            >
                               {ally.status}
                             </p>
                           </div>
                         </div>
+                      ))}
+                    </div>
+                  </section>
+
+                  {/* Quiet Archive Triggers: Daily Scenarios & Stories/Fables */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {(() => {
+                      const claimedCount = dailyScenarios.tasks.filter((t) => t.claimed).length;
+                      const readyCount = dailyScenarios.tasks.filter(
+                        (t) => !t.claimed && t.progress >= t.target
+                      ).length;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setShowDailyModal(true)}
+                          aria-label="Open Daily Scenarios"
+                          className="rounded-2xl bg-slate-950/65 backdrop-blur-xl hover:bg-slate-900/75 border border-cyan-400/25 border-t border-t-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] px-3 py-2.5 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <CalendarCheck className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+                            <div className="text-left min-w-0">
+                              <span className="block font-mono text-[10px] font-black uppercase tracking-wider text-cyan-200 truncate">
+                                Dailies · {claimedCount}/{dailyScenarios.tasks.length}
+                              </span>
+                              <span className="block text-[10px] text-white/60 truncate">
+                                {readyCount > 0 ? `${readyCount} Claimable` : 'Missions'}
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })()}
+
+                    {(() => {
+                      const awakenedCount = storyState.unlockedGiantStoryIds.length;
+                      const readyFables = getReadyGiantStoryCount(storyState);
+                      const totalFragments = Object.values(storyState.fragmentCounts).reduce(
+                        (acc, n) => acc + n,
+                        0
+                      );
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setShowStoriesModal(true)}
+                          aria-label="Open Stories and Fables"
+                          className="rounded-2xl bg-slate-950/65 backdrop-blur-xl hover:bg-slate-900/75 border border-amber-400/25 border-t border-t-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] px-3 py-2.5 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <BookOpen className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+                            <div className="text-left min-w-0">
+                              <span className="block font-mono text-[10px] font-black uppercase tracking-wider text-amber-200 truncate">
+                                Fables · {awakenedCount}/{GIANT_STORIES.length}
+                              </span>
+                              <span className="block text-[10px] text-white/60 truncate tabular-nums">
+                                {readyFables > 0
+                                  ? `${readyFables} Ready to Forge`
+                                  : `${totalFragments} Fragments`}
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })()}
+                  </div>
+                </div>
+              </motion.section>
+            )}
+
+            {/* ===================================================================== */}
+            {/* 2. BATTLE TAB (Full-Screen Battle Hub Layer + Glowing Portals)        */}
+            {/* ===================================================================== */}
+            {activeTab === 'battle' && (
+              <motion.section
+                key="tab-battle"
+                aria-label="Battle Layer Hub"
+                initial={{ opacity: 0, scale: 1.04 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.97 }}
+                transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                className="relative flex-1 min-h-0 rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] overflow-y-auto no-scrollbar p-3.5 sm:p-6 flex flex-col justify-between gap-4"
+              >
+                {/* Deep Abyssal Battle Lighting & Runic Grid */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 opacity-65"
+                  style={{
+                    backgroundImage:
+                      'radial-gradient(circle at 22% 28%, rgba(37,99,235,0.24), transparent 50%), radial-gradient(circle at 78% 72%, rgba(225,29,72,0.24), transparent 50%), linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px)',
+                    backgroundSize: '100% 100%, 100% 100%, 32px 32px, 32px 32px',
+                  }}
+                />
+
+                {/* Battle Hub Header */}
+                <div className="relative z-10 text-center space-y-1 shrink-0 pt-1">
+                  <p className="font-mono text-[10px] font-black uppercase tracking-[0.26em] text-cyan-300">
+                    Star Stream Combat Sanctum
+                  </p>
+                  <h1 className="font-crest text-2xl sm:text-4xl font-black uppercase tracking-[0.08em] text-white">
+                    Choose Your Dimensional Portal
+                  </h1>
+                  <p className="text-xs text-white/65 max-w-md mx-auto">
+                    Armed with {activeDeckIds.length} Skill Cards and{' '}
+                    {stigmaState.equippedStigmaIds.length}/{MAX_EQUIPPED_STIGMAS} Constellation Stigmas.
+                  </p>
+                </div>
+
+                {/* Two Massive Glowing Gemstone Portals */}
+                <div className="relative z-10 flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch py-1">
+                  {/* PORTAL 1: FIND MATCH (Royal-Blue Beveled Gemstone with Inner Cyan Luminescence) */}
+                  <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.015, y: -3 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={onFindMatch}
+                    data-testid="battle-portal-pvp"
+                    className="group relative rounded-3xl bg-slate-950/65 backdrop-blur-xl border border-cyan-400/35 border-t border-t-cyan-200/45 hover:border-cyan-300/75 shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-5 sm:p-7 flex flex-col items-center justify-between text-center overflow-hidden cursor-pointer transition-colors min-h-[210px] md:min-h-[340px]"
+                  >
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-56 h-56 sm:w-72 sm:h-72 rounded-full bg-gradient-to-tr from-blue-600/30 via-cyan-400/20 to-transparent blur-2xl group-hover:scale-110 transition-transform duration-500"
+                    />
+                    <motion.div
+                      aria-hidden="true"
+                      animate={{ rotate: 360 }}
+                      transition={{ duration: 18, repeat: Infinity, ease: 'linear' }}
+                      className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 sm:w-64 sm:h-64 rounded-full border border-dashed border-cyan-300/35"
+                    />
+
+                    <div className="relative z-10 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-b from-blue-400 via-blue-600 to-indigo-900 border border-cyan-200/70 shadow-[inset_0_2px_10px_rgba(103,232,249,0.75),0_0_32px_rgba(37,99,235,0.75)] flex items-center justify-center">
+                      <Swords className="w-7 h-7 sm:w-8 sm:h-8 text-white drop-shadow-[0_2px_8px_rgba(165,243,252,0.8)]" aria-hidden="true" />
+                    </div>
+
+                    <div className="relative z-10 space-y-2 my-3">
+                      <span className="block font-mono text-[10px] font-black uppercase tracking-[0.22em] text-cyan-300">
+                        PVP Arena · Ranked Contender Duel
+                      </span>
+                      <h2 className="font-crest text-3xl sm:text-4xl font-black italic uppercase tracking-wider text-white drop-shadow-[0_4px_16px_rgba(34,211,238,0.55)]">
+                        {uiConfig.findMatchLabel || 'FIND MATCH'}
+                      </h2>
+                      <p className="text-xs sm:text-sm font-semibold text-blue-100/90 max-w-[260px] mx-auto">
+                        Duel Incarnations. High Risk, High Reward.
+                      </p>
+                    </div>
+
+                    {/* Glossy Royal-Blue Beveled Gemstone CTA with Inner Cyan Luminescence */}
+                    <div
+                      style={{
+                        boxShadow:
+                          'inset 0 2px 12px rgba(103, 232, 249, 0.7), inset 0 -4px 10px rgba(15, 23, 42, 0.75), 0 12px 28px rgba(29, 78, 216, 0.6)',
+                      }}
+                      className="relative z-10 w-full py-3 px-4 rounded-xl bg-gradient-to-b from-blue-500 via-blue-700 to-indigo-950 group-hover:from-blue-400 group-hover:via-blue-600 group-hover:to-indigo-900 border border-cyan-300/50 border-t-cyan-100/80 font-crest text-sm font-black uppercase tracking-[0.2em] text-white overflow-hidden"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/30 to-transparent"
+                      />
+                      <span className="relative z-10">FIND MATCH</span>
+                    </div>
+                  </motion.button>
+
+                  {/* PORTAL 2: PVM HUNT (Deep Crimson-Burgundy Beveled Gemstone with Inner Ruby Glow) */}
+                  <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.015, y: -3 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={onHuntMonster}
+                    data-testid="battle-portal-pvm"
+                    className="group relative rounded-3xl bg-slate-950/65 backdrop-blur-xl border border-rose-500/40 border-t border-t-rose-200/45 hover:border-rose-400/80 shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-5 sm:p-7 flex flex-col items-center justify-between text-center overflow-hidden cursor-pointer transition-colors min-h-[210px] md:min-h-[340px]"
+                  >
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-56 h-56 sm:w-72 sm:h-72 rounded-full bg-gradient-to-tr from-rose-700/35 via-red-600/25 to-transparent blur-2xl group-hover:scale-110 transition-transform duration-500"
+                    />
+                    <motion.div
+                      aria-hidden="true"
+                      animate={{ rotate: -360 }}
+                      transition={{ duration: 20, repeat: Infinity, ease: 'linear' }}
+                      className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 sm:w-64 sm:h-64 rounded-full border border-dashed border-rose-400/35"
+                    />
+
+                    <div className="relative z-10 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-b from-rose-500 via-red-800 to-rose-950 border border-rose-200/70 shadow-[inset_0_2px_10px_rgba(253,164,175,0.7),0_0_32px_rgba(225,29,72,0.75)] flex items-center justify-center">
+                      <Skull className="w-7 h-7 sm:w-8 sm:h-8 text-white drop-shadow-[0_2px_8px_rgba(253,164,175,0.8)]" aria-hidden="true" />
+                    </div>
+
+                    <div className="relative z-10 space-y-2 my-3">
+                      <span className="block font-mono text-[10px] font-black uppercase tracking-[0.22em] text-rose-300">
+                        Bad Omen Expeditions · {pvmVictories} Slain
+                      </span>
+                      <h2 className="font-crest text-3xl sm:text-4xl font-black italic uppercase tracking-wider text-white drop-shadow-[0_4px_16px_rgba(244,63,94,0.65)]">
+                        {uiConfig.pvmHuntLabel || 'PVM HUNT'}
+                      </h2>
+                      <p className="text-xs sm:text-sm font-semibold text-rose-100/90 max-w-[260px] mx-auto">
+                        Hunt Monsters. Safe, but slow.
+                      </p>
+                    </div>
+
+                    {/* Deep Crimson-Burgundy Beveled Gemstone CTA with Inner Ruby Glow */}
+                    <div
+                      style={{
+                        boxShadow:
+                          'inset 0 2px 12px rgba(251, 113, 133, 0.72), inset 0 -4px 10px rgba(45, 5, 15, 0.8), 0 12px 28px rgba(159, 18, 57, 0.65)',
+                      }}
+                      className="relative z-10 w-full py-3 px-4 rounded-xl bg-gradient-to-b from-rose-600 via-red-800 to-rose-950 group-hover:from-rose-500 group-hover:via-red-700 group-hover:to-rose-900 border border-rose-300/50 border-t-rose-100/80 font-crest text-sm font-black uppercase tracking-[0.2em] text-white overflow-hidden"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent"
+                      />
+                      <span className="relative z-10">PVM HUNT</span>
+                    </div>
+                  </motion.button>
+                </div>
+              </motion.section>
+            )}
+
+            {/* ===================================================================== */}
+            {/* 3. DECK TAB (Separated into Sub-Tabs: SKILL CARDS & STIGMAS)          */}
+            {/* ===================================================================== */}
+            {activeTab === 'deck' && (
+              <motion.section
+                key="tab-deck"
+                aria-label="Deck and Stigmas"
+                initial={{ opacity: 0, x: navDirection * 28, scale: 0.985 }}
+                animate={{ opacity: 1, x: 0, scale: 1 }}
+                exit={{ opacity: 0, x: navDirection * -28, scale: 0.985 }}
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                className="flex-1 min-h-0 flex flex-col gap-2.5"
+              >
+                {/* Top Sub-Tabs: SKILL CARDS | STIGMAS */}
+                <div className="flex items-center justify-between gap-2 shrink-0">
+                  <div
+                    role="tablist"
+                    aria-label="Deck Sub-Tabs"
+                    className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 shadow-[0_12px_30px_rgba(0,0,0,0.65)] w-full max-w-[380px]"
+                  >
+                    {(
+                      [
+                        { id: 'cards', label: 'SKILL CARDS', count: `${activeDeckIds.length} Eq` },
+                        {
+                          id: 'stigmas',
+                          label: 'STIGMAS',
+                          count: `${stigmaState.equippedStigmaIds.length}/${MAX_EQUIPPED_STIGMAS}`,
+                        },
+                      ] as const
+                    ).map(({ id, label, count }) => {
+                      const active = deckSubTab === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setDeckSubTab(id)}
+                          className={`relative min-h-[36px] px-3 rounded-xl text-[11px] font-black uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                            active ? 'text-black' : 'text-white/70 hover:text-white'
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="deck-subtab-pill"
+                              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                              className="absolute inset-0 rounded-xl bg-white shadow-md"
+                            />
+                          )}
+                          <span className="relative z-10">{label}</span>
+                          <span
+                            className={`relative z-10 font-mono text-[10px] tabular-nums ${
+                              active ? 'text-slate-700' : 'text-cyan-300'
+                            }`}
+                          >
+                            {count}
+                          </span>
+                        </button>
                       );
                     })}
                   </div>
-                </section>
 
-                {/* HIDDEN UNTIL LEVEL 50: ASCENSION PROTOCOL */}
-                <AscensionProtocol
-                  level={character.level}
-                  winRate={winRate}
-                  coins={coins}
-                />
-
-                {/* DAILY SCENARIOS & STORIES/FABLES COMPACT ROW */}
-                <div className="grid grid-cols-2 gap-2">
-                  {(() => {
-                    const claimedCount = dailyScenarios.tasks.filter((t) => t.claimed).length;
-                    const readyCount = dailyScenarios.tasks.filter(
-                      (t) => !t.claimed && t.progress >= t.target
-                    ).length;
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => setShowDailyModal(true)}
-                        aria-label="Open Daily Scenarios"
-                        className="w-full rounded-2xl bg-cyan-950/35 hover:bg-cyan-950/50 border border-cyan-400/35 px-2.5 py-2 flex items-center justify-between gap-1.5 transition-colors cursor-pointer"
-                      >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <CalendarCheck className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
-                          <div className="text-left min-w-0">
-                            <span className="block font-mono text-[10px] font-black uppercase tracking-wider text-cyan-200 truncate">
-                              DAILIES · {claimedCount}/{dailyScenarios.tasks.length}
-                            </span>
-                            <span className="block text-[9px] text-white/65 truncate">
-                              {readyCount > 0 ? `${readyCount} Claimable` : 'Missions'}
-                            </span>
-                          </div>
-                        </div>
-                        {readyCount > 0 && (
-                          <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-amber-400 text-black text-[9px] font-black uppercase">
-                            CLAIM
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })()}
-
-                  {(() => {
-                    const awakenedCount = storyState.unlockedGiantStoryIds.length;
-                    const readyFables = getReadyGiantStoryCount(storyState);
-                    const totalFragments = Object.values(storyState.fragmentCounts).reduce(
-                      (acc, n) => acc + n,
-                      0
-                    );
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => setShowStoriesModal(true)}
-                        aria-label="Open Stories and Fables"
-                        className="w-full rounded-2xl bg-amber-950/30 hover:bg-amber-950/45 border border-amber-400/40 px-2.5 py-2 flex items-center justify-between gap-1.5 transition-colors cursor-pointer"
-                      >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <BookOpen className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
-                          <div className="text-left min-w-0">
-                            <span className="block font-mono text-[10px] font-black uppercase tracking-wider text-amber-200 truncate">
-                              FABLES · {awakenedCount}/{GIANT_STORIES.length}
-                            </span>
-                            <span className="block text-[9px] text-white/65 truncate tabular-nums">
-                              {readyFables > 0
-                                ? `${readyFables} Ready!`
-                                : `${totalFragments} Fragments`}
-                            </span>
-                          </div>
-                        </div>
-                        {readyFables > 0 && (
-                          <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-amber-400 text-black text-[9px] font-black uppercase">
-                            FORGE
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })()}
+                  <span className="hidden md:block font-mono text-[10px] uppercase tracking-[0.18em] text-white/45 shrink-0">
+                    {deckSubTab === 'cards'
+                      ? `${inventoryCards.length} Skill Cards in Vault`
+                      : `${stigmaState.unlockedStigmaIds.length}/${STIGMA_CATALOG.length} Seals Unlocked`}
+                  </span>
                 </div>
 
-                {/* STIGMA SANCTUARY TRIGGER */}
-                {(() => {
-                  const equippedCount = stigmaState.equippedStigmaIds.length;
-                  const unlockedCount = stigmaState.unlockedStigmaIds.length;
-                  const hasUnequippedSeal =
-                    unlockedCount > equippedCount && equippedCount < MAX_EQUIPPED_STIGMAS;
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => setShowStigmaSanctuaryModal(true)}
-                      aria-label="Open Stigma Sanctuary"
-                      className="w-full rounded-2xl bg-gradient-to-r from-indigo-950/45 via-zinc-950/90 to-fuchsia-950/35 hover:brightness-110 border border-indigo-400/40 px-3 py-2 flex items-center justify-between gap-2 transition-all cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Sparkles className="w-3.5 h-3.5 text-indigo-300 shrink-0" aria-hidden="true" />
-                        <div className="text-left min-w-0">
-                          <span className="block font-mono text-[10px] font-black uppercase tracking-wider text-indigo-200 truncate">
-                            STIGMAS · {equippedCount}/{MAX_EQUIPPED_STIGMAS} EQUIPPED
-                          </span>
-                          <span className="block text-[9px] text-white/65 truncate tabular-nums">
-                            Constellation Seals: {unlockedCount}/{STIGMA_CATALOG.length} Unlocked
-                          </span>
-                        </div>
-                      </div>
-                      <span
-                        className={`shrink-0 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
-                          hasUnequippedSeal
-                            ? 'bg-amber-400 text-black'
-                            : 'bg-white/10 text-indigo-200 border border-indigo-400/35'
-                        }`}
+                {/* Sub-Tab Animated Content */}
+                <div className="flex-1 min-h-0 flex flex-col">
+                  <AnimatePresence mode="wait">
+                    {deckSubTab === 'cards' ? (
+                      <motion.div
+                        key="deck-sub-cards"
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.16 }}
+                        className="flex-1 min-h-0 flex flex-col"
                       >
-                        {hasUnequippedSeal ? 'EQUIP' : 'SANCTUARY'}
-                      </span>
-                    </button>
-                  );
-                })()}
-
-                {/* 3. BATTLE MODE BUTTONS: PVP DUEL & PVM MONSTER HUNT */}
-                <div className="grid grid-cols-2 gap-2.5">
-                  <motion.button
-                    type="button"
-                    style={{
-                      boxShadow:
-                        'inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 20px rgba(255, 255, 255, 0.18)',
-                    }}
-                    whileHover={{
-                      scale: 1.02,
-                      boxShadow:
-                        'inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 0 28px rgba(255, 255, 255, 0.35)',
-                    }}
-                    whileTap={{ scale: 0.96 }}
-                    transition={{ duration: 0.16, ease: 'easeOut' }}
-                    onClick={onFindMatch}
-                    className="group relative overflow-hidden w-full rounded-full bg-zinc-800/90 border border-white/40 py-3.5 px-3 text-white text-xs font-bold tracking-wider uppercase inline-flex items-center justify-center gap-2 transition-colors hover:bg-zinc-700/90 cursor-pointer whitespace-nowrap"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-y-0 -left-full w-1/2 bg-gradient-to-r from-transparent via-white/30 to-transparent skew-x-[-20deg] group-hover:translate-x-[320%] transition-transform duration-700 ease-out"
-                    />
-                    <Swords className="relative z-10 w-4 h-4 shrink-0 text-white" aria-hidden="true" />
-                    <span className="relative z-10 truncate">
-                      {uiConfig.findMatchLabel || 'FIND MATCH'}
-                    </span>
-                  </motion.button>
-
-                  <motion.button
-                    type="button"
-                    style={{
-                      boxShadow:
-                        'inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 20px rgba(244, 63, 94, 0.28)',
-                    }}
-                    whileHover={{
-                      scale: 1.02,
-                      boxShadow:
-                        'inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 0 28px rgba(244, 63, 94, 0.45)',
-                    }}
-                    whileTap={{ scale: 0.96 }}
-                    transition={{ duration: 0.16, ease: 'easeOut' }}
-                    onClick={onHuntMonster}
-                    className="group relative overflow-hidden w-full rounded-full bg-rose-950/90 border border-rose-400/55 py-3.5 px-3 text-rose-100 text-xs font-bold tracking-wider uppercase inline-flex items-center justify-center gap-2 transition-colors hover:bg-rose-900/90 cursor-pointer whitespace-nowrap"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-y-0 -left-full w-1/2 bg-gradient-to-r from-transparent via-rose-200/25 to-transparent skew-x-[-20deg] group-hover:translate-x-[320%] transition-transform duration-700 ease-out"
-                    />
-                    <Skull className="relative z-10 w-4 h-4 shrink-0 text-rose-300" aria-hidden="true" />
-                    <span className="relative z-10 truncate">
-                      {uiConfig.pvmHuntLabel || 'PVM HUNT'}
-                    </span>
-                  </motion.button>
+                        <Suspense
+                          fallback={
+                            <div className="flex-1 rounded-2xl bg-zinc-950/90 border border-white/10 animate-pulse" />
+                          }
+                        >
+                          <DeckVault
+                            embedded
+                            inventoryCards={inventoryCards}
+                            activeDeckIds={activeDeckIds}
+                            customCategories={customCategories}
+                            recentGifts={recentGifts}
+                            storyState={storyState}
+                            coins={coins}
+                            engineConfig={engineConfig}
+                            allies={allies.map((a) => ({ id: a.id, name: a.name }))}
+                            onToggleDeckCard={onToggleDeckCard}
+                            onUpgradeSkillCard={onUpgradeSkillCard}
+                            onSellCardToMarket={onSellCardToMarket}
+                            onGiftCardToAlly={onGiftCardToAlly}
+                            onHuntMonster={onHuntMonster}
+                          />
+                        </Suspense>
+                      </motion.div>
+                    ) : (
+                      <motion.div
+                        key="deck-sub-stigmas"
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.16 }}
+                        className="flex-1 min-h-0 flex flex-col"
+                      >
+                        <Suspense
+                          fallback={
+                            <div className="flex-1 rounded-2xl bg-zinc-950/90 border border-white/10 animate-pulse" />
+                          }
+                        >
+                          <StigmaSanctuaryModal
+                            embedded
+                            stigmaState={stigmaState}
+                            onToggleEquip={onToggleEquipStigma}
+                          />
+                        </Suspense>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
-              </motion.div>
+              </motion.section>
             )}
 
+            {/* ===================================================================== */}
+            {/* 4. MARKET TAB (Packs & Characters + P2P Exchange)                     */}
+            {/* ===================================================================== */}
             {activeTab === 'market' && (
-              <motion.div
+              <motion.section
                 key="tab-market"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.18 }}
-                className="flex-1 flex flex-col gap-3.5 py-1 overflow-y-auto no-scrollbar pb-4"
+                aria-label="Market and Exchange"
+                initial={{ opacity: 0, x: navDirection * 28, scale: 0.985 }}
+                animate={{ opacity: 1, x: 0, scale: 1 }}
+                exit={{ opacity: 0, x: navDirection * -28, scale: 0.985 }}
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                className="flex-1 min-h-0 flex flex-col gap-2.5"
               >
-                {/* Sticky Top Back Bar */}
-                <div className="sticky top-0 z-20 -mx-1 px-1 py-1.5 bg-black/92 flex items-center justify-between gap-2 border-b border-white/10">
-                  <button
-                    type="button"
-                    onClick={handleSelectHomeTab}
-                    aria-label="Back to Home"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-[11px] font-bold uppercase tracking-wider text-white cursor-pointer"
+                {/* Market Sub-Tab Switcher: PACKS & HEROES | P2P EXCHANGE */}
+                <div className="flex items-center justify-between gap-2 shrink-0">
+                  <div
+                    role="tablist"
+                    aria-label="Market Sections"
+                    className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 shadow-[0_12px_30px_rgba(0,0,0,0.65)] w-full max-w-[380px]"
                   >
-                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                    Back
-                  </button>
-                  <span className="text-xs font-black tracking-[0.2em] uppercase text-white">
-                    DOKKAEBI STORE
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectTab('exchange')}
-                    className="px-2.5 py-1 rounded-full bg-cyan-400/15 border border-cyan-300/40 text-[10px] font-bold uppercase tracking-wider text-cyan-200 hover:bg-cyan-400/25 cursor-pointer"
-                  >
-                    Exchange
-                  </button>
-                </div>
-
-                {/* STORE CATEGORY TABS */}
-                <div
-                  role="tablist"
-                  aria-label="Store categories"
-                  className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-white/[0.06] border border-white/15 shrink-0"
-                >
-                  {(
-                    [
-                      { id: 'all', label: 'All' },
-                      { id: 'packs', label: 'Skill Pack' },
-                      { id: 'characters', label: 'Characters' },
-                      { id: 'custom', label: 'Custom' },
-                    ] as const
-                  ).map(({ id, label }) => {
-                    const isSelected = marketFilter === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        role="tab"
-                        aria-selected={isSelected}
-                        onClick={() => setMarketFilter(id)}
-                        className={`min-h-[32px] px-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                          isSelected
-                            ? 'bg-white text-black'
-                            : 'text-white/65 hover:text-white'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* DOKKAEBI BAGS (SKILL CARD PACK) */}
-                {(marketFilter === 'all' || marketFilter === 'packs') && (
-                  <Suspense fallback={<div className="h-64 rounded-3xl bg-zinc-950/90 border border-white/10 animate-pulse" />}>
-                    <PackOpening
-                      onRipPack={onOpenPack}
-                      onInspectCard={handleInspectPackCard}
-                    />
-                  </Suspense>
-                )}
-
-                {(marketFilter === 'all' ||
-                  marketFilter === 'characters' ||
-                  marketFilter === 'custom') && (
-                  <Suspense fallback={<div className="h-48 rounded-2xl bg-zinc-950/90 border border-white/10 animate-pulse" />}>
-                    <CharacterStoreSection
-                      coins={coins}
-                      ownedIds={ownedCharacterIds}
-                      customCharacters={customCharacters}
-                      progressByCharacter={progressByCharacter}
-                      activeCharacterId={character.id}
-                      customStatPool={engineConfig.customStatPool}
-                      showCatalog={
-                        marketFilter === 'all' || marketFilter === 'characters'
-                      }
-                      showCustomForge={
-                        marketFilter === 'all' || marketFilter === 'custom'
-                      }
-                      onPurchaseCharacter={onPurchaseCharacter}
-                      onEquipCharacter={onEquipCharacter}
-                      onCreateCustomCharacter={onCreateCustomCharacter}
-                    />
-                  </Suspense>
-                )}
-              </motion.div>
-            )}
-
-            {activeTab === 'exchange' && (
-              <motion.div
-                key="tab-exchange"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.18 }}
-                className="flex-1 flex flex-col min-h-0"
-              >
-                <Suspense fallback={<div className="flex-1 rounded-2xl bg-zinc-950/90 border border-white/10 animate-pulse" />}>
-                  <ExchangeSection
-                    coins={coins}
-                    marketFeeRate={engineConfig.marketFeeRate}
-                    inventoryCards={inventoryCards}
-                    marketListings={marketListings}
-                    recentGifts={recentGifts}
-                    isLoadingListings={isLoadingListings}
-                    buyingListingId={buyingListingId}
-                    marketNotice={marketNotice}
-                    allyNames={allies.map((a) => a.name)}
-                    onBack={handleSelectHomeTab}
-                    onRefreshListings={onRefreshListings}
-                    onBuyListing={onBuyListing}
-                    onNegotiateListing={onNegotiateListing}
-                    onAcceptIncomingOffer={onAcceptIncomingOffer}
-                    onDeclineIncomingOffer={onDeclineIncomingOffer}
-                    onCancelPlayerListing={onCancelPlayerListing}
-                    onSellCardToMarket={onSellCardToMarket}
-                    onGiftCardToAlly={onGiftCardToAlly}
-                  />
-                </Suspense>
-              </motion.div>
-            )}
-
-            {activeTab === 'spectate' && (
-              <motion.div
-                key="tab-spectate"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.18 }}
-                className="flex-1 flex flex-col justify-between py-1 px-1"
-              >
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
-                  <button
-                    type="button"
-                    onClick={handleSelectHomeTab}
-                    aria-label="Back to Home"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-[11px] font-bold uppercase tracking-wider text-white cursor-pointer"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                    Back
-                  </button>
-                  <span className="text-xs font-black tracking-[0.2em] uppercase text-white/75">
-                    SPECTATE
-                  </span>
-                  <span className="w-14" aria-hidden="true" />
-                </div>
-
-                <div className="flex-1 flex flex-col justify-center items-center text-center px-1">
-                  <div className="w-full rounded-3xl bg-zinc-900/95 border border-white/20 p-6 shadow-xl">
-                    <div className="w-12 h-12 mx-auto rounded-full bg-white/10 border border-white/30 flex items-center justify-center mb-3">
-                      <Eye className="w-6 h-6 text-white" aria-hidden="true" />
-                    </div>
-                    <h2 className="text-xs font-black tracking-[0.24em] uppercase text-white">
-                      CONSTELLATION SANCTUM
-                    </h2>
-                    <p className="mt-2.5 text-xs text-white/70 leading-relaxed">
-                      Feature Locked: Requires Level 50 to observe live Constellation scenarios.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setShowLockedWindow(true)}
-                      className="mt-4 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/10 border border-white/30 text-[10px] font-black tracking-[0.18em] uppercase text-white hover:bg-white/20 transition-colors cursor-pointer"
-                    >
-                      <Lock className="w-3 h-3" aria-hidden="true" />
-                      Inspect Lock Status
-                    </button>
+                    {(
+                      [
+                        { id: 'store', label: 'PACKS & HEROES' },
+                        { id: 'exchange', label: 'P2P EXCHANGE' },
+                      ] as const
+                    ).map(({ id, label }) => {
+                      const active = marketSubTab === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => {
+                            setMarketSubTab(id);
+                            if (id === 'exchange') onRefreshListings();
+                          }}
+                          className={`relative min-h-[36px] px-3 rounded-xl text-[11px] font-black uppercase tracking-[0.12em] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap ${
+                            active ? 'text-black' : 'text-white/70 hover:text-white'
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="market-subtab-pill"
+                              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                              className="absolute inset-0 rounded-xl bg-amber-300 shadow-md"
+                            />
+                          )}
+                          <span className="relative z-10">{label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
+
+                  <span className="hidden md:block font-mono text-[10px] uppercase tracking-[0.18em] text-amber-300/80 shrink-0 tabular-nums">
+                    Balance: {coins.toLocaleString()} Coins
+                  </span>
                 </div>
-              </motion.div>
+
+                {/* Market Sub-Tab Views */}
+                <div className="flex-1 min-h-0 flex flex-col">
+                  <AnimatePresence mode="wait">
+                    {marketSubTab === 'store' ? (
+                      <motion.div
+                        key="market-sub-store"
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.16 }}
+                        className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto no-scrollbar pb-2"
+                      >
+                        <div
+                          role="tablist"
+                          aria-label="Store categories"
+                          className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-white/[0.06] border border-white/15 shrink-0 max-w-[460px]"
+                        >
+                          {(
+                            [
+                              { id: 'all', label: 'All' },
+                              { id: 'packs', label: 'Skill Pack' },
+                              { id: 'characters', label: 'Characters' },
+                              { id: 'custom', label: 'Custom' },
+                            ] as const
+                          ).map(({ id, label }) => {
+                            const isSelected = marketFilter === id;
+                            return (
+                              <button
+                                key={id}
+                                type="button"
+                                role="tab"
+                                aria-selected={isSelected}
+                                onClick={() => setMarketFilter(id)}
+                                className={`min-h-[32px] px-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                                  isSelected
+                                    ? 'bg-white text-black'
+                                    : 'text-white/65 hover:text-white'
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div
+                          className={
+                            marketFilter === 'all'
+                              ? 'grid grid-cols-1 lg:grid-cols-[400px_1fr] gap-4 items-start'
+                              : 'space-y-4'
+                          }
+                        >
+                          {(marketFilter === 'all' || marketFilter === 'packs') && (
+                            <Suspense
+                              fallback={
+                                <div className="h-64 rounded-3xl bg-zinc-950/90 border border-white/10 animate-pulse" />
+                              }
+                            >
+                              <PackOpening
+                                onRipPack={onOpenPack}
+                                onInspectCard={handleInspectPackCard}
+                              />
+                            </Suspense>
+                          )}
+
+                          {(marketFilter === 'all' ||
+                            marketFilter === 'characters' ||
+                            marketFilter === 'custom') && (
+                            <Suspense
+                              fallback={
+                                <div className="h-48 rounded-2xl bg-zinc-950/90 border border-white/10 animate-pulse" />
+                              }
+                            >
+                              <CharacterStoreSection
+                                coins={coins}
+                                ownedIds={ownedCharacterIds}
+                                customCharacters={customCharacters}
+                                progressByCharacter={progressByCharacter}
+                                activeCharacterId={character.id}
+                                customStatPool={engineConfig.customStatPool}
+                                showCatalog={
+                                  marketFilter === 'all' || marketFilter === 'characters'
+                                }
+                                showCustomForge={
+                                  marketFilter === 'all' || marketFilter === 'custom'
+                                }
+                                onPurchaseCharacter={onPurchaseCharacter}
+                                onEquipCharacter={onEquipCharacter}
+                                onCreateCustomCharacter={onCreateCustomCharacter}
+                              />
+                            </Suspense>
+                          )}
+                        </div>
+                      </motion.div>
+                    ) : (
+                      <motion.div
+                        key="market-sub-exchange"
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.16 }}
+                        className="flex-1 min-h-0 flex flex-col"
+                      >
+                        <Suspense
+                          fallback={
+                            <div className="flex-1 rounded-2xl bg-zinc-950/90 border border-white/10 animate-pulse" />
+                          }
+                        >
+                          <ExchangeSection
+                            coins={coins}
+                            marketFeeRate={engineConfig.marketFeeRate}
+                            inventoryCards={inventoryCards}
+                            marketListings={marketListings}
+                            recentGifts={recentGifts}
+                            isLoadingListings={isLoadingListings}
+                            buyingListingId={buyingListingId}
+                            marketNotice={marketNotice}
+                            allyNames={allies.map((a) => a.name)}
+                            onBack={() => setMarketSubTab('store')}
+                            onRefreshListings={onRefreshListings}
+                            onBuyListing={onBuyListing}
+                            onNegotiateListing={onNegotiateListing}
+                            onAcceptIncomingOffer={onAcceptIncomingOffer}
+                            onDeclineIncomingOffer={onDeclineIncomingOffer}
+                            onCancelPlayerListing={onCancelPlayerListing}
+                            onSellCardToMarket={onSellCardToMarket}
+                            onGiftCardToAlly={onGiftCardToAlly}
+                          />
+                        </Suspense>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </motion.section>
             )}
           </AnimatePresence>
         </main>
 
-        {/* iOS 27 LIQUID GLASS BOTTOM TAB BAR */}
-        <div className="relative z-30 flex justify-center pt-1">
+        {/* ORNATE 4-TAB BOTTOM NAVIGATION DOCK (CASTLE, SWORDS, CARDS, CHEST) */}
+        <div className="relative z-30 flex justify-center pt-1.5 shrink-0">
           <nav
             aria-label="Primary Navigation"
-            style={{
-              boxShadow:
-                'inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 12px 36px rgba(0, 0, 0, 0.85)',
-            }}
-            className="gpu-accelerated bg-white/10 backdrop-blur-2xl border border-white/20 rounded-full px-2.5 py-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.85)]"
+            data-testid="gothic-bottom-dock"
+            className="gpu-accelerated w-full max-w-[440px] bg-gradient-to-b from-slate-800/45 via-[#090b10]/95 to-black backdrop-blur-xl border border-zinc-400/20 border-t-zinc-200/35 shadow-[0_-10px_32px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.16)] rounded-2xl px-2 py-1"
           >
-            <ul className="flex items-center justify-center gap-1">
+            <ul className="grid grid-cols-4 gap-1.5">
               {(
                 [
-                  { id: 'home', label: 'Home', Icon: Home },
-                  { id: 'deck', label: 'Deck', Icon: Layers },
-                  { id: 'market', label: 'Store', Icon: ShoppingBag },
-                  { id: 'exchange', label: 'Exchange', Icon: Scale },
-                  { id: 'spectate', label: 'Spectate', Icon: Eye },
+                  { id: 'home', label: 'HOME', Icon: CastleKeepIcon },
+                  { id: 'battle', label: 'BATTLE', Icon: CrossedSwordsIcon },
+                  { id: 'deck', label: 'DECK', Icon: FannedCardsIcon },
+                  { id: 'market', label: 'MARKET', Icon: TreasureChestIcon },
                 ] as const
               ).map(({ id, label, Icon }) => {
                 const isActive = activeTab === id;
@@ -1268,7 +1692,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       onClick={() => handleSelectTab(id)}
                       aria-label={label}
                       aria-current={isActive ? 'page' : undefined}
-                      className="relative px-3.5 py-2 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none"
+                      className={`relative w-full min-h-[50px] px-2 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer focus-visible:outline-none transition-colors ${
+                        isActive
+                          ? id === 'battle'
+                            ? 'text-rose-200'
+                            : 'text-amber-100'
+                          : 'text-white/50 hover:text-white/85'
+                      }`}
                     >
                       {isActive && (
                         <motion.span
@@ -1280,9 +1710,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           }}
                           style={{
                             boxShadow:
-                              'inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 16px rgba(255, 255, 255, 0.35)',
+                              id === 'battle'
+                                ? 'inset 0 1px 0 rgba(253,164,175,0.45), 0 0 20px rgba(244,63,94,0.38)'
+                                : 'inset 0 1px 0 rgba(253,230,138,0.45), 0 0 20px rgba(217,119,6,0.36)',
                           }}
-                          className="absolute inset-0 rounded-full bg-white/22 border border-white/35"
+                          className={`absolute inset-0 rounded-xl border ${
+                            id === 'battle'
+                              ? 'bg-gradient-to-b from-rose-600/30 via-rose-950/45 to-black/75 border-rose-400/65'
+                              : 'bg-gradient-to-b from-amber-500/20 via-amber-950/35 to-black/75 border-amber-300/65'
+                          }`}
                         />
                       )}
 
@@ -1291,20 +1727,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         initial={false}
                         animate={
                           tabBounceKey[id] > 0
-                            ? { y: [0, -5, 0], scale: [1, 1.2, 1] }
+                            ? { y: [0, -4, 0], scale: [1, 1.14, 1] }
                             : { y: 0, scale: 1 }
                         }
                         transition={{
-                          duration: 0.3,
+                          duration: 0.26,
                           ease: [0.16, 1, 0.3, 1],
                         }}
-                        className="relative z-10 flex items-center justify-center"
+                        className="relative z-10 flex flex-col items-center justify-center gap-0.5"
                       >
-                        <Icon
-                          className="w-5 h-5 text-white"
-                          strokeWidth={isActive ? 2.4 : 1.85}
-                          aria-hidden="true"
-                        />
+                        <Icon active={isActive} className="w-6 h-6" />
+                        <span className="font-mono text-[8.5px] font-black tracking-[0.14em] leading-none whitespace-nowrap">
+                          {label}
+                        </span>
                       </motion.div>
                     </button>
                   </li>
@@ -1351,19 +1786,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 storyState={storyState}
                 onForgeGiantStory={onForgeGiantStory}
                 onClose={() => setShowStoriesModal(false)}
-              />
-            </Suspense>
-          )}
-        </AnimatePresence>
-
-        {/* MODAL 1D: STIGMA SANCTUARY */}
-        <AnimatePresence>
-          {showStigmaSanctuaryModal && (
-            <Suspense fallback={null}>
-              <StigmaSanctuaryModal
-                stigmaState={stigmaState}
-                onToggleEquip={onToggleEquipStigma}
-                onClose={() => setShowStigmaSanctuaryModal(false)}
               />
             </Suspense>
           )}
@@ -1709,28 +2131,97 @@ export const Dashboard: React.FC<DashboardProps> = ({
           )}
         </AnimatePresence>
 
-        {/* LOCKED TAB BRUTAL SYSTEM WINDOW */}
+        {/* MODAL 4A: NEBULA ALLIES ROSTER (Mobile Quick Drawer) */}
         <AnimatePresence>
-          {showLockedWindow && (
-            <Suspense fallback={null}>
-              <OrvSystemWindow
-                title="ACCESS RESTRICTED"
-                lines={[
-                  { value: 'Feature Locked: Requires Level 50' },
-                  { label: 'Current Level', value: `Lv. ${character.level}` },
-                  { label: 'Module', value: 'Constellation Spectate' },
-                ]}
-                buttonLabel="CLOSE"
-                onAccept={() => {
-                  setShowLockedWindow(false);
-                  setActiveTab('home');
-                }}
-                onClose={() => {
-                  setShowLockedWindow(false);
-                  setActiveTab('home');
-                }}
-              />
-            </Suspense>
+          {showAlliesModal && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[114] bg-black/88 flex items-center justify-center px-4"
+              onClick={() => setShowAlliesModal(false)}
+            >
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Nebula Allies Roster"
+                initial={{ scale: 0.92, opacity: 0, y: 12 }}
+                animate={{ scale: 1, opacity: 1, y: 0 }}
+                exit={{ scale: 0.92, opacity: 0, y: 12 }}
+                transition={{ type: 'spring', stiffness: 360, damping: 26 }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-[360px] rounded-3xl bg-slate-950/90 backdrop-blur-xl border border-zinc-400/25 border-t-zinc-200/40 p-4 text-white shadow-[0_24px_60px_rgba(0,0,0,0.95)]"
+              >
+                <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-white/10">
+                  <div>
+                    <h3 className="font-mono text-xs font-black uppercase tracking-[0.18em] text-cyan-200">
+                      Nebula Allies
+                    </h3>
+                    <p className="text-[11px] text-white/55">
+                      Sworn Star Stream pact companions
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowAlliesModal(false)}
+                    aria-label="Close Nebula Allies"
+                    className="w-8 h-8 rounded-full bg-white/10 border border-white/20 flex items-center justify-center text-white hover:bg-white/20 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="space-y-2 mb-3.5">
+                  {allies.map((ally) => (
+                    <div
+                      key={ally.id}
+                      className="rounded-xl bg-black/50 border border-white/10 p-2.5 flex items-center justify-between gap-2.5"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-full overflow-hidden border border-white/30 bg-slate-900 shrink-0">
+                          <img
+                            src={ally.avatarUrl}
+                            alt={ally.name}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover object-top"
+                          />
+                        </div>
+                        <span className="text-xs font-bold text-white truncate">
+                          {ally.name}
+                        </span>
+                      </div>
+                      <span
+                        className={`text-[10px] font-mono font-bold shrink-0 ${
+                          ally.status === 'Online'
+                            ? 'text-emerald-300'
+                            : ally.status === 'In Duel'
+                              ? 'text-rose-300'
+                              : ally.status === 'Invited'
+                                ? 'text-amber-300'
+                                : 'text-white/45'
+                        }`}
+                      >
+                        {ally.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAlliesModal(false);
+                    setShowInviteModal(true);
+                  }}
+                  className="w-full min-h-[40px] rounded-xl bg-white text-black text-xs font-black uppercase tracking-[0.16em] inline-flex items-center justify-center gap-1.5 hover:bg-zinc-200 cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                  Invite Ally to Nebula
+                </button>
+              </motion.div>
+            </motion.div>
           )}
         </AnimatePresence>
 
@@ -1801,30 +2292,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </form>
               </motion.div>
             </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* MODAL 5: TACTICAL GRIMOIRE & DECK VAULT OVERLAY */}
-        <AnimatePresence>
-          {showDeckOverlay && (
-            <Suspense fallback={<div className="fixed inset-0 z-[120] bg-black/95" />}>
-              <DeckVault
-                inventoryCards={inventoryCards}
-                activeDeckIds={activeDeckIds}
-                customCategories={customCategories}
-                recentGifts={recentGifts}
-                storyState={storyState}
-                coins={coins}
-                engineConfig={engineConfig}
-                allies={allies.map((a) => ({ id: a.id, name: a.name }))}
-                onClose={handleCloseDeckOverlay}
-                onToggleDeckCard={onToggleDeckCard}
-                onUpgradeSkillCard={onUpgradeSkillCard}
-                onSellCardToMarket={onSellCardToMarket}
-                onGiftCardToAlly={onGiftCardToAlly}
-                onHuntMonster={handleHuntFromDeck}
-              />
-            </Suspense>
           )}
         </AnimatePresence>
 
@@ -2101,13 +2568,21 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             key={ally.id}
                             type="button"
                             onClick={() => setGiftRecipient(ally.name)}
-                            className={`shrink-0 px-2 py-1 rounded-full text-[10px] font-bold border cursor-pointer ${
+                            className={`shrink-0 pl-1 pr-2.5 py-1 rounded-full text-[10px] font-bold border inline-flex items-center gap-1.5 cursor-pointer ${
                               giftRecipient === ally.name
                                 ? 'bg-cyan-400 text-black border-cyan-300'
                                 : 'bg-white/10 border-white/20 text-white/80'
                             }`}
                           >
-                            {ally.name}
+                            <img
+                              src={ally.avatarUrl}
+                              alt={ally.name}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="w-4 h-4 rounded-full object-cover object-top"
+                            />
+                            <span>{ally.name}</span>
                           </button>
                         ))}
                       </div>

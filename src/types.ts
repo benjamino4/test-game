@@ -77,6 +77,7 @@ export interface Character {
   price?: number;
   isCustom?: boolean;
   imageScale?: number;
+  imageObjectPosition?: string;
   isMonster?: boolean;
   monsterTier?: MonsterTier;
   hideStats?: boolean;

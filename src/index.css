@@ -795,3 +795,49 @@
 .hex-shield-shatter-t {
   animation: hex-shard-top 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+/* System Override Glitch Flash (Battle Layer Entry) */
+@keyframes system-override-glitch-flash {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: contrast(1) invert(0);
+  }
+  12% {
+    opacity: 0.95;
+    transform: translate3d(-4px, 1px, 0) scale(1.015);
+    filter: contrast(2.2) invert(1);
+  }
+  26% {
+    opacity: 0.25;
+    transform: translate3d(5px, -2px, 0) scale(1);
+    filter: contrast(1.4) invert(0);
+  }
+  42% {
+    opacity: 0.92;
+    transform: translate3d(-3px, 2px, 0) scale(1.01);
+    filter: contrast(2.5) invert(1);
+  }
+  62% {
+    opacity: 0.35;
+    transform: translate3d(2px, -1px, 0) scale(1);
+    filter: contrast(1.2) invert(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: contrast(1) invert(0);
+  }
+}
+
+.system-override-flash {
+  animation: system-override-glitch-flash 0.38s steps(6, end) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .system-override-flash {
+    animation: none;
+    opacity: 0;
+  }
+}
+

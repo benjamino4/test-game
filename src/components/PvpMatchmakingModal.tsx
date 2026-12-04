@@ -172,9 +172,14 @@ export const PvpMatchmakingModal: React.FC<PvpMatchmakingModalProps> = ({
                 Online Opponent Found
               </div>
 
-              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                <div className="flex flex-col items-center">
-                  <div className="w-24">
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 overflow-hidden py-1">
+                <motion.div
+                  initial={{ x: -72, opacity: 0, scale: 0.9 }}
+                  animate={{ x: 0, opacity: 1, scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 280, damping: 22 }}
+                  className="flex flex-col items-center"
+                >
+                  <div className="w-24 shadow-[0_14px_34px_rgba(34,211,238,0.28)]">
                     <CharacterCard character={playerCharacter} />
                   </div>
                   <p className="mt-1.5 text-[11px] font-black uppercase text-white truncate max-w-[115px]">
@@ -183,17 +188,27 @@ export const PvpMatchmakingModal: React.FC<PvpMatchmakingModalProps> = ({
                   <p className="text-[10px] text-cyan-300 font-mono tabular-nums">
                     WIL {playerCharacter.stats.wil} · PWR {playerCharacter.stats.pwr}
                   </p>
-                </div>
+                </motion.div>
 
-                <div className="flex flex-col items-center">
-                  <span className="font-crest italic text-2xl font-black text-amber-300 drop-shadow-[0_0_16px_rgba(251,191,36,0.8)]">
+                <motion.div
+                  initial={{ scale: 0.5, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ delay: 0.14, type: 'spring', stiffness: 360, damping: 18 }}
+                  className="flex flex-col items-center"
+                >
+                  <span className="font-crest italic text-2xl font-black text-amber-300 drop-shadow-[0_0_16px_rgba(251,191,36,0.85)]">
                     VS
                   </span>
                   <Search className="w-3.5 h-3.5 text-white/50 mt-1" aria-hidden="true" />
-                </div>
+                </motion.div>
 
-                <div className="flex flex-col items-center">
-                  <div className="w-24">
+                <motion.div
+                  initial={{ x: 72, opacity: 0, scale: 0.9 }}
+                  animate={{ x: 0, opacity: 1, scale: 1 }}
+                  transition={{ delay: 0.08, type: 'spring', stiffness: 280, damping: 22 }}
+                  className="flex flex-col items-center"
+                >
+                  <div className="w-24 shadow-[0_14px_34px_rgba(244,63,94,0.34)]">
                     <CharacterCard character={matchedOpponent} />
                   </div>
                   <p className="mt-1.5 text-[11px] font-black uppercase text-rose-200 truncate max-w-[115px]">
@@ -202,7 +217,7 @@ export const PvpMatchmakingModal: React.FC<PvpMatchmakingModalProps> = ({
                   <p className="text-[10px] text-rose-300 font-mono tabular-nums">
                     WIL {matchedOpponent.stats.wil} · PWR {matchedOpponent.stats.pwr}
                   </p>
-                </div>
+                </motion.div>
               </div>
 
               <div className="flex items-center gap-2 pt-1">

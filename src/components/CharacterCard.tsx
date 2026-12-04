@@ -200,8 +200,14 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
               referrerPolicy="no-referrer"
               onError={() => setImageFailed(true)}
               style={
-                character.imageScale
-                  ? { transform: `scale(${character.imageScale})` }
+                character.imageScale || character.imageObjectPosition
+                  ? {
+                      transform: character.imageScale
+                        ? `scale(${character.imageScale})`
+                        : undefined,
+                      transformOrigin: character.imageObjectPosition ?? '50% 35%',
+                      objectPosition: character.imageObjectPosition ?? '50% 25%',
+                    }
                   : undefined
               }
               className="w-full h-full object-cover object-top pointer-events-none"

@@ -1,5 +1,5 @@
 {
-  "version": 19,
+  "version": 37,
   "ui": {
     "appTitle": "THE TIDE",
     "primaryAccent": "#38bdf8",
@@ -81,9 +81,188 @@
           "playerHpPct": 100,
           "opponentHpPct": 100,
           "timestamp": "2026-12-04T11:14:21.283Z"
+        },
+        {
+          "turnNumber": 1,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Tidal Surge",
+          "reactionTime": 5153,
+          "playerHpPct": 100,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T11:41:41.927Z"
+        },
+        {
+          "turnNumber": 2,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Abyssal Grasp",
+          "reactionTime": 3559,
+          "playerHpPct": 100,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T11:41:50.864Z"
+        },
+        {
+          "turnNumber": 3,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Soul Overdrive",
+          "reactionTime": 7024,
+          "playerHpPct": 63,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T11:42:03.183Z"
+        },
+        {
+          "turnNumber": 1,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Phantom Fang",
+          "reactionTime": 4538,
+          "playerHpPct": 100,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T11:42:35.491Z"
+        },
+        {
+          "turnNumber": 2,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Omniscient Bookmark",
+          "reactionTime": 11192,
+          "playerHpPct": 38,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T11:42:52.084Z"
+        },
+        {
+          "turnNumber": 1,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Crimson Blood Pact",
+          "reactionTime": 4856,
+          "playerHpPct": 100,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T11:43:04.763Z"
+        },
+        {
+          "turnNumber": 2,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Soul Overdrive",
+          "reactionTime": 6402,
+          "playerHpPct": 84,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T11:43:16.374Z"
+        },
+        {
+          "turnNumber": 3,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Omniscient Bookmark",
+          "reactionTime": 7029,
+          "playerHpPct": 34,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T11:43:28.745Z"
+        },
+        {
+          "turnNumber": 4,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Tidal Surge",
+          "reactionTime": 8594,
+          "playerHpPct": 34,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T11:43:42.712Z"
+        },
+        {
+          "turnNumber": 1,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Tidal Surge",
+          "reactionTime": 4360,
+          "playerHpPct": 100,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T11:44:16.271Z"
+        },
+        {
+          "turnNumber": 2,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Soul Overdrive",
+          "reactionTime": 4648,
+          "playerHpPct": 100,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T11:44:26.224Z"
+        },
+        {
+          "turnNumber": 1,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Maelstrom Veil",
+          "reactionTime": 4480,
+          "playerHpPct": 100,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T11:44:40.722Z"
+        },
+        {
+          "turnNumber": 1,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Crimson Blood Pact",
+          "reactionTime": 5414,
+          "playerHpPct": 100,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T12:47:30.534Z"
+        },
+        {
+          "turnNumber": 1,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Root Crusher",
+          "reactionTime": 3871,
+          "playerHpPct": 100,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T12:47:42.762Z"
+        },
+        {
+          "turnNumber": 6,
+          "action": "GUARD",
+          "playedCard": false,
+          "reactionTime": 5034,
+          "playerHpPct": 37,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T12:48:47.423Z"
+        },
+        {
+          "turnNumber": 7,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Breaker Cleave",
+          "reactionTime": 11874,
+          "playerHpPct": 37,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T12:49:00.338Z"
+        },
+        {
+          "turnNumber": 1,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Abyssal Ward",
+          "reactionTime": 5805,
+          "playerHpPct": 100,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T12:49:42.581Z"
+        },
+        {
+          "turnNumber": 2,
+          "action": "ATTACK",
+          "playedCard": true,
+          "cardName": "Soul Overdrive",
+          "reactionTime": 4450,
+          "playerHpPct": 100,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-04T12:49:52.465Z"
         }
       ],
-      "updatedAt": "2026-12-04T11:14:21.283Z"
+      "updatedAt": "2026-12-04T12:49:52.465Z"
     }
   },
   "systemEvents": [],

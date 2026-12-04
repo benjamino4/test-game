@@ -3280,7 +3280,7 @@ export default function App() {
         {pvmPenaltyNotice && (
           <div
             role="status"
-            className="fixed top-3 left-1/2 -translate-x-1/2 z-[150] max-w-[380px] w-[92%] rounded-2xl bg-rose-950/95 border border-rose-400/70 px-3.5 py-2 text-center text-[11px] font-bold text-rose-100 shadow-2xl"
+            className="pointer-events-none fixed bottom-[86px] left-1/2 -translate-x-1/2 z-[150] max-w-[380px] w-[92%] rounded-2xl bg-rose-950/95 border border-rose-400/70 px-3.5 py-2 text-center text-[11px] font-bold text-rose-100 shadow-2xl"
           >
             {pvmPenaltyNotice}
           </div>

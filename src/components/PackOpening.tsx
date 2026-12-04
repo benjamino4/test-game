@@ -1435,7 +1435,7 @@ export const PackOpening: React.FC<PackOpeningProps> = ({
       {/* Market Inline Dokkaebi Bags Showcase with True 360° 3D Foil Pack */}
       <section
         aria-label="Dokkaebi Bags"
-        className="rounded-3xl bg-black/80 border border-white/20 p-4 shadow-[0_14px_34px_rgba(0,0,0,0.9)] relative overflow-hidden"
+        className="rounded-3xl bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 p-4 shadow-[0_20px_50px_rgba(0,0,0,0.85)] relative overflow-hidden"
       >
         <div className="flex flex-col items-center text-center">
           <span className="text-[10px] font-black uppercase tracking-[0.22em] text-red-400">
