@@ -6,6 +6,7 @@ export interface PackBurstCanvasHandle {
   spawnAmbientEmbers: (rarity: RarityTier, cx: number, cy: number) => void;
   spawnCardFlipBurst: (rarity: RarityTier, cx: number, cy: number) => void;
   spawnPackBurst: (rarity: RarityTier, cx: number, cy: number) => void;
+  spawnGoldenBurst: (cx: number, cy: number) => void;
   clear: () => void;
 }
 
@@ -309,6 +310,52 @@ export const PackBurstCanvas = forwardRef<PackBurstCanvasHandle>((_, ref) => {
             size: 1.8 + Math.random() * 2.4,
             life: 0,
             maxLife: 0.45 + Math.random() * 0.42,
+            color,
+          });
+        }
+      }
+      ensureLoop();
+    },
+
+    spawnGoldenBurst(cx: number, cy: number) {
+      const goldColors = ['#fbbf24', '#fef08a', '#f59e0b', '#fde047', '#ffffff'];
+      const count = 42;
+      for (let i = 0; i < count; i += 1) {
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+        const speed = 130 + Math.random() * 340;
+        const color = goldColors[Math.floor(Math.random() * goldColors.length)];
+
+        if (i % 2 === 0) {
+          particlesRef.current.push({
+            kind: 'foil',
+            x: cx + (Math.random() - 0.5) * 28,
+            y: cy + (Math.random() - 0.5) * 28,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 70,
+            w: 5 + Math.random() * 6,
+            h: 3 + Math.random() * 4,
+            angle: Math.random() * Math.PI * 2,
+            vr: (Math.random() - 0.5) * 18,
+            flipPhase: Math.random() * Math.PI * 2,
+            flipSpeed: 12 + Math.random() * 14,
+            life: 0,
+            maxLife: 0.68 + Math.random() * 0.45,
+            color,
+          });
+        } else {
+          const sx = cx + (Math.random() - 0.5) * 22;
+          const sy = cy + (Math.random() - 0.5) * 22;
+          particlesRef.current.push({
+            kind: 'streak',
+            x: sx,
+            y: sy,
+            prevX: sx,
+            prevY: sy,
+            vx: Math.cos(angle) * (speed * 1.15),
+            vy: Math.sin(angle) * (speed * 1.15) - 55,
+            size: 1.8 + Math.random() * 2.2,
+            life: 0,
+            maxLife: 0.42 + Math.random() * 0.36,
             color,
           });
         }

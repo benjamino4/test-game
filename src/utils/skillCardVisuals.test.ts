@@ -2,21 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getTcgSkillMetadata,
+  resolveSkillArtMotif,
   resolveSkillArtwork,
-  TCG_ARTWORK_BY_KEY,
 } from './skillCardVisuals';
 import { STARTER_INVENTORY, DOKKAEBI_PACK_POOL, CURSED_SKILL_CARDS } from '../data/skills';
 
-test('resolveSkillArtwork assigns a valid generated TCG asset to every starter, pack, and cursed card', () => {
+test('built-in cards use lightweight SVG motifs without heavy generated raster image paths', () => {
   const allCards = [...STARTER_INVENTORY, ...DOKKAEBI_PACK_POOL, ...CURSED_SKILL_CARDS];
   for (const card of allCards) {
-    const url = resolveSkillArtwork(card);
-    assert.ok(url.startsWith('/src/assets/images/'), `Expected generated art for ${card.name}, got ${url}`);
-    assert.ok(url.endsWith('.jpg'));
+    assert.equal(resolveSkillArtwork(card), '');
+    const motif = resolveSkillArtMotif(card);
+    assert.ok(typeof motif === 'string' && motif.length > 0);
   }
 });
 
-test('resolveSkillArtwork respects admin custom imageUrl and falls back cleanly by type/rarity', () => {
+test('resolveSkillArtwork respects admin custom imageUrl and resolves motif fallbacks cleanly', () => {
   assert.equal(
     resolveSkillArtwork({
       name: 'Admin Custom Strike',
@@ -26,24 +26,24 @@ test('resolveSkillArtwork respects admin custom imageUrl and falls back cleanly 
     'https://example.com/custom.png'
   );
   assert.equal(
-    resolveSkillArtwork({ name: 'Unknown Slash', type: 'attack' }),
-    TCG_ARTWORK_BY_KEY.crimsonCleave
+    resolveSkillArtMotif({ name: 'Unknown Slash', type: 'attack' }),
+    'crimsonCleave'
   );
   assert.equal(
-    resolveSkillArtwork({ name: 'Unknown Shield', type: 'guard' }),
-    TCG_ARTWORK_BY_KEY.aegisWard
+    resolveSkillArtMotif({ name: 'Unknown Shield', type: 'guard' }),
+    'aegisWard'
   );
   assert.equal(
-    resolveSkillArtwork({ name: 'Unknown Boost', type: 'utility' }),
-    TCG_ARTWORK_BY_KEY.tidalSurge
+    resolveSkillArtMotif({ name: 'Unknown Boost', type: 'utility' }),
+    'tidalSurge'
   );
   assert.equal(
-    resolveSkillArtwork({ name: 'Unknown Hex', type: 'attack', isCursed: true }),
-    TCG_ARTWORK_BY_KEY.cursedBloodPact
+    resolveSkillArtMotif({ name: 'Unknown Hex', type: 'attack', isCursed: true }),
+    'cursedBloodPact'
   );
 });
 
-test('getTcgSkillMetadata produces Pokemon/TCG header, collector number, rarity symbol, and impact stat', () => {
+test('getTcgSkillMetadata produces header, collector number, rarity symbol, SVG motif, and impact stat', () => {
   const meta = getTcgSkillMetadata({
     id: 'test-1',
     name: 'Black Flame Burst',
@@ -61,7 +61,8 @@ test('getTcgSkillMetadata produces Pokemon/TCG header, collector number, rarity 
   assert.equal(meta.raritySymbol, '✦');
   assert.equal(meta.impactStat, '+8');
   assert.equal(meta.energyOrbCount, 3);
-  assert.equal(meta.artworkUrl, TCG_ARTWORK_BY_KEY.mythicAstral);
+  assert.equal(meta.artworkUrl, '');
+  assert.equal(meta.artMotif, 'blackFlame');
 
   const customCatMeta = getTcgSkillMetadata({
     id: 'test-2',

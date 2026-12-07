@@ -312,11 +312,15 @@ export function updateEngineConfig(patch) {
   return state.engine;
 }
 
-const SAFE_ARENA_IMAGES = {
-  crimson: '/src/assets/images/arena_scenario_crimson_rift_1796183377198.jpg',
-  mist: '/src/assets/images/arena_omen_abyssal_mist_1796183378209.jpg',
-  stone: '/assets/aistudio/Top-down_view_of_an_ancient_dark_stone_arena_table_cracked_o_f9c9472d.jpg',
-  astral: '/assets/aistudio/A_vibrant_abstract_background_for_a_mobile_card_game_UI_smoo_c0cb7a0c.jpg',
+const SAFE_ARENA_GRADIENTS = {
+  crimson:
+    'radial-gradient(circle at 50% 26%, rgba(239,68,68,0.38) 0%, rgba(127,29,29,0.28) 46%, rgba(4,4,8,0.92) 100%)',
+  mist:
+    'radial-gradient(circle at 50% 35%, rgba(34,211,238,0.34) 0%, rgba(12,74,110,0.32) 48%, rgba(4,7,14,0.94) 100%)',
+  stone:
+    'radial-gradient(circle at 50% 35%, rgba(251,146,60,0.28) 0%, rgba(39,39,42,0.42) 48%, rgba(4,4,6,0.94) 100%)',
+  astral:
+    'radial-gradient(circle at 50% 30%, rgba(192,132,252,0.36) 0%, rgba(49,10,92,0.36) 48%, rgba(4,3,10,0.95) 100%)',
 };
 
 const VALID_MOTIFS = new Set([
@@ -354,7 +358,9 @@ export function addCustomScenario(input) {
     1,
     Math.min(5, Number(input?.xpBonusMultiplier) || 1.35)
   );
-  const imageChoice = SAFE_ARENA_IMAGES[input?.imageKey] || SAFE_ARENA_IMAGES.crimson;
+  const tintGradient =
+    SAFE_ARENA_GRADIENTS[input?.imageKey] ||
+    `radial-gradient(circle at 50% 30%, ${accentColor}55 0%, rgba(0,0,0,0.68) 100%)`;
 
   const id = `scenario-admin-${Date.now()}`;
   const scenarioCount = state.customScenarios.length + 6;
@@ -364,9 +370,9 @@ export function addCustomScenario(input) {
     scenarioCode: `ADMIN SCENARIO // S-${String(scenarioCount).padStart(2, '0')}`,
     name,
     subtitle,
-    imageUrl: imageChoice,
-    filterCss: 'brightness(0.84) contrast(1.28) saturate(1.35)',
-    tintGradient: `radial-gradient(circle at 50% 30%, ${accentColor}55 0%, rgba(0,0,0,0.62) 100%)`,
+    imageUrl: '',
+    filterCss: 'brightness(0.92) contrast(1.12)',
+    tintGradient,
     vignetteGradient:
       'radial-gradient(circle at 50% 45%, rgba(255,255,255,0.06) 10%, rgba(0,0,0,0.72) 64%, rgba(0,0,0,0.96) 100%)',
     accentColor,

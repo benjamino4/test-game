@@ -3,6 +3,7 @@ import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react
 export interface ArenaVfxCanvasHandle {
   spawnCritDebris: (x: number, y: number) => void;
   spawnShieldSparks: (x: number, y: number, shieldRadius?: number) => void;
+  spawnGoldenBurst: (x: number, y: number) => void;
 }
 
 interface RedShardParticle {
@@ -43,6 +44,7 @@ type VfxParticle = RedShardParticle | SparkParticle;
 
 const CRIT_COLORS = ['#ff1e38', '#ef4444', '#dc2626', '#fca5a5', '#991b1b'];
 const SPARK_COLORS = ['#ffffff', '#e0f2fe', '#22d3ee', '#67e8f9', '#38bdf8'];
+const GOLD_COLORS = ['#fbbf24', '#fef08a', '#f59e0b', '#fde047', '#ffffff'];
 
 export const ArenaVfxCanvas = forwardRef<ArenaVfxCanvasHandle>((_, ref) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -238,6 +240,53 @@ export const ArenaVfxCanvas = forwardRef<ArenaVfxCanvasHandle>((_, ref) => {
           shieldRadius,
           bounced: false,
         });
+      }
+      ensureLoop();
+    },
+
+    spawnGoldenBurst(x: number, y: number) {
+      const count = 34;
+      for (let i = 0; i < count; i += 1) {
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+        const speed = 135 + Math.random() * 260;
+        const color = GOLD_COLORS[Math.floor(Math.random() * GOLD_COLORS.length)];
+        if (i % 2 === 0) {
+          particlesRef.current.push({
+            kind: 'shard',
+            x: x + (Math.random() - 0.5) * 16,
+            y: y + (Math.random() - 0.5) * 16,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 95,
+            size: 3.5 + Math.random() * 5.5,
+            angle: Math.random() * Math.PI * 2,
+            vr: (Math.random() - 0.5) * 16,
+            alpha: 1,
+            life: 0,
+            maxLife: 0.52 + Math.random() * 0.38,
+            color,
+            shape: 'diamond',
+          });
+        } else {
+          const sx = x + (Math.random() - 0.5) * 12;
+          const sy = y + (Math.random() - 0.5) * 12;
+          particlesRef.current.push({
+            kind: 'spark',
+            x: sx,
+            y: sy,
+            prevX: sx,
+            prevY: sy,
+            vx: Math.cos(angle) * (speed * 1.1),
+            vy: Math.sin(angle) * (speed * 1.1) - 65,
+            size: 1.8 + Math.random() * 2,
+            life: 0,
+            maxLife: 0.4 + Math.random() * 0.3,
+            color,
+            shieldCx: -9999,
+            shieldCy: -9999,
+            shieldRadius: 0,
+            bounced: true,
+          });
+        }
       }
       ensureLoop();
     },

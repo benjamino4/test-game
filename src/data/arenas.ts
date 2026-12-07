@@ -1,13 +1,9 @@
 import { ArenaBackdropConfig } from '../types';
 
-export const DARK_STONE_ARENA_URL =
-  '/assets/aistudio/Top-down_view_of_an_ancient_dark_stone_arena_table_cracked_o_f9c9472d.jpg';
-export const CRIMSON_RIFT_ARENA_URL =
-  '/src/assets/images/arena_scenario_crimson_rift_1796183377198.jpg';
-export const ABYSSAL_MIST_ARENA_URL =
-  '/src/assets/images/arena_omen_abyssal_mist_1796183378209.jpg';
-export const ASTRAL_ABSTRACT_ARENA_URL =
-  '/assets/aistudio/A_vibrant_abstract_background_for_a_mobile_card_game_UI_smoo_c0cb7a0c.jpg';
+export const DARK_STONE_ARENA_URL = '';
+export const CRIMSON_RIFT_ARENA_URL = '';
+export const ABYSSAL_MIST_ARENA_URL = '';
+export const ASTRAL_ABSTRACT_ARENA_URL = '';
 
 export const DEFAULT_PVP_ARENA: ArenaBackdropConfig = {
   id: 'default-stone',
