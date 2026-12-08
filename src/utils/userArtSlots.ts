@@ -31,6 +31,9 @@ const MONSTER_ART_BY_TIER: Record<MonsterTier, string> = {
   Epic: '/images/monster-epic.jpg',
   Legendary: '/images/monster-legendary.jpg',
   Mythic: '/images/monster-mythic.jpg',
+  Normal: '/images/monster-common.jpg',
+  Elite: '/images/monster-epic.jpg',
+  Boss: '/images/monster-mythic.jpg',
 };
 
 export function resolveUserUploadedCharacterArt(

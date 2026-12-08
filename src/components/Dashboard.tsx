@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -18,11 +18,20 @@ import {
   Swords,
   Tag,
   UserPlus,
-  Users,
   X,
 } from 'lucide-react';
 import { AmbientEmbersCanvas } from './AmbientEmbersCanvas';
 import { CharacterCard } from './CharacterCard';
+import { CharacterStoreSection } from './CharacterStoreSection';
+import { DeckVault } from './DeckVault';
+import { DimensionalPortalHub } from './DimensionalPortalHub';
+import { ExchangeSection } from './ExchangeSection';
+import { PackOpening } from './PackOpening';
+import { PlayerProfile } from './PlayerProfile';
+import { SkillCard3D } from './SkillCard3D';
+import { StigmaSanctuaryModal } from './StigmaSanctuaryModal';
+import { StoriesModal } from './StoriesModal';
+import { useParallax } from '../hooks/useParallax';
 import {
   CastleKeepIcon,
   CrossedSwordsIcon,
@@ -31,35 +40,6 @@ import {
   GothicSparkleEmblem,
   TreasureChestIcon,
 } from './HomeGothicChrome';
-
-const CharacterStoreSection = lazy(() =>
-  import('./CharacterStoreSection').then((m) => ({
-    default: m.CharacterStoreSection,
-  }))
-);
-const DeckVault = lazy(() =>
-  import('./DeckVault').then((m) => ({ default: m.DeckVault }))
-);
-const ExchangeSection = lazy(() =>
-  import('./ExchangeSection').then((m) => ({ default: m.ExchangeSection }))
-);
-const PackOpening = lazy(() =>
-  import('./PackOpening').then((m) => ({ default: m.PackOpening }))
-);
-const PlayerProfile = lazy(() =>
-  import('./PlayerProfile').then((m) => ({ default: m.PlayerProfile }))
-);
-const SkillCard3D = lazy(() =>
-  import('./SkillCard3D').then((m) => ({ default: m.SkillCard3D }))
-);
-const StigmaSanctuaryModal = lazy(() =>
-  import('./StigmaSanctuaryModal').then((m) => ({
-    default: m.StigmaSanctuaryModal,
-  }))
-);
-const StoriesModal = lazy(() =>
-  import('./StoriesModal').then((m) => ({ default: m.StoriesModal }))
-);
 import { XP_PER_LEVEL } from '../data/characters';
 import { MAX_EQUIPPED_STIGMAS, STIGMA_CATALOG } from '../data/stigmas';
 import { GIANT_STORIES } from '../data/stories';
@@ -98,6 +78,8 @@ import {
 import { CustomCharacterInput, STAT_KEYS } from '../utils/characterStore';
 import { calculateMarketFee } from '../utils/marketEconomy';
 import { canToggleDeckCard } from '../utils/skillProgression';
+import { playSoundEffect } from '../utils/audioEngine';
+import { triggerHapticImpact } from '../utils/haptics';
 
 type DashboardTab = 'home' | 'battle' | 'deck' | 'market';
 type DeckSubTab = 'cards' | 'stigmas';
@@ -271,13 +253,13 @@ const AscensionProtocol: React.FC<AscensionProtocolProps> = ({
   return (
     <section
       aria-label="Ascension Protocol"
-      className="bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] rounded-2xl p-4 text-white"
+      className="bg-[#1A0B2E]/80 backdrop-blur-xl border border-white/20 border-t border-t-white/30 shadow-[0_20px_50px_rgba(0,0,0,0.85)] rounded-2xl p-4 text-white"
     >
       <div className="flex items-center justify-between gap-2 mb-3">
-        <h2 className="text-[11px] font-black tracking-[0.24em] uppercase text-white">
+        <h2 className="font-crest text-xs font-black tracking-[0.2em] uppercase text-amber-200">
           ASCENSION PROTOCOL
         </h2>
-        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/70">
+        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-cyan-200/75">
           Constellation
         </span>
       </div>
@@ -450,6 +432,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   const xpPerLevel = Math.max(20, Math.round(engineConfig.xpPerLevel || XP_PER_LEVEL));
   const combatPreview = computeCombatStatsPreview(character.stats, engineConfig);
+  const parallax = useParallax(10, true);
 
   const handleInviteSubmit = useCallback(
     (e: React.FormEvent) => {
@@ -478,6 +461,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   const handleSelectTab = useCallback(
     (tab: DashboardTab) => {
+      triggerHapticImpact('light');
       setShowXpTooltip(false);
       setTabBounceKey((prev) => ({
         ...prev,
@@ -531,40 +515,30 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setSelectedDeckCard(card);
   }, []);
 
-  // Warm up primary tab modules cleanly after first paint so switching DECK / STIGMAS / MARKET feels instant
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void import('./DeckVault');
-      void import('./StigmaSanctuaryModal');
-      void import('./PackOpening');
-      void import('./CharacterStoreSection');
-      void import('./ExchangeSection');
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, []);
-
   const shellBgClass = THEME_SHELL_BG[uiConfig.themePreset] ?? 'bg-black';
 
   return (
     <div className="font-ios h-[100dvh] bg-[#030408] text-white flex items-center justify-center sm:p-3 overflow-hidden relative">
-      {/* Full-Screen Atmospheric Dungeon Sanctuary Backdrop */}
-      <div
+      {/* Full-Screen Atmospheric Dungeon Sanctuary Backdrop with Subtle Parallax */}
+      <motion.div
         aria-hidden="true"
         data-testid="dungeon-bg-layer"
-        className="pointer-events-none fixed inset-0 z-0 bg-cover-hq scale-[1.02]"
+        className="pointer-events-none fixed inset-0 z-0 bg-cover-hq scale-[1.06]"
         style={{
+          x: parallax.x,
+          y: parallax.y,
           backgroundImage: 'url("/dungeon-bg.jpg")',
           backgroundSize: 'cover',
           backgroundPosition: 'center',
         }}
       />
-      {/* Dark Vignette & Depth Overlay */}
+      {/* Heavy Vignette & Deep Violet Cosmic Depth Overlay */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-[1] bg-black/60"
+        className="pointer-events-none fixed inset-0 z-[1] bg-[#090314]/55"
         style={{
           backgroundImage:
-            'radial-gradient(circle at 50% 35%, transparent 18%, rgba(2,4,10,0.84) 92%)',
+            'radial-gradient(circle at 50% 35%, transparent 14%, rgba(6,3,15,0.9) 92%)',
         }}
       />
       {/* Lightweight HTML5 Canvas Glowing Embers & Dust Particles */}
@@ -590,12 +564,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {/* Responsive App Shell (Thumb-first Mobile + Spacious Multi-Column Desktop) */}
       <div
-        className={`relative z-10 w-full max-w-[430px] md:max-w-[780px] lg:max-w-[1080px] h-[100dvh] sm:h-[min(880px,95dvh)] sm:rounded-[32px] sm:border sm:border-white/15 sm:border-t-white/25 ${shellBgClass} shadow-[0_32px_90px_rgba(0,0,0,0.95)] flex flex-col justify-between px-3.5 sm:px-6 pt-3 pb-3 overflow-hidden`}
+        className={`relative z-10 w-full max-w-[430px] md:max-w-[780px] lg:max-w-[1080px] h-[100dvh] sm:h-[min(880px,95dvh)] sm:rounded-[32px] sm:border sm:border-white/20 sm:border-t-white/30 ${shellBgClass} shadow-[0_32px_90px_rgba(0,0,0,0.95)] flex flex-col justify-between px-3.5 sm:px-6 pt-3 pb-3 overflow-hidden`}
       >
-        {/* TOP ORNATE GOTHIC STEEL HEADER BAR */}
+        {/* TOP VIOLET GLASS HEADER BAR */}
         <header
           data-testid="gothic-top-header"
-          className="relative z-30 flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2 bg-gradient-to-b from-slate-800/45 via-slate-950/85 to-[#06070b]/95 backdrop-blur-xl border border-zinc-400/25 border-t-zinc-200/35 shadow-[0_14px_38px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.16)] rounded-2xl shrink-0"
+          className="relative z-30 flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2 bg-[#1A0B2E]/80 backdrop-blur-xl border border-white/20 border-t-white/35 shadow-[0_20px_50px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.16)] rounded-2xl shrink-0"
         >
           <GothicCornerBracket
             side="left"
@@ -816,9 +790,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
         )}
 
-        {/* MAIN ROUTE STAGE (4 CLEAN HIERARCHICAL SCREENS WITH ANIMATED TRANSITIONS) */}
+        {/* MAIN ROUTE STAGE (4 CLEAN HIERARCHICAL SCREENS WITH INSTANT TRANSITIONS) */}
         <main className="relative z-10 flex-1 min-h-0 flex flex-col py-2.5 overflow-hidden">
-          <AnimatePresence mode="wait" custom={navDirection}>
             {/* ===================================================================== */}
             {/* 1. HOME TAB (Gothic Showcase Layout matching Attached Reference)      */}
             {/* ===================================================================== */}
@@ -832,23 +805,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                 className="flex-1 min-h-0 overflow-y-auto no-scrollbar grid grid-cols-1 lg:grid-cols-[400px_1fr] gap-3 lg:gap-7 items-center py-1"
               >
-                {/* LEFT / PRIMARY MOBILE STAGE: Floating Card + Gold Sparkle Banner + Gothic Steel Plinth */}
+                {/* LEFT / PRIMARY MOBILE STAGE: Enlarged Hero Centerpiece + Overlapping Allies + Gemstone Portals */}
                 <div
                   aria-label="Contender Showcase"
-                  className="relative flex flex-col items-center justify-between lg:justify-center w-full h-full lg:h-auto gap-3 py-1"
+                  className="relative flex flex-col items-center justify-between lg:justify-center w-full h-full lg:h-auto gap-2.5 py-0.5"
                 >
-                  {/* Open Atmospheric Card Spotlight (No Boxy Card Container) */}
-                  <div className="relative flex-1 lg:flex-none flex flex-col items-center justify-center w-full py-1">
+                  {/* Open Atmospheric Card Spotlight (Dominating ~45-50% Vertical Centerpiece) */}
+                  <div className="relative flex-1 lg:flex-none min-h-[34dvh] sm:min-h-[42dvh] flex flex-col items-center justify-center w-full py-1">
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute w-64 h-80 sm:w-72 sm:h-96 rounded-full blur-3xl opacity-95"
+                      className="pointer-events-none absolute w-72 h-84 sm:w-80 sm:h-96 rounded-full blur-3xl opacity-95"
                       style={{
                         background: SPOTLIGHT_BY_TYPE[character.primaryType],
                       }}
                     />
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute w-56 h-72 rounded-2xl bg-red-700/25 blur-xl"
+                      className="pointer-events-none absolute w-60 h-76 rounded-2xl bg-purple-700/25 blur-2xl"
                     />
 
                     <motion.div
@@ -858,7 +831,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         repeat: Infinity,
                         ease: 'easeInOut',
                       }}
-                      onClick={() => setShowCardZoom(true)}
+                      onClick={() => {
+                        triggerHapticImpact('light');
+                        setShowCardZoom(true);
+                      }}
                       role="button"
                       tabIndex={0}
                       aria-label="Tap to inspect full character card lore and stats"
@@ -868,7 +844,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           setShowCardZoom(true);
                         }
                       }}
-                      className="gpu-accelerated relative z-10 w-[190px] min-[390px]:w-[214px] lg:w-[244px] cursor-pointer focus-visible:outline-none drop-shadow-[0_22px_38px_rgba(0,0,0,0.95)]"
+                      className="gpu-accelerated relative z-10 w-[198px] min-[390px]:w-[218px] lg:w-[258px] cursor-pointer focus-visible:outline-none drop-shadow-[0_26px_42px_rgba(0,0,0,0.95)]"
                     >
                       <CharacterCard character={character} stats={character.stats} />
                     </motion.div>
@@ -878,8 +854,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <motion.button
                     type="button"
                     whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => setShowCardZoom(true)}
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => {
+                      triggerHapticImpact('light');
+                      setShowCardZoom(true);
+                    }}
                     data-testid="home-gold-banner-btn"
                     style={{
                       clipPath:
@@ -889,93 +868,129 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       boxShadow:
                         '0 10px 26px rgba(0,0,0,0.85), inset 0 1px 0 rgba(253,224,138,0.45)',
                     }}
-                    className="relative z-10 w-full max-w-[308px] min-h-[44px] px-6 py-2 flex items-center justify-between gap-2 border border-amber-300/55 hover:border-amber-200/80 text-amber-100 cursor-pointer transition-colors"
+                    className="relative z-10 w-full max-w-[344px] min-h-[38px] px-4 py-1.5 flex items-center justify-between gap-2 border border-amber-300/55 hover:border-amber-200/80 text-amber-100 cursor-pointer transition-colors"
                   >
-                    <GothicSparkleEmblem className="w-5 h-5 shrink-0" />
-                    <span className="flex-1 text-center font-crest text-sm font-bold uppercase tracking-[0.16em] text-amber-100 truncate">
+                    <GothicSparkleEmblem className="w-4 h-4 shrink-0" />
+                    <span className="flex-1 text-center font-crest text-[11px] sm:text-xs font-bold uppercase tracking-[0.1em] text-amber-100 whitespace-nowrap">
                       {activeUnspentStatPoints > 0
                         ? `Allocate +${activeUnspentStatPoints} Stat Points`
                         : 'Inspect & Switch Hero'}
                     </span>
-                    <span className="w-5 shrink-0" aria-hidden="true" />
+                    <span className="w-4 shrink-0" aria-hidden="true" />
                   </motion.button>
 
-                  {/* MOBILE LOWER GOTHIC STEEL CONTENDER BAR + RECESSED TEXTURED ARCH PLINTH */}
-                  <div className="lg:hidden relative z-10 w-full max-w-[372px] shrink-0">
-                    {/* Upper Metallic Steel Horizontal Bar */}
-                    <div
-                      className="relative rounded-xl bg-gradient-to-b from-slate-700/50 via-slate-900/90 to-[#090b10]/95 border border-zinc-300/35 border-t-zinc-100/50 shadow-[0_14px_30px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.22)] px-3.5 py-2.5 flex items-center justify-between gap-2.5"
-                    >
+                  {/* MOBILE LOWER VIOLET GLASS CONTENDER BAR + OVERLAPPING CIRCULAR ALLIES */}
+                  <div className="lg:hidden relative z-10 w-full max-w-[380px] shrink-0">
+                    <div className="relative rounded-2xl bg-[#1A0B2E]/80 backdrop-blur-xl border border-white/20 border-t-white/35 shadow-[0_20px_50px_rgba(0,0,0,0.85)] px-3 py-2 flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="font-crest text-base font-black uppercase tracking-wider text-white truncate leading-tight">
+                        <p className="font-crest text-sm font-black uppercase tracking-wider text-white truncate leading-tight">
                           {character.name}
                         </p>
-                        <p className="font-mono text-[10px] text-white/70 tabular-nums truncate">
-                          PWR {character.stats.pwr} · SHD {character.stats.shd} · GUI {character.stats.gui} · WIL {combatPreview.maxWil}
+                        <p className="font-mono text-[10px] text-cyan-200/80 tabular-nums truncate">
+                          PWR {character.stats.pwr} · SHD {character.stats.shd} · WIL {combatPreview.maxWil}
                         </p>
                       </div>
+
+                      {/* Slightly Overlapping Circular Glass Allies Cluster */}
                       <button
                         type="button"
-                        onClick={() => setShowProfileModal(true)}
-                        className="shrink-0 min-h-[34px] px-3.5 rounded-full bg-gradient-to-b from-slate-600/55 via-slate-900/90 to-black border border-zinc-300/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] text-[10px] font-black uppercase tracking-wider text-white hover:border-cyan-300/60 cursor-pointer whitespace-nowrap"
+                        onClick={() => {
+                          triggerHapticImpact('light');
+                          setShowAlliesModal(true);
+                        }}
+                        aria-label="Open Nebula Allies"
+                        className="flex items-center -space-x-2.5 shrink-0 cursor-pointer group"
                       >
-                        Dossier
+                        {allies.slice(0, 3).map((ally, idx) => (
+                          <div
+                            key={ally.id}
+                            style={{ zIndex: 10 - idx }}
+                            className={`w-7 h-7 rounded-full overflow-hidden border-2 bg-[#1A0B2E] shadow-md transition-transform group-hover:translate-x-0.5 ${
+                              ally.status === 'Online'
+                                ? 'border-emerald-400'
+                                : ally.status === 'In Duel'
+                                  ? 'border-rose-400'
+                                  : 'border-white/40'
+                            }`}
+                          >
+                            <img
+                              src={ally.avatarUrl}
+                              alt={ally.name}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover object-top"
+                            />
+                          </div>
+                        ))}
+                        <span className="ml-1.5 pl-1.5 text-[10px] font-bold text-cyan-200">
+                          +{allies.length}
+                        </span>
                       </button>
                     </div>
+                  </div>
 
-                    {/* Recessed Textured Gothic Arch Base */}
-                    <div
-                      className="mx-3 -mt-0.5 rounded-b-xl border-x border-b border-zinc-400/25 bg-[#080a0f]/92 px-2.5 py-2 shadow-[inset_0_4px_14px_rgba(0,0,0,0.9)]"
-                      style={{
-                        backgroundImage:
-                          'radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px)',
-                        backgroundSize: '8px 8px',
+                  {/* MASSIVE GLOWING GLASS / GEMSTONE MATCH & HUNT ACTION BUTTONS AT BOTTOM OF HOME */}
+                  <div className="relative z-10 w-full max-w-[380px] grid grid-cols-2 gap-2.5 shrink-0 pt-0.5">
+                    <motion.button
+                      type="button"
+                      whileHover={{ scale: 1.02, y: -2 }}
+                      whileTap={{ scale: 0.94 }}
+                      onClick={() => {
+                        triggerHapticImpact('medium');
+                        playSoundEffect('whoosh');
+                        onFindMatch();
                       }}
+                      data-testid="home-find-match-btn"
+                      style={{
+                        boxShadow:
+                          'inset 0 2px 10px rgba(165,243,252,0.75), inset 0 -4px 10px rgba(15,23,42,0.75), 0 12px 30px rgba(6,182,212,0.45)',
+                      }}
+                      className="relative overflow-hidden min-h-[46px] px-3 py-2 rounded-2xl bg-gradient-to-b from-cyan-400/95 via-blue-600/95 to-indigo-950 border border-cyan-200/75 font-crest text-xs sm:text-sm font-black uppercase tracking-[0.14em] text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      {(() => {
-                        const claimedCount = dailyScenarios.tasks.filter((t) => t.claimed).length;
-                        const awakenedCount = storyState.unlockedGiantStoryIds.length;
-                        return (
-                          <div className="grid grid-cols-3 gap-1.5 text-center">
-                            <button
-                              type="button"
-                              onClick={() => setShowAlliesModal(true)}
-                              aria-label="Open Nebula Allies"
-                              className="min-h-[32px] px-2 rounded-lg bg-black/55 hover:bg-white/10 border border-white/10 text-[10px] font-bold uppercase tracking-wider text-cyan-200 inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
-                            >
-                              <Users className="w-3 h-3 shrink-0" aria-hidden="true" />
-                              Allies · {allies.length}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setShowDailyModal(true)}
-                              aria-label="Open Daily Scenarios"
-                              className="min-h-[32px] px-2 rounded-lg bg-black/55 hover:bg-white/10 border border-white/10 text-[10px] font-bold uppercase tracking-wider text-white/85 inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap tabular-nums"
-                            >
-                              <CalendarCheck className="w-3 h-3 text-cyan-300 shrink-0" aria-hidden="true" />
-                              Daily {claimedCount}/{dailyScenarios.tasks.length}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setShowStoriesModal(true)}
-                              aria-label="Open Stories and Fables"
-                              className="min-h-[32px] px-2 rounded-lg bg-black/55 hover:bg-white/10 border border-white/10 text-[10px] font-bold uppercase tracking-wider text-amber-200 inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap tabular-nums"
-                            >
-                              <BookOpen className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
-                              Fables {awakenedCount}/{GIANT_STORIES.length}
-                            </button>
-                          </div>
-                        );
-                      })()}
-                    </div>
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/30 to-transparent"
+                      />
+                      <Swords className="relative z-10 w-4 h-4 text-cyan-100 shrink-0" aria-hidden="true" />
+                      <span className="relative z-10 truncate">
+                        {uiConfig.findMatchLabel || 'FIND MATCH'}
+                      </span>
+                    </motion.button>
+
+                    <motion.button
+                      type="button"
+                      whileHover={{ scale: 1.02, y: -2 }}
+                      whileTap={{ scale: 0.94 }}
+                      onClick={() => {
+                        triggerHapticImpact('medium');
+                        playSoundEffect('whoosh');
+                        onHuntMonster();
+                      }}
+                      data-testid="home-pvm-hunt-btn"
+                      style={{
+                        boxShadow:
+                          'inset 0 2px 10px rgba(253,164,175,0.7), inset 0 -4px 10px rgba(45,5,15,0.8), 0 12px 30px rgba(244,63,94,0.48)',
+                      }}
+                      className="relative overflow-hidden min-h-[46px] px-3 py-2 rounded-2xl bg-gradient-to-b from-rose-500/95 via-red-700/95 to-rose-950 border border-rose-200/75 font-crest text-xs sm:text-sm font-black uppercase tracking-[0.14em] text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent"
+                      />
+                      <Skull className="relative z-10 w-4 h-4 text-rose-100 shrink-0" aria-hidden="true" />
+                      <span className="relative z-10 truncate">
+                        {uiConfig.pvmHuntLabel || 'PVM HUNT'}
+                      </span>
+                    </motion.button>
                   </div>
                 </div>
 
-                {/* RIGHT COLUMN (DESKTOP): Gothic Steel Contender Inspection, Ascension, Nebula Allies, Dailies & Fables */}
+                {/* RIGHT COLUMN (DESKTOP): Deep Violet Glass Inspection, Ascension, Overlapping Allies, Dailies & Fables */}
                 <div className="hidden lg:flex flex-col gap-3 w-full max-w-[580px] mx-auto">
-                  {/* Primary Profile Snapshot: Gothic Steel Bezel + Glossy Dark Interior */}
-                  <div className="rounded-2xl bg-gradient-to-b from-slate-800/45 via-slate-950/75 to-[#06070b]/85 backdrop-blur-xl border border-zinc-400/25 border-t-zinc-200/35 p-4 shadow-[0_20px_50px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.12)]">
-                    <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/10">
+                  {/* Primary Profile Snapshot: Violet-Tinted Glass Panel */}
+                  <div className="rounded-2xl bg-[#1A0B2E]/80 backdrop-blur-xl border border-white/20 border-t-white/35 p-4 shadow-[0_20px_50px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.12)]">
+                    <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/15">
                       <div className="min-w-0">
                         <p className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-cyan-300">
                           {character.title || 'Star Stream Contender'}
@@ -984,22 +999,29 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           {character.name}
                         </h1>
                       </div>
-                      <button
+                      <motion.button
                         type="button"
-                        onClick={() => setShowProfileModal(true)}
-                        className="shrink-0 px-4 py-1.5 rounded-full bg-gradient-to-b from-slate-600/55 via-slate-900/90 to-black border border-zinc-300/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] text-[10px] font-black uppercase tracking-wider text-white hover:border-cyan-300/60 cursor-pointer whitespace-nowrap"
+                        whileTap={{ scale: 0.94 }}
+                        onClick={() => {
+                          triggerHapticImpact('light');
+                          setShowProfileModal(true);
+                        }}
+                        className="shrink-0 px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] text-[10px] font-black uppercase tracking-wider text-amber-200 hover:border-cyan-300/60 cursor-pointer whitespace-nowrap"
                       >
                         Full Dossier
-                      </button>
+                      </motion.button>
                     </div>
 
                     <div className="grid grid-cols-3 gap-2.5 pt-3 tabular-nums">
                       <button
                         type="button"
-                        onClick={() => setShowXpTooltip((prev) => !prev)}
-                        className="rounded-xl bg-slate-950/65 border border-white/10 hover:border-cyan-400/50 p-2.5 text-left transition-colors cursor-pointer"
+                        onClick={() => {
+                          triggerHapticImpact('light');
+                          setShowXpTooltip((prev) => !prev);
+                        }}
+                        className="rounded-xl bg-black/35 border border-white/15 hover:border-cyan-400/50 p-2.5 text-left transition-colors cursor-pointer"
                       >
-                        <span className="block font-mono text-[9px] font-bold uppercase tracking-wider text-white/55">
+                        <span className="block font-mono text-[9px] font-bold uppercase tracking-wider text-white/60">
                           Player Level
                         </span>
                         <span className="block mt-0.5 font-crest text-xl font-black italic text-white">
@@ -1012,48 +1034,51 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => setShowLedgerModal(true)}
-                        className="rounded-xl bg-slate-950/65 border border-white/10 hover:border-amber-400/50 p-2.5 text-left transition-colors cursor-pointer"
+                        onClick={() => {
+                          triggerHapticImpact('light');
+                          setShowLedgerModal(true);
+                        }}
+                        className="rounded-xl bg-black/35 border border-white/15 hover:border-amber-400/50 p-2.5 text-left transition-colors cursor-pointer"
                       >
-                        <span className="block font-mono text-[9px] font-bold uppercase tracking-wider text-white/55">
+                        <span className="block font-mono text-[9px] font-bold uppercase tracking-wider text-white/60">
                           Vault Coins
                         </span>
                         <span className="block mt-0.5 font-crest text-xl font-black italic text-amber-300 truncate">
                           {coins.toLocaleString()}
                         </span>
-                        <span className="block text-[10px] font-mono text-white/55">
+                        <span className="block text-[10px] font-mono text-white/60">
                           View Ledger
                         </span>
                       </button>
 
-                      <div className="rounded-xl bg-slate-950/65 border border-white/10 p-2.5 text-left">
-                        <span className="block font-mono text-[9px] font-bold uppercase tracking-wider text-white/55">
+                      <div className="rounded-xl bg-black/35 border border-white/15 p-2.5 text-left">
+                        <span className="block font-mono text-[9px] font-bold uppercase tracking-wider text-white/60">
                           Win Rate
                         </span>
                         <span className="block mt-0.5 font-crest text-xl font-black italic text-emerald-300">
                           {winRate}%
                         </span>
-                        <span className="block text-[10px] font-mono text-white/55">
+                        <span className="block text-[10px] font-mono text-white/60">
                           {wins}W · {losses}L
                         </span>
                       </div>
                     </div>
 
                     {/* 4 Core Psychological Combat Summary */}
-                    <div className="mt-3 pt-3 border-t border-white/10 grid grid-cols-4 gap-2 text-center tabular-nums">
-                      <div className="rounded-lg bg-black/45 border border-rose-500/30 py-1.5 px-1">
+                    <div className="mt-3 pt-3 border-t border-white/15 grid grid-cols-4 gap-2 text-center tabular-nums">
+                      <div className="rounded-lg bg-black/40 border border-rose-500/35 py-1.5 px-1">
                         <span className="block font-mono text-[9px] font-bold text-rose-300">PWR</span>
                         <span className="font-crest text-base font-black text-white">{character.stats.pwr}</span>
                       </div>
-                      <div className="rounded-lg bg-black/45 border border-sky-500/30 py-1.5 px-1">
+                      <div className="rounded-lg bg-black/40 border border-sky-500/35 py-1.5 px-1">
                         <span className="block font-mono text-[9px] font-bold text-sky-300">SHD</span>
                         <span className="font-crest text-base font-black text-white">{character.stats.shd}</span>
                       </div>
-                      <div className="rounded-lg bg-black/45 border border-violet-500/30 py-1.5 px-1">
+                      <div className="rounded-lg bg-black/40 border border-violet-500/35 py-1.5 px-1">
                         <span className="block font-mono text-[9px] font-bold text-violet-300">GUI</span>
                         <span className="font-crest text-base font-black text-white">{character.stats.gui}</span>
                       </div>
-                      <div className="rounded-lg bg-black/45 border border-emerald-500/30 py-1.5 px-1">
+                      <div className="rounded-lg bg-black/40 border border-emerald-500/35 py-1.5 px-1">
                         <span className="block font-mono text-[9px] font-bold text-emerald-300">WIL</span>
                         <span className="font-crest text-base font-black text-white">{combatPreview.maxWil}</span>
                       </div>
@@ -1067,69 +1092,74 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     coins={coins}
                   />
 
-                  {/* Nebula Allies Gothic Glass Roster */}
+                  {/* Nebula Allies: Overlapping Floating Circular Glass Avatars Bar */}
                   <section
                     aria-label="Nebula Allies"
-                    className="rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-zinc-400/20 border-t border-t-zinc-200/25 shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-3.5"
+                    className="rounded-2xl bg-[#1A0B2E]/80 backdrop-blur-xl border border-white/20 border-t-white/30 shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-3.5"
                   >
-                    <div className="flex items-center justify-between gap-2 mb-2.5">
-                      <div>
-                        <h2 className="font-mono text-[10px] font-black uppercase tracking-[0.2em] text-cyan-200">
-                          Nebula Allies
-                        </h2>
-                        <p className="text-[11px] text-white/55">
-                          Sworn Star Stream pact companions
-                        </p>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHapticImpact('light');
+                            setShowAlliesModal(true);
+                          }}
+                          aria-label="Inspect Nebula Allies"
+                          className="flex items-center -space-x-3 shrink-0 cursor-pointer group"
+                        >
+                          {allies.slice(0, 4).map((ally, idx) => (
+                            <div
+                              key={ally.id}
+                              style={{ zIndex: 10 - idx }}
+                              className={`w-11 h-11 rounded-full overflow-hidden border-2 bg-[#1A0B2E]/90 backdrop-blur-md shadow-[0_6px_16px_rgba(0,0,0,0.65)] transition-transform group-hover:translate-x-1 ${
+                                ally.status === 'Online'
+                                  ? 'border-emerald-400'
+                                  : ally.status === 'In Duel'
+                                    ? 'border-rose-400'
+                                    : ally.status === 'Invited'
+                                      ? 'border-amber-300'
+                                      : 'border-white/40'
+                              }`}
+                            >
+                              <img
+                                src={ally.avatarUrl}
+                                alt={ally.name}
+                                loading="lazy"
+                                decoding="async"
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover object-top"
+                              />
+                            </div>
+                          ))}
+                        </button>
+
+                        <div className="min-w-0">
+                          <h2 className="font-crest text-xs font-black uppercase tracking-[0.18em] text-cyan-200">
+                            Nebula Allies ({allies.length})
+                          </h2>
+                          <p className="text-[11px] text-white/65 truncate">
+                            {allies.filter((a) => a.status === 'Online').length} Online · Tap avatars to inspect pact
+                          </p>
+                        </div>
                       </div>
-                      <button
+
+                      <motion.button
                         type="button"
-                        onClick={() => setShowInviteModal(true)}
-                        className="px-2.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 border-t-white/25 text-[10px] font-bold uppercase tracking-wider text-white inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                        whileTap={{ scale: 0.94 }}
+                        onClick={() => {
+                          triggerHapticImpact('light');
+                          setShowInviteModal(true);
+                        }}
+                        className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-[10px] font-bold uppercase tracking-wider text-white inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                       >
                         <UserPlus className="w-3 h-3 text-cyan-300" aria-hidden="true" />
                         Invite
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      {allies.slice(0, 4).map((ally) => (
-                        <div
-                          key={ally.id}
-                          className="rounded-xl bg-black/45 border border-white/10 p-2 flex items-center gap-2 min-w-0"
-                        >
-                          <div className="w-9 h-9 rounded-full overflow-hidden border border-white/30 bg-slate-900 shrink-0">
-                            <img
-                              src={ally.avatarUrl}
-                              alt={ally.name}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover object-top"
-                            />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-[11px] font-bold text-white truncate">
-                              {ally.name}
-                            </p>
-                            <p
-                              className={`text-[9px] font-mono font-bold truncate ${
-                                ally.status === 'Online'
-                                  ? 'text-emerald-300'
-                                  : ally.status === 'In Duel'
-                                    ? 'text-rose-300'
-                                    : ally.status === 'Invited'
-                                      ? 'text-amber-300'
-                                      : 'text-white/45'
-                              }`}
-                            >
-                              {ally.status}
-                            </p>
-                          </div>
-                        </div>
-                      ))}
+                      </motion.button>
                     </div>
                   </section>
 
-                  {/* Quiet Archive Triggers: Daily Scenarios & Stories/Fables */}
+                  {/* Archive Triggers: Daily Scenarios & Stories/Fables */}
                   <div className="grid grid-cols-2 gap-2.5">
                     {(() => {
                       const claimedCount = dailyScenarios.tasks.filter((t) => t.claimed).length;
@@ -1139,17 +1169,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       return (
                         <button
                           type="button"
-                          onClick={() => setShowDailyModal(true)}
+                          onClick={() => {
+                            triggerHapticImpact('light');
+                            setShowDailyModal(true);
+                          }}
                           aria-label="Open Daily Scenarios"
-                          className="rounded-2xl bg-slate-950/65 backdrop-blur-xl hover:bg-slate-900/75 border border-cyan-400/25 border-t border-t-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] px-3 py-2.5 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                          className="rounded-2xl bg-[#1A0B2E]/80 backdrop-blur-xl hover:bg-[#251042]/85 border border-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] px-3.5 py-2.5 flex items-center justify-between gap-2 transition-colors cursor-pointer"
                         >
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex items-center gap-2.5 min-w-0">
                             <CalendarCheck className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
                             <div className="text-left min-w-0">
-                              <span className="block font-mono text-[10px] font-black uppercase tracking-wider text-cyan-200 truncate">
+                              <span className="block font-crest text-[11px] font-black uppercase tracking-wider text-cyan-200 truncate">
                                 Dailies · {claimedCount}/{dailyScenarios.tasks.length}
                               </span>
-                              <span className="block text-[10px] text-white/60 truncate">
+                              <span className="block text-[10px] text-white/65 truncate">
                                 {readyCount > 0 ? `${readyCount} Claimable` : 'Missions'}
                               </span>
                             </div>
@@ -1168,17 +1201,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       return (
                         <button
                           type="button"
-                          onClick={() => setShowStoriesModal(true)}
+                          onClick={() => {
+                            triggerHapticImpact('light');
+                            setShowStoriesModal(true);
+                          }}
                           aria-label="Open Stories and Fables"
-                          className="rounded-2xl bg-slate-950/65 backdrop-blur-xl hover:bg-slate-900/75 border border-amber-400/25 border-t border-t-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] px-3 py-2.5 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                          className="rounded-2xl bg-[#1A0B2E]/80 backdrop-blur-xl hover:bg-[#251042]/85 border border-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] px-3.5 py-2.5 flex items-center justify-between gap-2 transition-colors cursor-pointer"
                         >
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex items-center gap-2.5 min-w-0">
                             <BookOpen className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
                             <div className="text-left min-w-0">
-                              <span className="block font-mono text-[10px] font-black uppercase tracking-wider text-amber-200 truncate">
+                              <span className="block font-crest text-[11px] font-black uppercase tracking-wider text-amber-200 truncate">
                                 Fables · {awakenedCount}/{GIANT_STORIES.length}
                               </span>
-                              <span className="block text-[10px] text-white/60 truncate tabular-nums">
+                              <span className="block text-[10px] text-white/65 truncate tabular-nums">
                                 {readyFables > 0
                                   ? `${readyFables} Ready to Forge`
                                   : `${totalFragments} Fragments`}
@@ -1194,150 +1230,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
             )}
 
             {/* ===================================================================== */}
-            {/* 2. BATTLE TAB (Full-Screen Battle Hub Layer + Glowing Portals)        */}
+            {/* 2. BATTLE TAB (Full-Screen Dimensional Portal Hub)                    */}
             {/* ===================================================================== */}
             {activeTab === 'battle' && (
-              <motion.section
-                key="tab-battle"
-                aria-label="Battle Layer Hub"
-                initial={{ opacity: 0, scale: 1.04 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.97 }}
-                transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-                className="relative flex-1 min-h-0 rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] overflow-y-auto no-scrollbar p-3.5 sm:p-6 flex flex-col justify-between gap-4"
-              >
-                {/* Deep Abyssal Battle Lighting & Runic Grid */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 opacity-65"
-                  style={{
-                    backgroundImage:
-                      'radial-gradient(circle at 22% 28%, rgba(37,99,235,0.24), transparent 50%), radial-gradient(circle at 78% 72%, rgba(225,29,72,0.24), transparent 50%), linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px)',
-                    backgroundSize: '100% 100%, 100% 100%, 32px 32px, 32px 32px',
-                  }}
-                />
-
-                {/* Battle Hub Header */}
-                <div className="relative z-10 text-center space-y-1 shrink-0 pt-1">
-                  <p className="font-mono text-[10px] font-black uppercase tracking-[0.26em] text-cyan-300">
-                    Star Stream Combat Sanctum
-                  </p>
-                  <h1 className="font-crest text-2xl sm:text-4xl font-black uppercase tracking-[0.08em] text-white">
-                    Choose Your Dimensional Portal
-                  </h1>
-                  <p className="text-xs text-white/65 max-w-md mx-auto">
-                    Armed with {activeDeckIds.length} Skill Cards and{' '}
-                    {stigmaState.equippedStigmaIds.length}/{MAX_EQUIPPED_STIGMAS} Constellation Stigmas.
-                  </p>
-                </div>
-
-                {/* Two Massive Glowing Gemstone Portals */}
-                <div className="relative z-10 flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch py-1">
-                  {/* PORTAL 1: FIND MATCH (Royal-Blue Beveled Gemstone with Inner Cyan Luminescence) */}
-                  <motion.button
-                    type="button"
-                    whileHover={{ scale: 1.015, y: -3 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={onFindMatch}
-                    data-testid="battle-portal-pvp"
-                    className="group relative rounded-3xl bg-slate-950/65 backdrop-blur-xl border border-cyan-400/35 border-t border-t-cyan-200/45 hover:border-cyan-300/75 shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-5 sm:p-7 flex flex-col items-center justify-between text-center overflow-hidden cursor-pointer transition-colors min-h-[210px] md:min-h-[340px]"
-                  >
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-56 h-56 sm:w-72 sm:h-72 rounded-full bg-gradient-to-tr from-blue-600/30 via-cyan-400/20 to-transparent blur-2xl group-hover:scale-110 transition-transform duration-500"
-                    />
-                    <motion.div
-                      aria-hidden="true"
-                      animate={{ rotate: 360 }}
-                      transition={{ duration: 18, repeat: Infinity, ease: 'linear' }}
-                      className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 sm:w-64 sm:h-64 rounded-full border border-dashed border-cyan-300/35"
-                    />
-
-                    <div className="relative z-10 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-b from-blue-400 via-blue-600 to-indigo-900 border border-cyan-200/70 shadow-[inset_0_2px_10px_rgba(103,232,249,0.75),0_0_32px_rgba(37,99,235,0.75)] flex items-center justify-center">
-                      <Swords className="w-7 h-7 sm:w-8 sm:h-8 text-white drop-shadow-[0_2px_8px_rgba(165,243,252,0.8)]" aria-hidden="true" />
-                    </div>
-
-                    <div className="relative z-10 space-y-2 my-3">
-                      <span className="block font-mono text-[10px] font-black uppercase tracking-[0.22em] text-cyan-300">
-                        PVP Arena · Ranked Contender Duel
-                      </span>
-                      <h2 className="font-crest text-3xl sm:text-4xl font-black italic uppercase tracking-wider text-white drop-shadow-[0_4px_16px_rgba(34,211,238,0.55)]">
-                        {uiConfig.findMatchLabel || 'FIND MATCH'}
-                      </h2>
-                      <p className="text-xs sm:text-sm font-semibold text-blue-100/90 max-w-[260px] mx-auto">
-                        Duel Incarnations. High Risk, High Reward.
-                      </p>
-                    </div>
-
-                    {/* Glossy Royal-Blue Beveled Gemstone CTA with Inner Cyan Luminescence */}
-                    <div
-                      style={{
-                        boxShadow:
-                          'inset 0 2px 12px rgba(103, 232, 249, 0.7), inset 0 -4px 10px rgba(15, 23, 42, 0.75), 0 12px 28px rgba(29, 78, 216, 0.6)',
-                      }}
-                      className="relative z-10 w-full py-3 px-4 rounded-xl bg-gradient-to-b from-blue-500 via-blue-700 to-indigo-950 group-hover:from-blue-400 group-hover:via-blue-600 group-hover:to-indigo-900 border border-cyan-300/50 border-t-cyan-100/80 font-crest text-sm font-black uppercase tracking-[0.2em] text-white overflow-hidden"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/30 to-transparent"
-                      />
-                      <span className="relative z-10">FIND MATCH</span>
-                    </div>
-                  </motion.button>
-
-                  {/* PORTAL 2: PVM HUNT (Deep Crimson-Burgundy Beveled Gemstone with Inner Ruby Glow) */}
-                  <motion.button
-                    type="button"
-                    whileHover={{ scale: 1.015, y: -3 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={onHuntMonster}
-                    data-testid="battle-portal-pvm"
-                    className="group relative rounded-3xl bg-slate-950/65 backdrop-blur-xl border border-rose-500/40 border-t border-t-rose-200/45 hover:border-rose-400/80 shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-5 sm:p-7 flex flex-col items-center justify-between text-center overflow-hidden cursor-pointer transition-colors min-h-[210px] md:min-h-[340px]"
-                  >
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-56 h-56 sm:w-72 sm:h-72 rounded-full bg-gradient-to-tr from-rose-700/35 via-red-600/25 to-transparent blur-2xl group-hover:scale-110 transition-transform duration-500"
-                    />
-                    <motion.div
-                      aria-hidden="true"
-                      animate={{ rotate: -360 }}
-                      transition={{ duration: 20, repeat: Infinity, ease: 'linear' }}
-                      className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 sm:w-64 sm:h-64 rounded-full border border-dashed border-rose-400/35"
-                    />
-
-                    <div className="relative z-10 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-b from-rose-500 via-red-800 to-rose-950 border border-rose-200/70 shadow-[inset_0_2px_10px_rgba(253,164,175,0.7),0_0_32px_rgba(225,29,72,0.75)] flex items-center justify-center">
-                      <Skull className="w-7 h-7 sm:w-8 sm:h-8 text-white drop-shadow-[0_2px_8px_rgba(253,164,175,0.8)]" aria-hidden="true" />
-                    </div>
-
-                    <div className="relative z-10 space-y-2 my-3">
-                      <span className="block font-mono text-[10px] font-black uppercase tracking-[0.22em] text-rose-300">
-                        Bad Omen Expeditions · {pvmVictories} Slain
-                      </span>
-                      <h2 className="font-crest text-3xl sm:text-4xl font-black italic uppercase tracking-wider text-white drop-shadow-[0_4px_16px_rgba(244,63,94,0.65)]">
-                        {uiConfig.pvmHuntLabel || 'PVM HUNT'}
-                      </h2>
-                      <p className="text-xs sm:text-sm font-semibold text-rose-100/90 max-w-[260px] mx-auto">
-                        Hunt Monsters. Safe, but slow.
-                      </p>
-                    </div>
-
-                    {/* Deep Crimson-Burgundy Beveled Gemstone CTA with Inner Ruby Glow */}
-                    <div
-                      style={{
-                        boxShadow:
-                          'inset 0 2px 12px rgba(251, 113, 133, 0.72), inset 0 -4px 10px rgba(45, 5, 15, 0.8), 0 12px 28px rgba(159, 18, 57, 0.65)',
-                      }}
-                      className="relative z-10 w-full py-3 px-4 rounded-xl bg-gradient-to-b from-rose-600 via-red-800 to-rose-950 group-hover:from-rose-500 group-hover:via-red-700 group-hover:to-rose-900 border border-rose-300/50 border-t-rose-100/80 font-crest text-sm font-black uppercase tracking-[0.2em] text-white overflow-hidden"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent"
-                      />
-                      <span className="relative z-10">PVM HUNT</span>
-                    </div>
-                  </motion.button>
-                </div>
-              </motion.section>
+              <DimensionalPortalHub
+                activeDeckCount={activeDeckIds.length}
+                equippedStigmasCount={stigmaState.equippedStigmaIds.length}
+                maxEquippedStigmas={MAX_EQUIPPED_STIGMAS}
+                pvmVictories={pvmVictories}
+                findMatchLabel={uiConfig.findMatchLabel}
+                pvmHuntLabel={uiConfig.pvmHuntLabel}
+                onSelectPvP={onFindMatch}
+                onSelectPvM={onHuntMonster}
+              />
             )}
 
             {/* ===================================================================== */}
@@ -1358,7 +1263,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <div
                     role="tablist"
                     aria-label="Deck Sub-Tabs"
-                    className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 shadow-[0_12px_30px_rgba(0,0,0,0.65)] w-full max-w-[380px]"
+                    className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#1A0B2E]/80 backdrop-blur-xl border border-white/20 border-t border-t-white/30 shadow-[0_20px_50px_rgba(0,0,0,0.75)] w-full max-w-[380px]"
                   >
                     {(
                       [
@@ -1411,7 +1316,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
                 {/* Sub-Tab Animated Content */}
                 <div className="flex-1 min-h-0 flex flex-col">
-                  <AnimatePresence mode="wait">
                     {deckSubTab === 'cards' ? (
                       <motion.div
                         key="deck-sub-cards"
@@ -1421,28 +1325,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         transition={{ duration: 0.16 }}
                         className="flex-1 min-h-0 flex flex-col"
                       >
-                        <Suspense
-                          fallback={
-                            <div className="flex-1 rounded-2xl bg-zinc-950/90 border border-white/10 animate-pulse" />
-                          }
-                        >
-                          <DeckVault
-                            embedded
-                            inventoryCards={inventoryCards}
-                            activeDeckIds={activeDeckIds}
-                            customCategories={customCategories}
-                            recentGifts={recentGifts}
-                            storyState={storyState}
-                            coins={coins}
-                            engineConfig={engineConfig}
-                            allies={allies.map((a) => ({ id: a.id, name: a.name }))}
-                            onToggleDeckCard={onToggleDeckCard}
-                            onUpgradeSkillCard={onUpgradeSkillCard}
-                            onSellCardToMarket={onSellCardToMarket}
-                            onGiftCardToAlly={onGiftCardToAlly}
-                            onHuntMonster={onHuntMonster}
-                          />
-                        </Suspense>
+                        <DeckVault
+                          embedded
+                          inventoryCards={inventoryCards}
+                          activeDeckIds={activeDeckIds}
+                          customCategories={customCategories}
+                          recentGifts={recentGifts}
+                          storyState={storyState}
+                          coins={coins}
+                          engineConfig={engineConfig}
+                          allies={allies.map((a) => ({ id: a.id, name: a.name }))}
+                          onToggleDeckCard={onToggleDeckCard}
+                          onUpgradeSkillCard={onUpgradeSkillCard}
+                          onSellCardToMarket={onSellCardToMarket}
+                          onGiftCardToAlly={onGiftCardToAlly}
+                          onHuntMonster={onHuntMonster}
+                        />
                       </motion.div>
                     ) : (
                       <motion.div
@@ -1453,20 +1351,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         transition={{ duration: 0.16 }}
                         className="flex-1 min-h-0 flex flex-col"
                       >
-                        <Suspense
-                          fallback={
-                            <div className="flex-1 rounded-2xl bg-zinc-950/90 border border-white/10 animate-pulse" />
-                          }
-                        >
-                          <StigmaSanctuaryModal
-                            embedded
-                            stigmaState={stigmaState}
-                            onToggleEquip={onToggleEquipStigma}
-                          />
-                        </Suspense>
+                        <StigmaSanctuaryModal
+                          embedded
+                          stigmaState={stigmaState}
+                          onToggleEquip={onToggleEquipStigma}
+                        />
                       </motion.div>
                     )}
-                  </AnimatePresence>
                 </div>
               </motion.section>
             )}
@@ -1489,7 +1380,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <div
                     role="tablist"
                     aria-label="Market Sections"
-                    className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 shadow-[0_12px_30px_rgba(0,0,0,0.65)] w-full max-w-[380px]"
+                    className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#1A0B2E]/80 backdrop-blur-xl border border-white/20 border-t border-t-white/30 shadow-[0_20px_50px_rgba(0,0,0,0.75)] w-full max-w-[380px]"
                   >
                     {(
                       [
@@ -1519,7 +1410,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                               className="absolute inset-0 rounded-xl bg-amber-300 shadow-md"
                             />
                           )}
-                          <span className="relative z-10">{label}</span>
+                          <span
+                            className={`relative z-10 ${
+                              active ? 'text-slate-950' : 'text-white/85'
+                            }`}
+                          >
+                            {label}
+                          </span>
                         </button>
                       );
                     })}
@@ -1532,7 +1429,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
                 {/* Market Sub-Tab Views */}
                 <div className="flex-1 min-h-0 flex flex-col">
-                  <AnimatePresence mode="wait">
                     {marketSubTab === 'store' ? (
                       <motion.div
                         key="market-sub-store"
@@ -1583,44 +1479,32 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           }
                         >
                           {(marketFilter === 'all' || marketFilter === 'packs') && (
-                            <Suspense
-                              fallback={
-                                <div className="h-64 rounded-3xl bg-zinc-950/90 border border-white/10 animate-pulse" />
-                              }
-                            >
-                              <PackOpening
-                                onRipPack={onOpenPack}
-                                onInspectCard={handleInspectPackCard}
-                              />
-                            </Suspense>
+                            <PackOpening
+                              onRipPack={onOpenPack}
+                              onInspectCard={handleInspectPackCard}
+                            />
                           )}
 
                           {(marketFilter === 'all' ||
                             marketFilter === 'characters' ||
                             marketFilter === 'custom') && (
-                            <Suspense
-                              fallback={
-                                <div className="h-48 rounded-2xl bg-zinc-950/90 border border-white/10 animate-pulse" />
+                            <CharacterStoreSection
+                              coins={coins}
+                              ownedIds={ownedCharacterIds}
+                              customCharacters={customCharacters}
+                              progressByCharacter={progressByCharacter}
+                              activeCharacterId={character.id}
+                              customStatPool={engineConfig.customStatPool}
+                              showCatalog={
+                                marketFilter === 'all' || marketFilter === 'characters'
                               }
-                            >
-                              <CharacterStoreSection
-                                coins={coins}
-                                ownedIds={ownedCharacterIds}
-                                customCharacters={customCharacters}
-                                progressByCharacter={progressByCharacter}
-                                activeCharacterId={character.id}
-                                customStatPool={engineConfig.customStatPool}
-                                showCatalog={
-                                  marketFilter === 'all' || marketFilter === 'characters'
-                                }
-                                showCustomForge={
-                                  marketFilter === 'all' || marketFilter === 'custom'
-                                }
-                                onPurchaseCharacter={onPurchaseCharacter}
-                                onEquipCharacter={onEquipCharacter}
-                                onCreateCustomCharacter={onCreateCustomCharacter}
-                              />
-                            </Suspense>
+                              showCustomForge={
+                                marketFilter === 'all' || marketFilter === 'custom'
+                              }
+                              onPurchaseCharacter={onPurchaseCharacter}
+                              onEquipCharacter={onEquipCharacter}
+                              onCreateCustomCharacter={onCreateCustomCharacter}
+                            />
                           )}
                         </div>
                       </motion.div>
@@ -1633,39 +1517,31 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         transition={{ duration: 0.16 }}
                         className="flex-1 min-h-0 flex flex-col"
                       >
-                        <Suspense
-                          fallback={
-                            <div className="flex-1 rounded-2xl bg-zinc-950/90 border border-white/10 animate-pulse" />
-                          }
-                        >
-                          <ExchangeSection
-                            coins={coins}
-                            marketFeeRate={engineConfig.marketFeeRate}
-                            inventoryCards={inventoryCards}
-                            marketListings={marketListings}
-                            recentGifts={recentGifts}
-                            isLoadingListings={isLoadingListings}
-                            buyingListingId={buyingListingId}
-                            marketNotice={marketNotice}
-                            allyNames={allies.map((a) => a.name)}
-                            onBack={() => setMarketSubTab('store')}
-                            onRefreshListings={onRefreshListings}
-                            onBuyListing={onBuyListing}
-                            onNegotiateListing={onNegotiateListing}
-                            onAcceptIncomingOffer={onAcceptIncomingOffer}
-                            onDeclineIncomingOffer={onDeclineIncomingOffer}
-                            onCancelPlayerListing={onCancelPlayerListing}
-                            onSellCardToMarket={onSellCardToMarket}
-                            onGiftCardToAlly={onGiftCardToAlly}
-                          />
-                        </Suspense>
+                        <ExchangeSection
+                          coins={coins}
+                          marketFeeRate={engineConfig.marketFeeRate}
+                          inventoryCards={inventoryCards}
+                          marketListings={marketListings}
+                          recentGifts={recentGifts}
+                          isLoadingListings={isLoadingListings}
+                          buyingListingId={buyingListingId}
+                          marketNotice={marketNotice}
+                          allyNames={allies.map((a) => a.name)}
+                          onBack={() => setMarketSubTab('store')}
+                          onRefreshListings={onRefreshListings}
+                          onBuyListing={onBuyListing}
+                          onNegotiateListing={onNegotiateListing}
+                          onAcceptIncomingOffer={onAcceptIncomingOffer}
+                          onDeclineIncomingOffer={onDeclineIncomingOffer}
+                          onCancelPlayerListing={onCancelPlayerListing}
+                          onSellCardToMarket={onSellCardToMarket}
+                          onGiftCardToAlly={onGiftCardToAlly}
+                        />
                       </motion.div>
                     )}
-                  </AnimatePresence>
                 </div>
               </motion.section>
             )}
-          </AnimatePresence>
         </main>
 
         {/* ORNATE 4-TAB BOTTOM NAVIGATION DOCK (CASTLE, SWORDS, CARDS, CHEST) */}
@@ -1673,7 +1549,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <nav
             aria-label="Primary Navigation"
             data-testid="gothic-bottom-dock"
-            className="gpu-accelerated w-full max-w-[440px] bg-gradient-to-b from-slate-800/45 via-[#090b10]/95 to-black backdrop-blur-xl border border-zinc-400/20 border-t-zinc-200/35 shadow-[0_-10px_32px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.16)] rounded-2xl px-2 py-1"
+            className="gpu-accelerated w-full max-w-[440px] bg-[#1A0B2E]/85 backdrop-blur-xl border border-white/20 border-t-white/35 shadow-[0_-12px_40px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.16)] rounded-2xl px-2 py-1"
           >
             <ul className="grid grid-cols-4 gap-1.5">
               {(
@@ -1752,42 +1628,38 @@ export const Dashboard: React.FC<DashboardProps> = ({
         {/* MODAL 1: PLAYER FULL PROFILE & WEEKLY BIOGRAPHY */}
         <AnimatePresence>
           {showProfileModal && (
-            <Suspense fallback={null}>
-              <PlayerProfile
-                username={username}
-                character={character}
-                wins={wins}
-                losses={losses}
-                winRate={winRate}
-                xp={xp}
-                xpPerLevel={xpPerLevel}
-                pvmVictories={pvmVictories}
-                activeUnspentStatPoints={activeUnspentStatPoints}
-                alignment={alignment}
-                weeklyBiography={weeklyBiography}
-                storyState={storyState}
-                onOpenStories={() => setShowStoriesModal(true)}
-                onRefreshBiography={onRefreshBiography}
-                onOpenStatUpgrade={() => {
-                  setShowProfileModal(false);
-                  setShowCardZoom(true);
-                }}
-                onClose={() => setShowProfileModal(false)}
-              />
-            </Suspense>
+            <PlayerProfile
+              username={username}
+              character={character}
+              wins={wins}
+              losses={losses}
+              winRate={winRate}
+              xp={xp}
+              xpPerLevel={xpPerLevel}
+              pvmVictories={pvmVictories}
+              activeUnspentStatPoints={activeUnspentStatPoints}
+              alignment={alignment}
+              weeklyBiography={weeklyBiography}
+              storyState={storyState}
+              onOpenStories={() => setShowStoriesModal(true)}
+              onRefreshBiography={onRefreshBiography}
+              onOpenStatUpgrade={() => {
+                setShowProfileModal(false);
+                setShowCardZoom(true);
+              }}
+              onClose={() => setShowProfileModal(false)}
+            />
           )}
         </AnimatePresence>
 
         {/* MODAL 1C: STORIES & FABLES ARCHIVE */}
         <AnimatePresence>
           {showStoriesModal && (
-            <Suspense fallback={null}>
-              <StoriesModal
-                storyState={storyState}
-                onForgeGiantStory={onForgeGiantStory}
-                onClose={() => setShowStoriesModal(false)}
-              />
-            </Suspense>
+            <StoriesModal
+              storyState={storyState}
+              onForgeGiantStory={onForgeGiantStory}
+              onClose={() => setShowStoriesModal(false)}
+            />
           )}
         </AnimatePresence>
 
@@ -1810,7 +1682,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 exit={{ scale: 0.92, opacity: 0, y: 10 }}
                 transition={{ type: 'spring', stiffness: 360, damping: 26 }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-[366px] rounded-3xl bg-slate-950/95 border border-cyan-400/45 p-4 text-white shadow-[0_24px_60px_rgba(0,0,0,0.95),0_0_32px_rgba(34,211,238,0.2)]"
+                className="w-full max-w-[366px] rounded-3xl bg-[#1A0B2E]/90 backdrop-blur-xl border border-white/20 p-4 text-white shadow-[0_20px_50px_rgba(0,0,0,0.9),0_0_32px_rgba(34,211,238,0.2)]"
               >
                 <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/15">
                   <button
@@ -1921,7 +1793,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 exit={{ scale: 0.9, opacity: 0, y: 12 }}
                 transition={{ type: 'spring', stiffness: 360, damping: 26 }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-[356px] rounded-3xl bg-zinc-950/95 border border-white/25 p-5 text-white shadow-[0_24px_60px_rgba(0,0,0,0.95)]"
+                className="w-full max-w-[356px] rounded-3xl bg-[#1A0B2E]/90 backdrop-blur-xl border border-white/20 p-5 text-white shadow-[0_20px_50px_rgba(0,0,0,0.9)]"
               >
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <button
@@ -2016,7 +1888,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </div>
 
                 {/* Full Lore, Owned Switcher & All 6 Stats Panel */}
-                <div className="mt-4 w-full rounded-2xl bg-zinc-950/95 border border-white/20 p-4 text-left">
+                <div className="mt-4 w-full rounded-2xl bg-[#1A0B2E]/90 backdrop-blur-xl border border-white/20 p-4 text-left shadow-[0_20px_50px_rgba(0,0,0,0.9)]">
                   <div className="flex items-baseline justify-between gap-2 mb-1">
                     <h3 className="font-crest text-lg font-extrabold uppercase tracking-wider text-white">
                       {character.name}
@@ -2150,7 +2022,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 exit={{ scale: 0.92, opacity: 0, y: 12 }}
                 transition={{ type: 'spring', stiffness: 360, damping: 26 }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-[360px] rounded-3xl bg-slate-950/90 backdrop-blur-xl border border-zinc-400/25 border-t-zinc-200/40 p-4 text-white shadow-[0_24px_60px_rgba(0,0,0,0.95)]"
+                className="w-full max-w-[360px] rounded-3xl bg-[#1A0B2E]/90 backdrop-blur-xl border border-white/20 border-t-white/35 p-4 text-white shadow-[0_20px_50px_rgba(0,0,0,0.9)]"
               >
                 <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-white/10">
                   <div>
@@ -2241,7 +2113,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 exit={{ scale: 0.9, opacity: 0, y: 12 }}
                 transition={{ type: 'spring', stiffness: 360, damping: 26 }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-[348px] rounded-3xl bg-zinc-950/95 border border-white/25 p-5 text-white shadow-[0_24px_60px_rgba(0,0,0,0.95)]"
+                className="w-full max-w-[348px] rounded-3xl bg-[#1A0B2E]/90 backdrop-blur-xl border border-white/20 p-5 text-white shadow-[0_24px_60px_rgba(0,0,0,0.95)]"
               >
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <div className="flex items-center gap-2">
@@ -2315,7 +2187,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 exit={{ scale: 0.9, opacity: 0, y: 14 }}
                 transition={{ type: 'spring', stiffness: 340, damping: 26 }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-[356px] max-h-[92vh] overflow-y-auto no-scrollbar rounded-3xl bg-zinc-950/95 border border-white/30 p-5 text-white shadow-[0_28px_70px_rgba(0,0,0,0.95)] flex flex-col items-center"
+                className="w-full max-w-[356px] max-h-[92vh] overflow-y-auto no-scrollbar rounded-3xl bg-[#1A0B2E]/90 backdrop-blur-xl border border-white/20 p-5 text-white shadow-[0_28px_70px_rgba(0,0,0,0.95)] flex flex-col items-center"
               >
                 <div className="w-full flex items-center justify-between gap-2 mb-3">
                   <button
@@ -2340,9 +2212,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
                 {/* Enlarged Two-Sided 3D Card Art */}
                 <div className="scale-105 mt-2 mb-4 flex flex-col items-center">
-                  <Suspense fallback={<div className="w-[156px] h-[220px] rounded-2xl bg-zinc-900 border border-white/15 animate-pulse" />}>
-                    <SkillCard3D skill={selectedDeckCard} isRevealed showControls />
-                  </Suspense>
+                  <SkillCard3D skill={selectedDeckCard} isRevealed showControls />
                   <span className="mt-2 font-mono text-[10px] text-white/50">
                     Drag 360° to rotate front &amp; back
                   </span>

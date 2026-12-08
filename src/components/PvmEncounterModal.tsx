@@ -76,14 +76,14 @@ export const PvmEncounterModal: React.FC<PvmEncounterModalProps> = ({
         exit={{ scale: 0.94, opacity: 0, y: 10 }}
         transition={{ type: 'spring', stiffness: 320, damping: 25 }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[392px] max-h-[90vh] rounded-3xl bg-zinc-950/95 border border-rose-500/40 overflow-hidden flex flex-col shadow-[0_28px_70px_rgba(0,0,0,0.98)]"
+        className="w-full max-w-[392px] max-h-[90vh] rounded-3xl bg-[#1A0B2E]/90 backdrop-blur-xl border border-white/20 overflow-hidden flex flex-col shadow-[0_28px_70px_rgba(0,0,0,0.98)]"
       >
         {/* Header (Monster Selection & Bad Omen Lock) */}
-        <div className="px-4 py-3 border-b border-white/15 bg-gradient-to-r from-emerald-950/35 via-black/80 to-cyan-950/35 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 py-3 border-b border-white/15 bg-gradient-to-r from-emerald-950/35 via-[#1A0B2E]/85 to-cyan-950/35 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <Skull className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
-              <h2 className="text-xs font-black uppercase tracking-[0.16em] text-white truncate">
+              <h2 className="font-crest text-sm font-black uppercase tracking-[0.16em] text-white truncate">
                 MONSTER SELECTION
               </h2>
             </div>

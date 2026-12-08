@@ -7,27 +7,28 @@ import {
   EyeOff,
   Flame,
   Layers,
-  Lock,
   RotateCcw,
   Shield,
   Skull,
   Sparkles,
   Sword,
   Wind,
-  Zap,
 } from 'lucide-react';
 import { ArenaBackdropLayer } from './ArenaBackdropLayer';
 import { ArenaVfxCanvas, ArenaVfxCanvasHandle } from './ArenaVfxCanvas';
 import { CharacterCard } from './CharacterCard';
+import { LiquidBar } from './LiquidBar';
 import { OrvSystemWindow } from './OrvSystemWindow';
 import { SkillCard } from './SkillCard';
 import { StigmaIcon } from './StigmaIcon';
+import { useParallax } from '../hooks/useParallax';
+import { playSoundEffect } from '../utils/audioEngine';
 import {
   computeCombatStatsPreview,
   computePvmRetreatPenalty,
-  getSkillSlotRole,
   mergeSystemOverride,
 } from '../utils/battleEngine';
+import { triggerHapticImpact } from '../utils/haptics';
 import {
   AlignmentState,
   ArenaBackdropConfig,
@@ -91,7 +92,6 @@ export interface ArenaViewProps {
   playerDefeated: boolean;
   critShockwaveId: number | null;
   opponentPop: ArenaFloatingPop | null;
-  // Combat V3 Dual Slots
   playerEquipCard: SkillCardData | null;
   playerTrapCard: SkillCardData | null;
   opponentEquipCard: SkillCardData | null;
@@ -118,13 +118,11 @@ export interface ArenaViewProps {
   graveyardFlyingSkill: SkillCardData | null;
   hand: SkillCardData[];
   poppedSkillId: string | null;
-  // Stigma System
   opponentStigmaBadges: OpponentStigmaBadge[];
   showPreBattleStigmaWarning: boolean;
   activeStigmaEvent: TriggeredStigmaEvent | null;
   onDismissPreBattleWarning: () => void;
   onDismissStigmaEvent?: () => void;
-  // Verdict & Rewards
   pendingJudgment: {
     opponent: { id: string; name: string; level: number };
     droppedCoins: number;
@@ -143,7 +141,7 @@ export interface ArenaViewProps {
   onArenaHubButtonClick: () => void;
   onUnequipSlot: (role: SkillSlotRole) => void;
   onSelectPlayerAction: (action: CombatAction) => void;
-  onLockIn: () => void;
+  onLockIn: (overrideAction?: CombatAction) => void;
   onEquipSkillCard: (skill: SkillCardData) => void;
   onSetPoppedSkillId: React.Dispatch<React.SetStateAction<string | null>>;
   onSetIsDraggingSkill: React.Dispatch<React.SetStateAction<boolean>>;
@@ -161,8 +159,8 @@ function getFanLayout(idx: number, total: number) {
   if (total <= 1) return { angle: 0, offsetY: 0, zIndex: 20 };
   const center = (total - 1) / 2;
   const dist = idx - center;
-  const angle = dist * (total > 3 ? 5.5 : 7.5);
-  const offsetY = Math.round(Math.abs(dist) * 3.5);
+  const angle = dist * (total > 3 ? 6.5 : 8.5);
+  const offsetY = Math.round(Math.abs(dist) * 5);
   const zIndex = 10 + Math.round(10 - Math.abs(dist));
   return { angle, offsetY, zIndex };
 }
@@ -223,9 +221,6 @@ const HexShieldOverlay: React.FC<{
         strokeWidth="1.5"
         strokeDasharray="6 4"
       />
-      <line x1="70" y1="8" x2="70" y2="172" stroke="rgba(186, 230, 253, 0.3)" strokeWidth="1" />
-      <line x1="10" y1="44" x2="130" y2="136" stroke="rgba(186, 230, 253, 0.25)" strokeWidth="1" />
-      <line x1="130" y1="44" x2="10" y2="136" stroke="rgba(186, 230, 253, 0.25)" strokeWidth="1" />
     </motion.svg>
   );
 };
@@ -250,7 +245,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   isSkillWarpActive,
   isClashFlash,
   isCritCrimsonFlash,
-  currentPrediction,
   studyCounterReason,
   opponentBurnDamage,
   opponentStunnedTurns,
@@ -258,7 +252,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   oppHpHidden,
   battleMode,
   matchResult,
-  turnBadgeText,
   isTimeDilation,
   opponentLockedIn,
   oppDefeated,
@@ -272,15 +265,11 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   revealOpponentTrap,
   playerStamina,
   playerMaxStamina,
-  opponentStamina,
-  opponentMaxStamina,
   playerShieldShattered,
   opponentShieldShattered,
   equipDrainActive,
   isHoveringPlayerZone,
   isDraggingSkill,
-  playerHpPct,
-  inMatchStatBuffs,
   activeSummon,
   graveyardPulse,
   shieldImpactId,
@@ -320,6 +309,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   onSetShowArenaForfeitConfirm,
   onConfirmArenaPvmForfeit,
 }) => {
+  const { x: parallaxX, y: parallaxY } = useParallax(10, true);
   const liveOverride = mergeSystemOverride(systemOverride);
   const hideEnemyStats =
     liveOverride.hideStatsMode === 'Enemy Only' ||
@@ -331,10 +321,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
     liveOverride.fakeEnemyHp !== null || liveOverride.fakeEnemyMaxHp !== null;
   const shownOppWil = liveOverride.fakeEnemyHp ?? opponent.character.currentWil;
   const shownOppMaxWil = liveOverride.fakeEnemyMaxHp ?? opponent.character.maxWil;
-  const shownOppWilPct = Math.max(
-    0,
-    Math.min(100, Math.round((shownOppWil / Math.max(1, shownOppMaxWil)) * 100))
-  );
   const effectiveOppHpHidden =
     (oppHpHidden || hideEnemyStats) &&
     !hasFakeEnemyHp &&
@@ -348,34 +334,32 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   const showOpponentHexShield =
     opponentAction === 'GUARD' && (turn === 'RESOLVING' || opponentShieldShattered);
 
-  // Stigma type-specific arena visual classes (compositor-only filters)
   const isCursedStigmaVfx = activeStigmaEvent?.type === 'cursed';
   const isBlessedStigmaVfx = activeStigmaEvent?.type === 'blessed';
   const isLegendaryStigmaVfx = activeStigmaEvent?.type === 'legendary';
   const blessedPlayerAura = isBlessedStigmaVfx && activeStigmaEvent?.owner === 'player';
   const blessedOpponentAura = isBlessedStigmaVfx && activeStigmaEvent?.owner === 'opponent';
 
-  const renderStaminaPips = (current: number, max: number, tone: 'cyan' | 'rose') => (
-    <div className="flex items-center gap-0.5" aria-label={`Stamina ${current} of ${max}`}>
-      {Array.from({ length: max }).map((_, i) => (
-        <span
-          key={i}
-          className={`w-2 h-2 rounded-sm border ${
-            i < current
-              ? tone === 'cyan'
-                ? 'bg-cyan-300 border-white shadow-[0_0_6px_rgba(34,211,238,0.85)]'
-                : 'bg-rose-400 border-rose-200 shadow-[0_0_6px_rgba(244,63,94,0.8)]'
-              : 'bg-zinc-900 border-white/20'
-          }`}
-        />
-      ))}
-    </div>
-  );
+  const activePlayerSkill = playerEquipCard ?? playerTrapCard;
+  const activePlayerSkillRole: SkillSlotRole | null = playerEquipCard
+    ? 'equip'
+    : playerTrapCard
+      ? 'trap'
+      : null;
+  const activeOppSkill = opponentEquipCard ?? opponentTrapCard;
+
+  const handleActionClick = (action: CombatAction) => {
+    if (turn !== 'PLAYER_TURN' || Boolean(matchResult)) return;
+    triggerHapticImpact('light');
+    playSoundEffect(action === 'ATTACK' ? 'clang' : 'whoosh');
+    onSelectPlayerAction(action);
+    onLockIn(action);
+  };
 
   return (
     <div
       style={{ perspective: '1200px' }}
-      className="font-ios h-[100dvh] max-h-[100dvh] bg-black text-white flex items-center justify-center sm:py-2 overflow-hidden"
+      className="font-ios h-[100dvh] max-h-[100dvh] bg-[#04020a] text-white flex items-center justify-center sm:py-2 overflow-hidden relative"
     >
       {/* Hidden SVG Chromatic Aberration Filter */}
       <svg className="absolute w-0 h-0 pointer-events-none" aria-hidden="true">
@@ -413,13 +397,11 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
         </defs>
       </svg>
 
-      {/* Main Arena Stage with Camera Zoom (1.15 / -2deg on Clash), Shake, & Stigma Filters */}
+      {/* Main Arena Stage */}
       <motion.div
         ref={arenaPitRef}
         animate={{
-          scale: turn === 'RESOLVING' ? 1.15 : isBattleCameraActive ? 1.07 : 1,
-          rotateX: isBattleCameraActive ? 4 : 0,
-          rotateZ: turn === 'RESOLVING' ? -2 : isBattleCameraActive ? -1 : 0,
+          scale: turn === 'RESOLVING' ? 1.08 : isBattleCameraActive ? 1.03 : 1,
           x: isCursedStigmaVfx
             ? [-15, 15, -15, 15, 0]
             : isShaking
@@ -428,13 +410,11 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           y: isShaking ? [3, -4, 3, -3, 0] : 0,
         }}
         transition={{
-          scale: { duration: 0.45, ease: [0.16, 1, 0.3, 1] },
-          rotateX: { duration: 0.45, ease: [0.16, 1, 0.3, 1] },
-          rotateZ: { duration: 0.45, ease: [0.16, 1, 0.3, 1] },
+          scale: { duration: 0.42, ease: [0.16, 1, 0.3, 1] },
           x: { duration: 0.36, ease: 'easeOut' },
           y: { duration: 0.36, ease: 'easeOut' },
         }}
-        className={`gpu-accelerated w-full max-w-[404px] h-[100dvh] max-h-[100dvh] sm:h-[min(770px,85dvh)] sm:max-h-[770px] sm:rounded-[32px] sm:border sm:border-white/15 bg-black flex flex-col justify-between px-3 pt-1.5 pb-1.5 relative overflow-hidden ${
+        className={`gpu-accelerated w-full max-w-[440px] md:max-w-[540px] h-[100dvh] max-h-[100dvh] sm:h-[min(830px,92dvh)] sm:rounded-[32px] sm:border sm:border-white/20 bg-[#05030b] flex flex-col justify-between px-3 pt-2 pb-2 relative overflow-hidden ${
           isCursedStigmaVfx
             ? 'stigma-cursed-invert'
             : isLegendaryStigmaVfx
@@ -442,25 +422,52 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               : ''
         }`}
         style={{
-          transformStyle: 'preserve-3d',
           filter:
             isChromaticAberration || isLegendaryStigmaVfx
               ? 'url(#arena-chromatic-aberration)'
               : undefined,
-          boxShadow:
-            'inset 0 0 80px rgba(0, 0, 0, 0.92), 0 30px 80px rgba(0, 0, 0, 0.95)',
+          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.9)',
         }}
       >
-        {/* Arena Backdrop (desaturates cleanly during Blessed Stigma) */}
-        <div
-          className={`pointer-events-none absolute inset-0 ${
+        {/* Parallax Dungeon / Scenario Backdrop */}
+        <motion.div
+          style={{ x: parallaxX, y: parallaxY }}
+          className={`pointer-events-none absolute -inset-4 ${
             isBlessedStigmaVfx ? 'stigma-blessed-arena-desat' : ''
           }`}
         >
           <ArenaBackdropLayer arena={activeArena} />
-        </div>
+        </motion.div>
 
-        {/* Blessed Stigma Golden Shockwave & Falling Gold Particles */}
+        {/* Heavy Edge Vignette */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[5]"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 48%, rgba(26,11,46,0.18) 18%, rgba(5,3,11,0.72) 68%, rgba(0,0,0,0.96) 100%)',
+          }}
+        />
+
+        {/* Subtle Top-Right Icon-Only Escape / Retreat Control (Zero Center Clutter) */}
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.92 }}
+          onClick={() => {
+            triggerHapticImpact('light');
+            onArenaHubButtonClick();
+          }}
+          aria-label={
+            battleMode === 'pvm' && !matchResult
+              ? 'Retreat from PVM battle'
+              : 'Exit Arena to Hub'
+          }
+          className="absolute top-2 right-2.5 z-[75] w-8 h-8 rounded-full bg-[#1A0B2E]/80 backdrop-blur-xl border border-white/20 text-white/80 hover:text-white hover:border-white/45 flex items-center justify-center shadow-[0_8px_20px_rgba(0,0,0,0.75)] cursor-pointer"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+        </motion.button>
+
+        {/* Blessed Stigma Golden Shockwave */}
         <AnimatePresence>
           {isBlessedStigmaVfx && (
             <div
@@ -482,7 +489,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Equip Energy Stream Drain (Equip Slot -> Character Card) */}
+        {/* Equip Energy Stream Drain */}
         <AnimatePresence>
           {equipDrainActive && playerEquipCard && (
             <motion.svg
@@ -496,9 +503,9 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               className="pointer-events-none absolute inset-0 w-full h-full z-[78]"
             >
               <motion.path
-                d="M 122 415 C 148 470, 182 505, 202 556"
+                d="M 202 435 C 202 478, 202 518, 202 560"
                 fill="none"
-                stroke="#22d3ee"
+                stroke="#00E5FF"
                 strokeWidth="12"
                 strokeLinecap="round"
                 initial={{ pathLength: 0 }}
@@ -507,7 +514,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                 style={{ filter: 'blur(5px)' }}
               />
               <motion.path
-                d="M 122 415 C 148 470, 182 505, 202 556"
+                d="M 202 435 C 202 478, 202 518, 202 560"
                 fill="none"
                 stroke="#ffffff"
                 strokeWidth="3.5"
@@ -520,7 +527,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Arena Status / Trap / Stolen Stamina Toast */}
+        {/* Minimal Temporary Combat Alert Toast */}
         <AnimatePresence>
           {arenaStatusNote && (
             <motion.div
@@ -528,14 +535,14 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
-              className="pointer-events-none absolute top-2 inset-x-4 z-[93] rounded-full bg-rose-950/95 border border-rose-400/75 px-3 py-1 text-center font-mono text-[10px] font-bold text-rose-100 shadow-xl"
+              className="pointer-events-none absolute top-2 inset-x-12 z-[93] rounded-full bg-[#1A0B2E]/90 backdrop-blur-xl border border-rose-400/60 px-3 py-1 text-center font-mono text-[10px] font-bold text-rose-100 shadow-xl"
             >
               {arenaStatusNote}
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Mid-Battle Hidden Scenario Banner */}
+        {/* Mid-Battle Hidden Scenario Trigger Banner */}
         <AnimatePresence>
           {scenarioTriggerBanner && (
             <motion.div
@@ -544,16 +551,13 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -14, scale: 0.95 }}
               transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-              className="pointer-events-none absolute top-[32%] inset-x-4 z-[92] rounded-2xl bg-black/95 border-2 border-red-400/80 px-3.5 py-2 text-center shadow-[0_0_32px_rgba(239,68,68,0.55)]"
+              className="pointer-events-none absolute top-[30%] inset-x-4 z-[92] rounded-2xl bg-[#1A0B2E]/92 backdrop-blur-xl border-2 border-red-400/80 px-3.5 py-2 text-center shadow-[0_20px_50px_rgba(0,0,0,0.9)]"
             >
               <span className="block font-mono text-[9px] font-black uppercase tracking-[0.24em] text-red-300">
                 {scenarioTriggerBanner.scenarioCode ?? 'HIDDEN SCENARIO TRIGGERED'}
               </span>
               <span className="mt-0.5 block font-crest text-base font-extrabold uppercase tracking-[0.14em] text-white">
                 {scenarioTriggerBanner.name}
-              </span>
-              <span className="mt-0.5 block text-[10px] text-white/75">
-                {scenarioTriggerBanner.subtitle}
               </span>
             </motion.div>
           )}
@@ -575,32 +579,11 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               className="gpu-accelerated pointer-events-none absolute inset-0 z-[12]"
               style={{
                 background:
-                  'radial-gradient(circle at 50% 52%, rgba(34,211,238,0.22) 0%, transparent 66%)',
+                  'radial-gradient(circle at 50% 52%, rgba(0,229,255,0.24) 0%, transparent 66%)',
               }}
             />
           )}
         </AnimatePresence>
-
-        {/* Vignette */}
-        <motion.div
-          aria-hidden="true"
-          animate={
-            isBattleCameraActive
-              ? { opacity: [0.75, 1, 0.78] }
-              : { opacity: 0.65 }
-          }
-          transition={
-            isBattleCameraActive
-              ? { duration: 1.2, repeat: Infinity, ease: 'easeInOut' }
-              : { duration: 0.5 }
-          }
-          className="pointer-events-none absolute inset-0 z-[70]"
-          style={{
-            background: isBattleCameraActive
-              ? 'radial-gradient(circle at 50% 48%, transparent 28%, rgba(0,0,0,0.72) 68%, rgba(0,0,0,0.96) 100%)'
-              : 'radial-gradient(circle at 50% 50%, rgba(255,255,255,0.06) 0%, rgba(0,0,0,0.58) 58%, rgba(0,0,0,0.88) 100%)',
-          }}
-        />
 
         {/* Clash Flash */}
         <AnimatePresence>
@@ -635,696 +618,513 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           )}
         </AnimatePresence>
 
-        {/* 1. OPPONENT AREA (TOP) */}
-        <section aria-label="Opponent Area" className="relative z-10 flex flex-col items-center shrink-0">
-          {/* Study AI Whisper Strip */}
+        {/* ===================================================================== */}
+        {/* 3D PHYSICAL OBSIDIAN TABLE BOARD (perspective: 1000px, rotateX: 15deg) */}
+        {/* ===================================================================== */}
+        <div
+          className="relative z-10 flex-1 min-h-0 flex flex-col justify-between"
+          style={{ perspective: '1000px' }}
+        >
           <div
-            role="status"
-            className="w-full mb-1 rounded-lg bg-cyan-950/75 border border-cyan-400/35 px-2 py-0.5 flex items-center justify-between gap-2 text-[9px] font-mono text-cyan-200/95 truncate"
-            title={currentPrediction.hudWhisper}
+            data-testid="arena-3d-table"
+            style={{
+              transform: 'rotateX(15deg)',
+              transformStyle: 'preserve-3d',
+            }}
+            className="relative flex-1 min-h-0 rounded-[28px] border border-white/20 bg-gradient-to-b from-[#1A0B2E]/85 via-[#090612]/95 to-[#120722]/90 shadow-[0_20px_50px_rgba(0,0,0,0.85),inset_0_0_50px_rgba(0,229,255,0.08)] px-2.5 py-2 flex flex-col justify-between overflow-visible"
           >
-            <span className="truncate">{currentPrediction.hudWhisper}</span>
-            {studyCounterReason && (
-              <span className="text-rose-300 font-bold shrink-0">COUNTER ON</span>
-            )}
-          </div>
-
-          {/* Opponent Name, Arena & WILL Bar */}
-          <div className="w-full px-1 mb-1">
-            <div className="flex items-center justify-between gap-2 mb-0.5">
-              <span className="font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-white/65 truncate">
-                {activeArena.name}
-              </span>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {opponentBurnDamage > 0 && (
-                  <span className="font-mono text-[8px] font-black uppercase px-1.5 py-0.5 rounded bg-orange-500/20 border border-orange-400/50 text-orange-200">
-                    BURN {opponentBurnDamage}/T
-                  </span>
-                )}
-                {opponentStunnedTurns > 0 && (
-                  <span className="font-mono text-[8px] font-black uppercase px-1.5 py-0.5 rounded bg-yellow-500/20 border border-yellow-400/50 text-yellow-200">
-                    STUNNED
-                  </span>
-                )}
-                {activeMonster && (
-                  <span className="font-mono text-[9px] font-black uppercase tracking-wider text-rose-300">
-                    PVM · {activeMonster.tier}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-baseline justify-between gap-2 mb-0.5">
-              <span className="font-crest text-xs min-[390px]:text-sm font-extrabold uppercase tracking-[0.08em] text-white truncate">
-                {opponent.character.name}
-              </span>
-              <span className="font-crest italic text-[11px] min-[390px]:text-xs font-extrabold tabular-nums text-sky-300 shrink-0">
-                {effectiveOppHpHidden
-                  ? '??? / ??? WIL'
-                  : `${shownOppWil}/${shownOppMaxWil} WIL`}
-              </span>
-            </div>
-
-            <div className="w-full h-2 bg-black/80 border border-white/25 rounded-full overflow-hidden shadow-md">
-              {effectiveOppHpHidden ? (
-                <motion.div
-                  animate={{ opacity: [0.55, 1, 0.55] }}
-                  transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
-                  className="h-full w-full rounded-full bg-gradient-to-r from-purple-600 via-rose-500 to-amber-400"
-                />
-              ) : (
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-sky-600 to-sky-400 transition-all duration-300"
-                  style={{ width: `${shownOppWilPct}%` }}
-                />
-              )}
-            </div>
-          </div>
-
-          <div className="w-full grid grid-cols-[1fr_auto_1fr] items-start gap-2">
-            {/* Top-Left: Hub/Forfeit + Phase + Opponent Stigma Seals */}
-            <div className="pt-0.5 flex flex-col items-start gap-1">
-              <button
-                type="button"
-                onClick={onArenaHubButtonClick}
-                className="bg-zinc-900 border border-white/25 hover:border-white/50 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white inline-flex items-center gap-1 shadow-lg cursor-pointer"
-              >
-                <ArrowLeft className="w-3 h-3" aria-hidden="true" />
-                {battleMode === 'pvm' && !matchResult ? 'Forfeit' : 'Hub'}
-              </button>
-              <div className="bg-black/90 border border-white/20 rounded-xl px-2 py-1 shadow-lg">
-                <span className="block font-crest text-[8px] font-bold tracking-[0.14em] uppercase text-zinc-400 leading-none">
-                  PHASE
-                </span>
-                <span className="mt-0.5 block font-crest text-[11px] font-extrabold tracking-wider uppercase text-white leading-none">
-                  {turnBadgeText}
-                </span>
-                {opponentAction && (
-                  <span className="mt-0.5 block font-crest text-[10px] font-extrabold uppercase tracking-wider text-red-400 leading-none">
-                    AI: {opponentAction}
-                  </span>
-                )}
-              </div>
-              {opponentStigmaBadges.length > 0 && (
-                <div className="flex items-center gap-1" title="Opponent Constellation Stigmas">
-                  {opponentStigmaBadges.map((b) => (
-                    <StigmaIcon key={b.id} iconKey={b.iconKey} type={b.type} size="xs" />
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Top-Center: Opponent Contender Card */}
-            <motion.div
-              ref={opponentCardBoxRef}
-              animate={{
-                y: turn === 'RESOLVING' ? (isTimeDilation ? 26 : 52) : 0,
-                scale: turn === 'RESOLVING' ? 1.05 : 1,
-              }}
-              transition={
-                isTimeDilation
-                  ? { type: 'spring', stiffness: 48, damping: 18, mass: 2.3 }
-                  : { type: 'spring', stiffness: 520, damping: 20, mass: 0.78 }
-              }
-              className={`gpu-accelerated relative w-[78px] min-[390px]:w-[90px] sm:w-[98px] z-30 rounded-xl ${
-                opponentLockedIn
-                  ? 'ring-2 ring-red-500 shadow-[0_0_28px_rgba(239,68,68,0.9)]'
-                  : ''
-              }`}
+            {/* Etched Glowing Arcane Table Runes SVG */}
+            <svg
+              viewBox="0 0 360 520"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 w-full h-full opacity-30"
             >
-              <CharacterCard
-                character={opponent.character}
-                stats={opponent.character.stats}
-                isDefeated={oppDefeated}
-                goldenAura={blessedOpponentAura}
-                overrideHideStats={hideEnemyStats && liveOverride.fakeEnemyPwr === null}
-                overrideFakeStats={
-                  liveOverride.fakeEnemyPwr !== null
-                    ? { pwr: liveOverride.fakeEnemyPwr }
-                    : undefined
-                }
+              <circle
+                cx="180"
+                cy="260"
+                r="142"
+                fill="none"
+                stroke="rgba(0, 229, 255, 0.55)"
+                strokeWidth="1.2"
+                strokeDasharray="10 6"
               />
+              <circle
+                cx="180"
+                cy="260"
+                r="108"
+                fill="none"
+                stroke="rgba(244, 63, 94, 0.5)"
+                strokeWidth="1.2"
+                strokeDasharray="6 6"
+              />
+              <line
+                x1="24"
+                y1="260"
+                x2="336"
+                y2="260"
+                stroke="rgba(255, 255, 255, 0.14)"
+                strokeWidth="1"
+              />
+              <polygon
+                points="180,104 295,260 180,416 65,260"
+                fill="none"
+                stroke="rgba(168, 85, 247, 0.35)"
+                strokeWidth="1"
+              />
+            </svg>
 
-              <AnimatePresence>
-                {critShockwaveId !== null && (
-                  <motion.svg
-                    key={critShockwaveId}
-                    viewBox="0 0 120 120"
-                    aria-hidden="true"
-                    initial={{ scale: 0, opacity: 1 }}
-                    animate={{ scale: 4.5, opacity: 0 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-                    className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 z-50 overflow-visible"
-                  >
-                    <circle cx="60" cy="60" r="36" fill="none" stroke="#ffffff" strokeWidth="5" />
-                  </motion.svg>
-                )}
-              </AnimatePresence>
-
-              <AnimatePresence>
-                {showOpponentHexShield && (
-                  <HexShieldOverlay
-                    shattered={opponentShieldShattered}
-                    impactId={opponentShieldShattered ? Date.now() : null}
-                    prefix="opp"
-                  />
-                )}
-              </AnimatePresence>
-
-              <AnimatePresence>
-                {opponentPop && (
-                  <motion.div
-                    key={opponentPop.id}
-                    initial={{ opacity: 0, y: 8, scale: 0.7 }}
-                    animate={{ opacity: [0, 1, 1, 0], y: -38, scale: [0.85, 1.25, 1] }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 1.05, ease: 'easeOut' }}
-                    className={`pointer-events-none absolute inset-x-0 top-1/3 flex justify-center z-50 font-crest italic text-2xl sm:text-3xl font-extrabold tracking-wider whitespace-nowrap drop-shadow-[0_4px_12px_rgba(0,0,0,0.98)] ${
-                      opponentPop.tone === 'damage' ? 'text-red-400' : 'text-sky-300'
-                    }`}
-                  >
-                    {opponentPop.text}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </motion.div>
-
-            {/* Top-Right: Opponent Hand + Deck + Stamina */}
-            <div className="flex flex-col items-end gap-1 pt-1">
+            {/* TOP AREA (OPPONENT): Top-Left Flat Deck · Top-Center Face-down Hand & Card · Top-Right Flat Graveyard */}
+            <section aria-label="Opponent Area" className="relative z-20 flex flex-col items-center shrink-0">
+              {/* Opponent Face-Down Hand Along Top Edge */}
               <div
-                className="flex items-center -space-x-3"
+                className="flex items-center justify-center -space-x-2.5 mb-1"
                 aria-label={`Opponent hand: ${opponent.handCount} cards`}
               >
                 {Array.from({ length: opponent.handCount }).map((_, idx) => (
                   <div
                     key={idx}
-                    className="w-6 h-10 rounded-md border border-red-700/80 overflow-hidden bg-cover-hq"
+                    className="w-6 h-8 rounded border border-rose-500/70 overflow-hidden bg-cover-hq shadow-md"
                     style={{
                       backgroundImage: `url(${DARK_CARD_BACK_URL})`,
-                      transform: `rotate(${(idx - 1) * 8}deg)`,
+                      transform: `rotate(${(idx - (opponent.handCount - 1) / 2) * 7}deg)`,
                     }}
                   />
                 ))}
               </div>
 
-              <div className="bg-black/85 border border-white/20 px-2 py-0.5 rounded-full flex items-center gap-1.5">
-                <Layers className="w-3 h-3 text-red-400" aria-hidden="true" />
-                <span className="font-crest italic text-xs font-extrabold tabular-nums text-white">
-                  {opponent.deckCount}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1 bg-black/80 border border-rose-500/35 rounded-full px-1.5 py-0.5">
-                <Zap className="w-2.5 h-2.5 text-rose-300" aria-hidden="true" />
-                {renderStaminaPips(opponentStamina, opponentMaxStamina, 'rose')}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Inline Turn Status Indicator */}
-        <div className="relative z-40 h-4 flex items-center justify-center shrink-0">
-          <AnimatePresence mode="wait">
-            {turn === 'DRAW_PHASE' && (
-              <motion.div
-                key="draw-phase-banner"
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                className="pointer-events-none inline-flex items-center gap-1 font-crest text-[11px] font-extrabold tracking-[0.22em] uppercase text-cyan-200"
-              >
-                <Sparkles className="w-3 h-3 text-cyan-300" aria-hidden="true" />
-                AUTO-DRAW
-              </motion.div>
-            )}
-            {turn === 'OPPONENT_THINKING' && !opponentLockedIn && (
-              <motion.div
-                key="thinking-banner"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="bg-black/90 border border-red-600/70 px-2.5 py-0.5 rounded-md font-crest text-[10px] font-extrabold tracking-[0.16em] uppercase text-red-300"
-              >
-                OPPONENT PREPARING...
-              </motion.div>
-            )}
-            {turn === 'OPPONENT_THINKING' && opponentLockedIn && (
-              <motion.div
-                key="locked-banner"
-                initial={{ opacity: 0, scale: 0.92 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0 }}
-                className="bg-red-700 border border-red-300 px-2.5 py-0.5 rounded-md font-crest text-[10px] font-extrabold tracking-[0.18em] uppercase text-white"
-              >
-                OPPONENT LOCKED IN
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-
-        {/* 2. DUAL SKILL SLOTS (OPPONENT & PLAYER: VISIBLE EQUIP VS HIDDEN TRAP) */}
-        <section
-          aria-label="Dual Skill Slots"
-          className="relative z-20 w-full flex flex-col items-center justify-center gap-1.5 my-0.5 shrink-0"
-        >
-          {/* OPPONENT DUAL SLOTS */}
-          <div className="w-full max-w-[348px] grid grid-cols-2 gap-1.5">
-            {/* Opponent EQUIP Slot (Face-Up Visible) */}
-            <div
-              className={`relative h-[46px] min-[390px]:h-[50px] rounded-xl border flex items-center justify-center overflow-hidden ${
-                opponentEquipCard
-                  ? 'border-rose-400/90 bg-rose-950/60'
-                  : 'border-rose-900/60 bg-black/80'
-              }`}
-            >
-              {opponentEquipCard ? (
-                <div className="scale-[0.26] pointer-events-none flex items-center justify-center">
-                  <SkillCard
-                    skill={opponentEquipCard}
-                    hideEffectText={Boolean(liveOverride.hideCardText)}
-                  />
-                </div>
-              ) : (
-                <div className="flex items-center gap-1 text-[9px] font-crest font-bold uppercase tracking-[0.12em] text-rose-300/75">
-                  <Flame className="w-3 h-3" aria-hidden="true" />
-                  OPP EQUIP
-                </div>
-              )}
-            </div>
-
-            {/* Opponent TRAP Slot (Face-Down Hidden Card Back Until Triggered!) */}
-            <div
-              className={`relative h-[46px] min-[390px]:h-[50px] rounded-xl border flex items-center justify-center overflow-hidden ${
-                opponentTrapCard
-                  ? 'border-violet-400/90 bg-violet-950/65'
-                  : 'border-violet-900/55 bg-black/80'
-              }`}
-            >
-              {opponentTrapCard ? (
-                revealOpponentTrap ? (
-                  <div className="scale-[0.26] pointer-events-none flex items-center justify-center">
-                    <SkillCard skill={opponentTrapCard} />
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5 px-2">
-                    <div
-                      className="w-6 h-9 rounded border border-violet-300/80 bg-cover-hq shadow-md"
-                      style={{ backgroundImage: `url(${DARK_CARD_BACK_URL})` }}
-                    />
-                    <span className="font-crest text-[9px] font-extrabold uppercase tracking-[0.12em] text-violet-200 flex items-center gap-0.5">
-                      <EyeOff className="w-2.5 h-2.5" aria-hidden="true" />
-                      SET TRAP
-                    </span>
-                  </div>
-                )
-              ) : (
-                <div className="flex items-center gap-1 text-[9px] font-crest font-bold uppercase tracking-[0.12em] text-violet-300/65">
-                  <EyeOff className="w-3 h-3" aria-hidden="true" />
-                  OPP TRAP
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* PLAYER DUAL SLOTS (Tap to Return to Hand) */}
-          <div
-            ref={playerDropZoneRef}
-            className="w-full max-w-[348px] grid grid-cols-2 gap-1.5"
-          >
-            {/* Player EQUIP Slot (Face-Up) */}
-            <button
-              type="button"
-              disabled={!playerEquipCard || turn !== 'PLAYER_TURN' || Boolean(matchResult)}
-              onClick={() => onUnequipSlot('equip')}
-              aria-label={
-                playerEquipCard
-                  ? `Equipped ${playerEquipCard.name}. Tap to return to hand.`
-                  : 'Player Equip Slot (Face-up Buff)'
-              }
-              className={`relative h-[48px] min-[390px]:h-[54px] rounded-xl border-2 flex items-center justify-center overflow-hidden transition-transform ${
-                isHoveringPlayerZone || isDraggingSkill
-                  ? 'border-cyan-300 bg-cyan-950/60 scale-[1.02]'
-                  : playerEquipCard
-                    ? 'border-cyan-300 bg-cyan-950/70 cursor-pointer'
-                    : 'border-cyan-800/70 bg-black/85'
-              }`}
-            >
-              {playerEquipCard ? (
-                <div className="flex items-center gap-1.5 px-2 min-w-0">
-                  <div className="scale-[0.26] -mx-11 pointer-events-none">
-                    <SkillCard skill={playerEquipCard} />
-                  </div>
-                  <div className="min-w-0 text-left">
-                    <span className="block text-[8px] font-mono font-bold uppercase text-cyan-300">
-                      EQUIP · FACE-UP
-                    </span>
-                    <span className="block font-crest text-[10px] font-extrabold uppercase text-white truncate max-w-[92px]">
-                      {playerEquipCard.name}
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                <div className="text-center px-1">
-                  <span className="block font-crest text-[10px] font-extrabold uppercase tracking-[0.12em] text-cyan-300">
-                    EQUIP SLOT
-                  </span>
-                  <span className="block text-[8px] text-cyan-100/70">
-                    Face-Up Buff
-                  </span>
-                </div>
-              )}
-            </button>
-
-            {/* Player TRAP Slot (Hidden to Opponent) */}
-            <button
-              type="button"
-              disabled={!playerTrapCard || turn !== 'PLAYER_TURN' || Boolean(matchResult)}
-              onClick={() => onUnequipSlot('trap')}
-              aria-label={
-                playerTrapCard
-                  ? `Armed Trap ${playerTrapCard.name}. Tap to return to hand.`
-                  : 'Player Trap Slot (Hidden Face-down)'
-              }
-              className={`relative h-[48px] min-[390px]:h-[54px] rounded-xl border-2 flex items-center justify-center overflow-hidden transition-transform ${
-                playerTrapCard
-                  ? 'border-violet-300 bg-violet-950/75 cursor-pointer'
-                  : 'border-violet-800/65 bg-black/85'
-              }`}
-            >
-              {playerTrapCard ? (
-                <div className="flex items-center gap-1.5 px-2 min-w-0">
-                  <div className="scale-[0.26] -mx-11 pointer-events-none">
-                    <SkillCard skill={playerTrapCard} />
-                  </div>
-                  <div className="min-w-0 text-left">
-                    <span className="block text-[8px] font-mono font-bold uppercase text-violet-300">
-                      TRAP · HIDDEN
-                    </span>
-                    <span className="block font-crest text-[10px] font-extrabold uppercase text-white truncate max-w-[92px]">
-                      {playerTrapCard.name}
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                <div className="text-center px-1">
-                  <span className="block font-crest text-[10px] font-extrabold uppercase tracking-[0.12em] text-violet-300">
-                    TRAP SLOT
-                  </span>
-                  <span className="block text-[8px] text-violet-100/70">
-                    2x vs Attack
-                  </span>
-                </div>
-              )}
-            </button>
-          </div>
-        </section>
-
-        {/* 3. PLAYER AREA (BOTTOM) */}
-        <section aria-label="Player Area" className="relative z-20 flex flex-col items-center shrink-0">
-          <div className="w-full grid grid-cols-[1fr_auto_1fr] items-end gap-2">
-            {/* Bottom Left: WILL Bar + 4 Psychological Stats + Graveyard */}
-            <div className="flex flex-col gap-1 pb-0.5 items-start">
-              <div className="w-full bg-black/85 border border-emerald-800/60 rounded-xl p-1 shadow-lg">
-                <div className="flex items-baseline justify-between gap-1 mb-0.5">
-                  <span className="font-crest text-[9px] font-bold tracking-[0.12em] uppercase text-emerald-300">
-                    WILL
-                  </span>
-                  <span className="font-crest italic text-[10px] font-extrabold tabular-nums text-white">
-                    {hidePlayerStats
-                      ? '???/???'
-                      : `${player.character.currentWil}/${player.character.maxWil}`}
-                  </span>
-                </div>
-                <div className="w-full h-1.5 bg-zinc-900 border border-white/20 rounded-full overflow-hidden">
+              <div className="w-full grid grid-cols-[64px_1fr_64px] items-start gap-1.5">
+                {/* Top-Left: Opponent Flat Deck */}
+                <div className="flex flex-col items-start pt-1">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-300"
-                    style={{ width: hidePlayerStats ? '100%' : `${playerHpPct}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="w-full bg-black/85 border border-white/20 rounded-xl grid grid-cols-2 gap-x-2 gap-y-0.5 px-2 py-1 text-[9px] tabular-nums shadow-lg">
-                <span className="text-rose-300 flex justify-between">
-                  PWR
-                  <strong className="text-white">
-                    {hidePlayerStats
-                      ? '???'
-                      : player.character.stats.pwr + (inMatchStatBuffs.pwr ?? 0)}
-                  </strong>
-                </span>
-                <span className="text-sky-300 flex justify-between">
-                  SHD
-                  <strong className="text-white">
-                    {hidePlayerStats
-                      ? '???'
-                      : player.character.stats.shd + (inMatchStatBuffs.shd ?? 0)}
-                  </strong>
-                </span>
-                <span className="text-violet-300 flex justify-between">
-                  GUI
-                  <strong className="text-white">
-                    {hidePlayerStats
-                      ? '???'
-                      : player.character.stats.gui + (inMatchStatBuffs.gui ?? 0)}
-                  </strong>
-                </span>
-                <span className="text-emerald-300 flex justify-between">
-                  WIL
-                  <strong className="text-white">
-                    {hidePlayerStats
-                      ? '???'
-                      : player.character.stats.wil + (inMatchStatBuffs.wil ?? 0)}
-                  </strong>
-                </span>
-              </div>
-
-              {activeSummon && (
-                <div className="w-full rounded-lg bg-indigo-950/90 border border-indigo-400/50 px-1.5 py-0.5 text-[8px] font-mono font-bold text-indigo-200 flex items-center justify-between">
-                  <span>SUMMON</span>
-                  <span>
-                    {activeSummon.hp}HP · {activeSummon.dmg}ATK
-                  </span>
-                </div>
-              )}
-
-              {/* Graveyard Pile */}
-              <div
-                style={{ perspective: '500px' }}
-                aria-label={`Graveyard: ${player.graveyardCount} cards`}
-                className="flex items-center gap-1.5 pt-0.5"
-              >
-                <motion.div
-                  animate={graveyardPulse ? { scale: [1, 1.18, 1] } : { scale: 1 }}
-                  transition={{ duration: 0.35 }}
-                  style={{
-                    transform: 'rotateX(60deg)',
-                    transformStyle: 'preserve-3d',
-                  }}
-                  className={`relative w-8 h-11 rounded-md border flex items-center justify-center overflow-hidden ${
-                    graveyardPulse
-                      ? 'border-red-400 bg-red-950/80'
-                      : 'border-red-900/70 bg-zinc-950/90'
-                  }`}
-                >
-                  {player.graveyardCount > 0 && (
-                    <div
-                      className="absolute inset-0 opacity-75 bg-cover-hq"
-                      style={{ backgroundImage: `url(${DARK_CARD_BACK_URL})` }}
-                    />
-                  )}
-                  <Skull className="relative z-10 w-3 h-3 text-red-400/90" aria-hidden="true" />
-                </motion.div>
-                <div className="leading-tight">
-                  <span className="block font-crest text-[8px] font-bold tracking-[0.14em] uppercase text-zinc-400">
-                    GRAVE
-                  </span>
-                  <span className="block font-crest italic text-xs font-extrabold tabular-nums text-red-300">
-                    {player.graveyardCount}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Bottom Center: Player Contender Card */}
-            <motion.div
-              ref={playerCardBoxRef}
-              animate={{
-                y: turn === 'RESOLVING' ? (isTimeDilation ? -26 : -52) : 0,
-                scale: turn === 'RESOLVING' ? 1.05 : 1,
-              }}
-              transition={
-                isTimeDilation
-                  ? { type: 'spring', stiffness: 48, damping: 18, mass: 2.3 }
-                  : { type: 'spring', stiffness: 520, damping: 20, mass: 0.78 }
-              }
-              className="gpu-accelerated relative w-[78px] min-[390px]:w-[90px] sm:w-[98px] z-30"
-            >
-              <CharacterCard
-                character={player.character}
-                stats={player.character.stats}
-                isDefeated={playerDefeated}
-                goldenAura={blessedPlayerAura}
-                overrideHideStats={hidePlayerStats}
-              />
-
-              <AnimatePresence>
-                {showPlayerHexShield && (
-                  <HexShieldOverlay
-                    shattered={playerShieldShattered}
-                    impactId={shieldImpactId}
-                    prefix="player"
-                  />
-                )}
-              </AnimatePresence>
-
-              <AnimatePresence>
-                {playerPop && (
-                  <motion.div
-                    key={playerPop.id}
-                    initial={{ opacity: 0, y: 8, scale: 0.7 }}
-                    animate={{ opacity: [0, 1, 1, 0], y: -38, scale: [0.85, 1.25, 1] }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 1.05, ease: 'easeOut' }}
-                    className={`pointer-events-none absolute inset-x-0 top-1/3 flex justify-center z-50 font-crest italic text-2xl sm:text-3xl font-extrabold tracking-wider whitespace-nowrap drop-shadow-[0_4px_12px_rgba(0,0,0,0.98)] ${
-                      playerPop.tone === 'damage' ? 'text-red-400' : 'text-sky-300'
-                    }`}
+                    aria-label={`Opponent Deck: ${opponent.deckCount} cards`}
+                    className="w-9 h-12 rounded-md border border-rose-400/50 bg-[#0d0718] overflow-hidden bg-cover-hq shadow-[0_8px_16px_rgba(0,0,0,0.8)] relative"
+                    style={
+                      opponent.deckCount > 0
+                        ? { backgroundImage: `url(${DARK_CARD_BACK_URL})` }
+                        : undefined
+                    }
                   >
-                    {playerPop.text}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </motion.div>
-
-            {/* Bottom Right: Stamina Gauge + Physical Deck Stack */}
-            <div className="flex flex-col items-end justify-end gap-1.5 pb-0.5 relative">
-              <div className="bg-black/85 border border-cyan-400/40 rounded-xl px-2 py-1 flex flex-col items-end gap-0.5">
-                <div className="flex items-center gap-1 text-[8px] font-mono font-bold text-cyan-200 uppercase">
-                  <Zap className="w-2.5 h-2.5 text-cyan-300" aria-hidden="true" />
-                  STM {playerStamina}/{playerMaxStamina}
-                </div>
-                {renderStaminaPips(playerStamina, playerMaxStamina, 'cyan')}
-              </div>
-
-              <div
-                style={{ perspective: '500px' }}
-                aria-label={`Deck: ${player.deckCount} cards`}
-                className="flex items-center gap-1.5"
-              >
-                <div className="text-right leading-tight">
-                  <span className="block font-crest text-[8px] font-bold tracking-[0.14em] uppercase text-zinc-400">
+                    <span className="absolute inset-x-0 bottom-0 bg-black/80 text-[8px] font-mono font-black text-center text-rose-200 tabular-nums">
+                      {opponent.deckCount}
+                    </span>
+                  </div>
+                  <span className="mt-0.5 font-mono text-[7.5px] font-bold uppercase tracking-wider text-white/50">
                     DECK
                   </span>
-                  <span className="block font-crest italic text-sm font-extrabold tabular-nums text-sky-300">
-                    {player.deckCount}
+                </div>
+
+                {/* Top-Center: Opponent Character Card + Liquid WILL Bar */}
+                <div className="flex flex-col items-center min-w-0">
+                  <div className="w-full max-w-[180px] mb-1">
+                    <div className="flex items-baseline justify-between gap-1 text-[10px] mb-0.5">
+                      <span className="font-crest font-extrabold uppercase tracking-wider text-white truncate">
+                        {opponent.character.name}
+                      </span>
+                      <span className="font-mono text-[9px] font-bold text-rose-200 tabular-nums shrink-0">
+                        {effectiveOppHpHidden ? '???' : `${shownOppWil}/${shownOppMaxWil}`}
+                      </span>
+                    </div>
+                    <LiquidBar
+                      value={shownOppWil}
+                      max={shownOppMaxWil}
+                      variant={effectiveOppHpHidden ? 'unknown' : 'hp'}
+                      heightClassName="h-2"
+                      ariaLabel="Opponent WILL"
+                    />
+                  </div>
+
+                  <motion.div
+                    ref={opponentCardBoxRef}
+                    animate={{
+                      y: turn === 'RESOLVING' ? (isTimeDilation ? 20 : 42) : 0,
+                      scale: turn === 'RESOLVING' ? 1.05 : 1,
+                    }}
+                    transition={
+                      isTimeDilation
+                        ? { type: 'spring', stiffness: 48, damping: 18, mass: 2.3 }
+                        : { type: 'spring', stiffness: 520, damping: 20, mass: 0.78 }
+                    }
+                    className={`gpu-accelerated relative w-[72px] min-[390px]:w-[82px] z-30 rounded-xl ${
+                      opponentLockedIn
+                        ? 'ring-2 ring-red-500 shadow-[0_0_24px_rgba(239,68,68,0.9)]'
+                        : ''
+                    }`}
+                  >
+                    <CharacterCard
+                      character={opponent.character}
+                      stats={opponent.character.stats}
+                      isDefeated={oppDefeated}
+                      goldenAura={blessedOpponentAura}
+                      overrideHideStats={hideEnemyStats && liveOverride.fakeEnemyPwr === null}
+                      overrideFakeStats={
+                        liveOverride.fakeEnemyPwr !== null
+                          ? { pwr: liveOverride.fakeEnemyPwr }
+                          : undefined
+                      }
+                    />
+
+                    <AnimatePresence>
+                      {critShockwaveId !== null && (
+                        <motion.svg
+                          key={critShockwaveId}
+                          viewBox="0 0 120 120"
+                          aria-hidden="true"
+                          initial={{ scale: 0, opacity: 1 }}
+                          animate={{ scale: 4.5, opacity: 0 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+                          className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 z-50 overflow-visible"
+                        >
+                          <circle cx="60" cy="60" r="36" fill="none" stroke="#ffffff" strokeWidth="5" />
+                        </motion.svg>
+                      )}
+                    </AnimatePresence>
+
+                    <AnimatePresence>
+                      {showOpponentHexShield && (
+                        <HexShieldOverlay
+                          shattered={opponentShieldShattered}
+                          impactId={opponentShieldShattered ? Date.now() : null}
+                          prefix="opp"
+                        />
+                      )}
+                    </AnimatePresence>
+
+                    <AnimatePresence>
+                      {opponentPop && (
+                        <motion.div
+                          key={opponentPop.id}
+                          initial={{ opacity: 0, y: 8, scale: 0.7 }}
+                          animate={{ opacity: [0, 1, 1, 0], y: -34, scale: [0.85, 1.25, 1] }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 1.05, ease: 'easeOut' }}
+                          className={`pointer-events-none absolute inset-x-0 top-1/3 flex justify-center z-50 font-crest italic text-2xl font-extrabold tracking-wider whitespace-nowrap drop-shadow-[0_4px_12px_rgba(0,0,0,0.98)] ${
+                            opponentPop.tone === 'damage' ? 'text-red-400' : 'text-sky-300'
+                          }`}
+                        >
+                          {opponentPop.text}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </motion.div>
+
+                  {/* Compact Buff / Stigma Row */}
+                  {(opponentBurnDamage > 0 ||
+                    opponentStunnedTurns > 0 ||
+                    opponentStigmaBadges.length > 0 ||
+                    studyCounterReason) && (
+                    <div className="mt-1 flex items-center justify-center gap-1 flex-wrap">
+                      {opponentBurnDamage > 0 && (
+                        <span className="font-mono text-[8px] font-black uppercase px-1.5 py-0.5 rounded bg-orange-500/20 border border-orange-400/50 text-orange-200">
+                          BURN {opponentBurnDamage}
+                        </span>
+                      )}
+                      {opponentStunnedTurns > 0 && (
+                        <span className="font-mono text-[8px] font-black uppercase px-1.5 py-0.5 rounded bg-yellow-500/20 border border-yellow-400/50 text-yellow-200">
+                          STUNNED
+                        </span>
+                      )}
+                      {opponentStigmaBadges.map((b) => (
+                        <StigmaIcon key={b.id} iconKey={b.iconKey} type={b.type} size="xs" />
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Top-Right: Opponent Flat Graveyard */}
+                <div className="flex flex-col items-end pt-1">
+                  <div
+                    aria-label={`Opponent Graveyard: ${opponent.graveyardCount} cards`}
+                    className="w-9 h-12 rounded-md border border-rose-800/70 bg-black/75 flex flex-col items-center justify-center shadow-[0_8px_16px_rgba(0,0,0,0.8)] relative"
+                  >
+                    <Skull className="w-3.5 h-3.5 text-rose-400/85" aria-hidden="true" />
+                    <span className="font-mono text-[8px] font-black text-rose-200 tabular-nums mt-0.5">
+                      {opponent.graveyardCount}
+                    </span>
+                  </div>
+                  <span className="mt-0.5 font-mono text-[7.5px] font-bold uppercase tracking-wider text-white/50">
+                    GRAVE
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            {/* EXACT CENTER CLASH ZONES: Top = Opponent Skill Slot (Crimson), Bottom = Your Skill Slot (Cyan) */}
+            <section
+              aria-label="Center Clash Slots"
+              className="relative z-20 flex flex-col items-center justify-center gap-2 my-1"
+            >
+              {/* Top Slot: Opponent Skill Slot (Crimson Glow) */}
+              <div
+                data-testid="opponent-skill-slot"
+                className="w-full max-w-[248px] h-[52px] rounded-2xl bg-[#1A0B2E]/80 backdrop-blur-xl border border-rose-500/70 shadow-[0_0_24px_rgba(244,63,94,0.42),inset_0_0_16px_rgba(244,63,94,0.18)] flex items-center justify-center px-3 overflow-hidden"
+              >
+                {opponentEquipCard ? (
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="scale-[0.26] -mx-11 pointer-events-none">
+                      <SkillCard
+                        skill={opponentEquipCard}
+                        hideEffectText={Boolean(liveOverride.hideCardText)}
+                      />
+                    </div>
+                    <div className="min-w-0 text-left">
+                      <span className="block font-mono text-[8px] font-bold uppercase text-rose-300">
+                        CRIMSON SLOT · EQUIP
+                      </span>
+                      <span className="block font-crest text-[11px] font-extrabold uppercase text-white truncate max-w-[130px]">
+                        {opponentEquipCard.name}
+                      </span>
+                    </div>
+                  </div>
+                ) : opponentTrapCard ? (
+                  revealOpponentTrap ? (
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="scale-[0.26] -mx-11 pointer-events-none">
+                        <SkillCard skill={opponentTrapCard} />
+                      </div>
+                      <span className="font-crest text-[11px] font-extrabold uppercase text-rose-200 truncate">
+                        {opponentTrapCard.name}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 text-rose-200">
+                      <EyeOff className="w-3.5 h-3.5 text-rose-400" aria-hidden="true" />
+                      <span className="font-crest text-[10px] font-extrabold uppercase tracking-[0.14em]">
+                        Opponent Skill Armed
+                      </span>
+                    </div>
+                  )
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 font-crest text-[10px] font-bold uppercase tracking-[0.14em] text-rose-300/80">
+                    <Flame className="w-3 h-3 text-rose-400" aria-hidden="true" />
+                    Opponent Skill Slot
+                  </span>
+                )}
+              </div>
+
+              {/* Bottom Slot: Your Skill Slot (Cyan Glow) */}
+              <div ref={playerDropZoneRef} className="w-full max-w-[248px]">
+                <button
+                  type="button"
+                  data-testid="your-skill-slot"
+                  disabled={!activePlayerSkill || turn !== 'PLAYER_TURN' || Boolean(matchResult)}
+                  onClick={() => {
+                    if (activePlayerSkillRole) {
+                      triggerHapticImpact('light');
+                      onUnequipSlot(activePlayerSkillRole);
+                    }
+                  }}
+                  aria-label={
+                    activePlayerSkill
+                      ? `Equipped ${activePlayerSkill.name}. Tap to return to hand.`
+                      : 'Your Skill Slot'
+                  }
+                  className={`w-full h-[54px] rounded-2xl bg-[#1A0B2E]/85 backdrop-blur-xl border-2 flex items-center justify-center px-3 overflow-hidden transition-all ${
+                    isHoveringPlayerZone || isDraggingSkill
+                      ? 'border-[#00E5FF] scale-[1.03] shadow-[0_0_30px_rgba(0,229,255,0.68)]'
+                      : activePlayerSkill
+                        ? 'border-[#00E5FF] shadow-[0_0_26px_rgba(0,229,255,0.5)] cursor-pointer'
+                        : 'border-cyan-400/65 shadow-[0_0_20px_rgba(0,229,255,0.32),inset_0_0_16px_rgba(0,229,255,0.16)]'
+                  }`}
+                >
+                  {activePlayerSkill ? (
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="scale-[0.26] -mx-11 pointer-events-none">
+                        <SkillCard skill={activePlayerSkill} />
+                      </div>
+                      <div className="min-w-0 text-left">
+                        <span className="block font-mono text-[8px] font-bold uppercase text-cyan-300">
+                          {activePlayerSkillRole === 'trap'
+                            ? 'YOUR SKILL · TRAP'
+                            : 'YOUR SKILL · EQUIP'}
+                        </span>
+                        <span className="block font-crest text-[11px] font-extrabold uppercase text-white truncate max-w-[130px]">
+                          {activePlayerSkill.name}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 font-crest text-[10px] font-extrabold uppercase tracking-[0.14em] text-cyan-200/90">
+                      <Sparkles className="w-3 h-3 text-cyan-300" aria-hidden="true" />
+                      Your Skill Slot
+                    </span>
+                  )}
+                </button>
+              </div>
+            </section>
+
+            {/* BOTTOM AREA (PLAYER): Bottom-Left Deck · Bottom-Center Card & Liquid Bars · Bottom-Right Graveyard */}
+            <section aria-label="Player Area" className="relative z-20 flex flex-col items-center shrink-0">
+              <div className="w-full grid grid-cols-[64px_1fr_64px] items-end gap-1.5">
+                {/* Bottom-Left: Physical Deck Stack */}
+                <div
+                  aria-label={`Deck: ${player.deckCount} cards`}
+                  className="flex flex-col items-start pb-0.5"
+                >
+                  <div className="relative w-10 h-13">
+                    {player.deckCount > 2 && (
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 translate-y-[4px] rounded-md bg-zinc-900 border border-white/15"
+                      />
+                    )}
+                    {player.deckCount > 1 && (
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 translate-y-[2px] rounded-md bg-zinc-800 border border-white/20"
+                      />
+                    )}
+                    <div
+                      className={`relative w-full h-full rounded-md border overflow-hidden bg-cover-hq shadow-[0_10px_20px_rgba(0,0,0,0.85)] ${
+                        turn === 'DRAW_PHASE' && player.deckCount > 0
+                          ? 'border-cyan-300 shadow-[0_0_16px_rgba(0,229,255,0.75)]'
+                          : 'border-cyan-400/45'
+                      }`}
+                      style={
+                        player.deckCount > 0
+                          ? { backgroundImage: `url(${DARK_CARD_BACK_URL})` }
+                          : { backgroundColor: 'rgba(12, 8, 22, 0.9)' }
+                      }
+                    >
+                      <span className="absolute inset-x-0 bottom-0 bg-black/80 text-[8px] font-mono font-black text-center text-cyan-200 tabular-nums">
+                        {player.deckCount}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="mt-1 font-mono text-[7.5px] font-bold uppercase tracking-wider text-white/55">
+                    DECK
                   </span>
                 </div>
 
-                <div
-                  style={{
-                    transform: 'rotateX(60deg)',
-                    transformStyle: 'preserve-3d',
-                  }}
-                  className="relative w-9 h-11"
-                >
-                  {player.deckCount > 2 && (
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0 translate-y-[4px] rounded-md bg-zinc-900 border border-white/15"
-                    />
-                  )}
-                  {player.deckCount > 1 && (
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0 translate-y-[2px] rounded-md bg-zinc-800 border border-white/20"
-                    />
-                  )}
-                  <div
-                    className={`relative w-full h-full rounded-md border overflow-hidden bg-cover-hq ${
-                      turn === 'DRAW_PHASE' && player.deckCount > 0
-                        ? 'border-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.75)]'
-                        : 'border-white/30'
-                    }`}
-                    style={
-                      player.deckCount > 0
-                        ? { backgroundImage: `url(${DARK_CARD_BACK_URL})` }
-                        : { backgroundColor: 'rgba(10, 10, 12, 0.9)' }
+                {/* Bottom-Center: Player Character Card + Liquid WILL & Stamina Bars */}
+                <div className="flex flex-col items-center min-w-0">
+                  <motion.div
+                    ref={playerCardBoxRef}
+                    animate={{
+                      y: turn === 'RESOLVING' ? (isTimeDilation ? -20 : -42) : 0,
+                      scale: turn === 'RESOLVING' ? 1.05 : 1,
+                    }}
+                    transition={
+                      isTimeDilation
+                        ? { type: 'spring', stiffness: 48, damping: 18, mass: 2.3 }
+                        : { type: 'spring', stiffness: 520, damping: 20, mass: 0.78 }
                     }
-                  />
+                    className="gpu-accelerated relative w-[74px] min-[390px]:w-[84px] z-30"
+                  >
+                    <CharacterCard
+                      character={player.character}
+                      stats={player.character.stats}
+                      isDefeated={playerDefeated}
+                      goldenAura={blessedPlayerAura}
+                      overrideHideStats={hidePlayerStats}
+                    />
+
+                    <AnimatePresence>
+                      {showPlayerHexShield && (
+                        <HexShieldOverlay
+                          shattered={playerShieldShattered}
+                          impactId={shieldImpactId}
+                          prefix="player"
+                        />
+                      )}
+                    </AnimatePresence>
+
+                    <AnimatePresence>
+                      {playerPop && (
+                        <motion.div
+                          key={playerPop.id}
+                          initial={{ opacity: 0, y: 8, scale: 0.7 }}
+                          animate={{ opacity: [0, 1, 1, 0], y: -34, scale: [0.85, 1.25, 1] }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 1.05, ease: 'easeOut' }}
+                          className={`pointer-events-none absolute inset-x-0 top-1/3 flex justify-center z-50 font-crest italic text-2xl font-extrabold tracking-wider whitespace-nowrap drop-shadow-[0_4px_12px_rgba(0,0,0,0.98)] ${
+                            playerPop.tone === 'damage' ? 'text-red-400' : 'text-sky-300'
+                          }`}
+                        >
+                          {playerPop.text}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </motion.div>
+
+                  <div className="w-full max-w-[196px] mt-1 space-y-1">
+                    <div className="flex items-baseline justify-between gap-1 text-[10px]">
+                      <span className="font-crest font-extrabold uppercase tracking-wider text-white truncate">
+                        {player.character.name}
+                      </span>
+                      <span className="font-mono text-[9px] font-bold text-rose-200 tabular-nums shrink-0">
+                        {hidePlayerStats
+                          ? '???'
+                          : `${player.character.currentWil}/${player.character.maxWil}`}
+                      </span>
+                    </div>
+                    <LiquidBar
+                      value={player.character.currentWil}
+                      max={player.character.maxWil}
+                      variant={hidePlayerStats ? 'unknown' : 'hp'}
+                      heightClassName="h-2"
+                      ariaLabel="Player WILL"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-[8px] font-black uppercase text-cyan-300 shrink-0 tabular-nums">
+                        STM {playerStamina}/{playerMaxStamina}
+                      </span>
+                      <LiquidBar
+                        value={playerStamina}
+                        max={playerMaxStamina}
+                        variant="stamina"
+                        heightClassName="h-1.5"
+                        ariaLabel="Player Stamina"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bottom-Right: Graveyard Pile + Active Summon */}
+                <div
+                  aria-label={`Graveyard: ${player.graveyardCount} cards`}
+                  className="flex flex-col items-end pb-0.5 gap-1"
+                >
+                  {activeSummon && (
+                    <span className="px-1.5 py-0.5 rounded bg-indigo-950/90 border border-indigo-400/50 text-[7.5px] font-mono font-bold text-indigo-200">
+                      {activeSummon.hp}HP
+                    </span>
+                  )}
+                  <motion.div
+                    animate={graveyardPulse ? { scale: [1, 1.18, 1] } : { scale: 1 }}
+                    transition={{ duration: 0.35 }}
+                    className={`relative w-10 h-13 rounded-md border flex flex-col items-center justify-center overflow-hidden shadow-[0_10px_20px_rgba(0,0,0,0.85)] ${
+                      graveyardPulse
+                        ? 'border-red-400 bg-red-950/80'
+                        : 'border-rose-800/70 bg-black/80'
+                    }`}
+                  >
+                    {player.graveyardCount > 0 && (
+                      <div
+                        className="absolute inset-0 opacity-65 bg-cover-hq"
+                        style={{ backgroundImage: `url(${DARK_CARD_BACK_URL})` }}
+                      />
+                    )}
+                    <Skull className="relative z-10 w-3.5 h-3.5 text-red-400" aria-hidden="true" />
+                    <span className="relative z-10 font-mono text-[8px] font-black text-red-200 tabular-nums mt-0.5">
+                      {player.graveyardCount}
+                    </span>
+                  </motion.div>
+                  <span className="font-mono text-[7.5px] font-bold uppercase tracking-wider text-white/55">
+                    GRAVE
+                  </span>
                 </div>
               </div>
-            </div>
+            </section>
           </div>
+        </div>
 
-          {/* Action Buttons Row */}
-          <div className="w-full grid grid-cols-4 gap-1 mt-1 px-0.5">
-            <button
-              type="button"
-              disabled={turn !== 'PLAYER_TURN' || Boolean(matchResult)}
-              onClick={() => onSelectPlayerAction('ATTACK')}
-              title={`Clash PWR ${arenaPreview.clashPower}`}
-              className={`min-h-[34px] px-1 py-1 rounded-xl border-2 font-crest text-[10px] min-[390px]:text-[11px] font-extrabold tracking-[0.06em] uppercase text-white inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                playerAction === 'ATTACK'
-                  ? 'bg-red-700 border-red-300 shadow-[0_0_18px_rgba(220,38,38,0.75)]'
-                  : 'bg-black/85 border-red-700/80 hover:border-red-500'
-              }`}
-            >
-              <Sword className="w-3 h-3 shrink-0" aria-hidden="true" />
-              ATTACK
-            </button>
-
-            <button
-              type="button"
-              disabled={turn !== 'PLAYER_TURN' || Boolean(matchResult)}
-              onClick={() => onSelectPlayerAction('GUARD')}
-              title={`Guard SHD ${arenaPreview.shieldPower} (Recoils if SHD > enemy PWR)`}
-              className={`min-h-[34px] px-1 py-1 rounded-xl border-2 font-crest text-[10px] min-[390px]:text-[11px] font-extrabold tracking-[0.06em] uppercase text-white inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                playerAction === 'GUARD'
-                  ? 'bg-sky-700 border-sky-300 shadow-[0_0_18px_rgba(56,189,248,0.65)]'
-                  : 'bg-black/85 border-sky-600/80 hover:border-sky-400'
-              }`}
-            >
-              <Shield className="w-3 h-3 shrink-0" aria-hidden="true" />
-              GUARD
-            </button>
-
-            <button
-              type="button"
-              disabled={turn !== 'PLAYER_TURN' || Boolean(matchResult)}
-              onClick={() => onSelectPlayerAction('FLEE')}
-              title={`Escape chance ${liveFleeChancePct}% (governed by GUILE)`}
-              className={`min-h-[34px] px-1 py-1 rounded-xl border-2 font-crest text-[10px] min-[390px]:text-[11px] font-extrabold tracking-[0.06em] uppercase text-white inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                playerAction === 'FLEE'
-                  ? 'bg-fuchsia-700 border-fuchsia-300 shadow-[0_0_18px_rgba(217,70,239,0.65)]'
-                  : 'bg-black/85 border-fuchsia-600/75 hover:border-fuchsia-400'
-              }`}
-            >
-              <Wind className="w-3 h-3 shrink-0" aria-hidden="true" />
-              FLEE {liveFleeChancePct}%
-            </button>
-
-            <button
-              type="button"
-              disabled={turn !== 'PLAYER_TURN' || !playerAction || Boolean(matchResult)}
-              onClick={onLockIn}
-              className={`min-h-[34px] px-1 py-1 rounded-xl border-2 font-crest text-[10px] min-[390px]:text-[11px] font-extrabold tracking-[0.06em] uppercase text-white inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                turn === 'PLAYER_TURN' && playerAction
-                  ? 'bg-amber-600 border-amber-200 shadow-[0_0_18px_rgba(245,158,11,0.65)] hover:bg-amber-500'
-                  : 'bg-black/85 border-white/25 text-zinc-400'
-              }`}
-            >
-              <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
-              LOCK IN
-            </button>
-          </div>
-        </section>
-
-        {/* FLYING CARD ANIMATIONS: AUTO-DRAW & GRAVEYARD ASH DISINTEGRATION */}
+        {/* FLYING DRAW & GRAVEYARD ASH ANIMATIONS */}
         <AnimatePresence>
           {isDrawingCard && (
             <motion.div
               key="flying-draw-card"
-              initial={{ x: 118, y: 118, scale: 0.36, rotate: 16, opacity: 0.95 }}
+              initial={{ x: -118, y: 118, scale: 0.36, rotate: -14, opacity: 0.95 }}
               animate={{ x: 0, y: 242, scale: 0.9, rotate: 0, opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.44, ease: [0.22, 1, 0.36, 1] }}
@@ -1336,8 +1136,8 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           {graveyardFlyingSkill && (
             <motion.div
               key={`grave-fly-${graveyardFlyingSkill.id}`}
-              initial={{ x: -34, y: -12, scale: 0.42, rotate: 0, opacity: 1 }}
-              animate={{ x: -124, y: 124, scale: 0.16, rotate: -26, opacity: 0 }}
+              initial={{ x: 0, y: 0, scale: 0.42, rotate: 0, opacity: 1 }}
+              animate={{ x: 124, y: 124, scale: 0.16, rotate: 26, opacity: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.56, ease: [0.22, 1, 0.36, 1] }}
               className="gpu-accelerated pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[90]"
@@ -1349,34 +1149,70 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           )}
         </AnimatePresence>
 
-        {/* 4. PLAYER'S HAND (Tap-to-Equip into EQUIP or TRAP Slot) */}
+        {/* SINGLE HORIZONTAL ACTION BAR ABOVE HAND: Metallic Pill-Shaped [ ATTACK | GUARD | FLEE ] */}
+        <div
+          data-testid="arena-action-bar"
+          className="relative z-40 w-full flex items-center justify-center gap-2 pt-2 pb-1 shrink-0"
+        >
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.95 }}
+            disabled={turn !== 'PLAYER_TURN' || Boolean(matchResult)}
+            onClick={() => handleActionClick('ATTACK')}
+            title={`Clash PWR ${arenaPreview.clashPower}`}
+            className="flex-1 max-w-[126px] min-h-[40px] px-3 rounded-full bg-gradient-to-b from-rose-500 via-red-700 to-rose-950 border border-rose-200/65 border-t-white/75 shadow-[0_12px_28px_rgba(225,29,72,0.5),inset_0_1px_0_rgba(255,255,255,0.45)] font-crest text-[11px] font-black tracking-[0.1em] uppercase text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+          >
+            <Sword className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>ATTACK</span>
+          </motion.button>
+
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.95 }}
+            disabled={turn !== 'PLAYER_TURN' || Boolean(matchResult)}
+            onClick={() => handleActionClick('GUARD')}
+            title={`Guard SHD ${arenaPreview.shieldPower}`}
+            className="flex-1 max-w-[126px] min-h-[40px] px-3 rounded-full bg-gradient-to-b from-cyan-400 via-sky-600 to-indigo-950 border border-cyan-200/70 border-t-white/80 shadow-[0_12px_28px_rgba(0,229,255,0.42),inset_0_1px_0_rgba(255,255,255,0.45)] font-crest text-[11px] font-black tracking-[0.1em] uppercase text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+          >
+            <Shield className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>GUARD</span>
+          </motion.button>
+
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.95 }}
+            disabled={turn !== 'PLAYER_TURN' || Boolean(matchResult)}
+            onClick={() => handleActionClick('FLEE')}
+            title={`Escape chance ${liveFleeChancePct}%`}
+            className="flex-1 max-w-[126px] min-h-[40px] px-3 rounded-full bg-gradient-to-b from-slate-500 via-slate-800 to-zinc-950 border border-white/40 border-t-white/75 shadow-[0_12px_28px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.4)] font-crest text-[11px] font-black tracking-[0.1em] uppercase text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+          >
+            <Wind className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>FLEE</span>
+          </motion.button>
+        </div>
+
+        {/* PLAYER FANNED FACE-UP HAND AT BOTTOM */}
         <section
           aria-label="Player Hand"
-          className="relative z-50 h-[106px] min-[390px]:h-[124px] pt-0.5 pb-0 flex justify-center items-end pointer-events-none shrink-0"
+          className="relative z-50 h-[98px] min-[390px]:h-[112px] flex justify-center items-end pointer-events-none shrink-0"
         >
-          <div className="flex items-end justify-center -space-x-6 pointer-events-auto scale-[0.65] min-[390px]:scale-[0.75] origin-bottom">
+          <div className="flex items-end justify-center -space-x-6 pointer-events-auto scale-[0.62] min-[390px]:scale-[0.72] origin-bottom">
             {hand.map((skill, idx) => {
               const fan = getFanLayout(idx, hand.length);
               const isPopped = poppedSkillId === skill.id;
-              const role = getSkillSlotRole(skill);
               const cardCost = Math.max(1, skill.cost ?? 1);
               const affordable = cardCost <= playerStamina;
               return (
                 <div key={skill.id} className="relative">
-                  <span
-                    className={`pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 z-[95] px-1.5 py-0.5 rounded text-[9px] font-mono font-black uppercase border whitespace-nowrap shadow-md ${
-                      role === 'trap'
-                        ? 'bg-violet-950 text-violet-200 border-violet-400/70'
-                        : 'bg-cyan-950 text-cyan-200 border-cyan-400/70'
-                    }`}
-                  >
-                    {role === 'trap' ? 'TRAP' : 'EQUIP'} · {cardCost}⚡
-                  </span>
                   <SkillCard
                     skill={skill}
                     disabled={turn !== 'PLAYER_TURN' || Boolean(matchResult) || !affordable}
                     isPopped={isPopped}
-                    onCardClick={() => onEquipSkillCard(skill)}
+                    onCardClick={() => {
+                      triggerHapticImpact('light');
+                      playSoundEffect('whoosh');
+                      onEquipSkillCard(skill);
+                    }}
                     onPop={() => onSetPoppedSkillId(skill.id)}
                     onUnpop={() =>
                       onSetPoppedSkillId((prev) => (prev === skill.id ? null : prev))
@@ -1394,7 +1230,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           </div>
         </section>
 
-        {/* PRE-BATTLE STIGMA WARNING (Opponent Stigma Icons ONLY — No Descriptions!) */}
+        {/* PRE-BATTLE STIGMA WARNING */}
         <AnimatePresence>
           {showPreBattleStigmaWarning && opponentStigmaBadges.length > 0 && !matchResult && (
             <OrvSystemWindow
@@ -1420,7 +1256,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           )}
         </AnimatePresence>
 
-        {/* MID-COMBAT TYPE-SPECIFIC STIGMA ACTIVATION WINDOW */}
+        {/* MID-COMBAT STIGMA ACTIVATION WINDOW */}
         <AnimatePresence>
           {activeStigmaEvent && (
             <OrvSystemWindow
@@ -1445,7 +1281,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           )}
         </AnimatePresence>
 
-        {/* 5. VERDICT & VICTORY / DEFEAT / ESCAPED OVERLAYS */}
+        {/* VERDICT & VICTORY / DEFEAT / ESCAPED OVERLAYS (Zero wobble on action buttons!) */}
         <AnimatePresence>
           {pendingJudgment && matchResult === 'VICTORY' && (
             <OrvSystemWindow
@@ -1488,41 +1324,41 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute inset-0 z-[100] bg-black/92 flex items-center justify-center p-6"
+              className="absolute inset-0 z-[100] bg-black/88 flex items-center justify-center p-6"
             >
               <motion.div
                 initial={{ scale: 0.85, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                className={`w-full max-w-[320px] max-h-[90dvh] overflow-y-auto no-scrollbar rounded-2xl border-2 bg-[#0c070d] p-6 text-center shadow-2xl ${
+                className={`w-full max-w-[332px] max-h-[90dvh] overflow-y-auto no-scrollbar rounded-3xl bg-[#1A0B2E]/90 backdrop-blur-xl border border-white/25 p-6 text-center shadow-[0_20px_50px_rgba(0,0,0,0.9)] ${
                   matchResult === 'VICTORY'
-                    ? 'border-sky-400 shadow-[0_0_60px_rgba(56,189,248,0.45)]'
+                    ? 'shadow-[0_0_60px_rgba(0,229,255,0.45)]'
                     : matchResult === 'ESCAPED'
-                      ? 'border-fuchsia-400 shadow-[0_0_60px_rgba(217,70,239,0.45)]'
-                      : 'border-red-600 shadow-[0_0_60px_rgba(220,38,38,0.5)]'
+                      ? 'shadow-[0_0_60px_rgba(217,70,239,0.45)]'
+                      : 'shadow-[0_0_60px_rgba(244,63,94,0.5)]'
                 }`}
               >
                 <h2
-                  className={`font-crest italic text-5xl font-extrabold uppercase tracking-[0.14em] leading-none ${
+                  className={`font-crest text-4xl font-black uppercase tracking-[0.14em] leading-none ${
                     matchResult === 'VICTORY'
-                      ? 'text-sky-300'
+                      ? 'text-cyan-300'
                       : matchResult === 'ESCAPED'
                         ? 'text-fuchsia-300'
-                        : 'text-red-500'
+                        : 'text-rose-400'
                   }`}
                 >
                   {matchResult}
                 </h2>
-                <p className="mt-3 text-xs text-zinc-300 tabular-nums">
+                <p className="mt-3 text-xs text-zinc-200 tabular-nums">
                   {matchResult === 'VICTORY'
-                    ? `${opponent.character.name} shattered · ${player.character.currentWil}/${player.character.maxWil} WIL remaining`
+                    ? `${opponent.character.name} defeated · ${player.character.currentWil}/${player.character.maxWil} WIL remaining`
                     : matchResult === 'ESCAPED'
-                      ? `Safely disengaged from ${opponent.character.name} (${player.character.currentWil}/${player.character.maxWil} WIL)`
-                      : `${player.character.name} shattered · Opponent ${
+                      ? `Safely disengaged from ${opponent.character.name}`
+                      : `${player.character.name} defeated · ${
                           oppHpHidden
                             ? '??/??'
                             : `${opponent.character.currentWil}/${opponent.character.maxWil}`
-                        } WIL`}
+                        } WIL remaining`}
                 </p>
                 {battleRewards && (
                   <p className="mt-2 text-[11px] font-mono text-amber-300 tabular-nums">
@@ -1534,20 +1370,17 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                 )}
                 {skillLevelUpCount > 0 && (
                   <p className="mt-1.5 text-[11px] font-bold text-emerald-300">
-                    {skillLevelUpCount} Skill Card{skillLevelUpCount > 1 ? 's' : ''} Auto-Leveled Up!
+                    {skillLevelUpCount} Skill Card{skillLevelUpCount > 1 ? 's' : ''} Leveled Up!
                   </p>
                 )}
                 {monsterDropCard && matchResult === 'VICTORY' && (
                   <div className="mt-4 rounded-2xl bg-amber-500/10 border border-amber-400/45 p-3 flex flex-col items-center">
                     <span className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-300 mb-2">
-                      LUCKY MONSTER SKILL DROP!
+                      MONSTER SKILL DROP!
                     </span>
                     <div className="scale-90 -my-2">
                       <SkillCard skill={monsterDropCard} interactiveMode="showcase" />
                     </div>
-                    <span className="mt-2 text-[10px] text-white/75">
-                      Added to your Deck &amp; Skill Vault
-                    </span>
                   </div>
                 )}
                 {earnedStoryGrant && matchResult === 'VICTORY' && (
@@ -1563,12 +1396,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                     </div>
                     <p className="mt-1 text-xs font-extrabold text-white">
                       “{earnedStoryGrant.grant.fragmentName}”
-                    </p>
-                    <p className="mt-0.5 text-[10px] text-white/70 leading-snug">
-                      {earnedStoryGrant.grant.reason}
-                    </p>
-                    <p className="mt-1 text-[10px] text-sky-200/85">
-                      Giant Story: {earnedStoryGrant.grant.giantStoryTitle}
                     </p>
                     {earnedStoryGrant.forgedStoryTitle ? (
                       <p className="mt-2 rounded-xl bg-emerald-500/20 border border-emerald-400/50 px-2.5 py-1.5 text-center text-[10px] font-extrabold uppercase tracking-wider text-emerald-200">
@@ -1589,22 +1416,30 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                   </div>
                 )}
                 <div className="mt-6 flex flex-col gap-2">
-                  <button
+                  <motion.button
                     type="button"
-                    onClick={onPlayAgain}
-                    className="w-full min-h-[44px] px-5 py-2.5 rounded-full border-2 border-white bg-white text-black font-crest text-base font-extrabold uppercase tracking-[0.12em] inline-flex items-center justify-center gap-2 hover:bg-zinc-200 whitespace-nowrap cursor-pointer"
+                    whileTap={{ scale: 0.95 }}
+                    onClick={() => {
+                      triggerHapticImpact('light');
+                      onPlayAgain();
+                    }}
+                    className="w-full min-h-[44px] px-5 py-2.5 rounded-full bg-gradient-to-r from-[#00E5FF] to-sky-400 text-slate-950 font-crest text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-[0_12px_30px_rgba(0,229,255,0.4)] cursor-pointer"
                   >
                     <RotateCcw className="w-4 h-4" aria-hidden="true" />
                     Play Again
-                  </button>
-                  <button
+                  </motion.button>
+                  <motion.button
                     type="button"
-                    onClick={onReturnToDashboard}
-                    className="w-full min-h-[40px] px-4 py-2 rounded-full bg-zinc-900 border border-white/25 text-white font-crest text-sm font-bold uppercase tracking-[0.12em] inline-flex items-center justify-center gap-2 hover:bg-zinc-800 whitespace-nowrap cursor-pointer"
+                    whileTap={{ scale: 0.95 }}
+                    onClick={() => {
+                      triggerHapticImpact('light');
+                      onReturnToDashboard();
+                    }}
+                    className="w-full min-h-[42px] px-4 py-2 rounded-full bg-white/10 border border-white/25 text-white font-crest text-xs font-bold uppercase tracking-[0.12em] inline-flex items-center justify-center gap-2 hover:bg-white/20 cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                     Return to Dashboard
-                  </button>
+                  </motion.button>
                 </div>
               </motion.div>
             </motion.div>
@@ -1618,7 +1453,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute inset-0 z-[110] bg-black/92 flex items-center justify-center p-5"
+              className="absolute inset-0 z-[110] bg-black/90 flex items-center justify-center p-5"
               role="dialog"
               aria-modal="true"
               aria-label="PVM Arena Forfeit Penalty"
@@ -1630,7 +1465,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                   'abandon'
                 );
                 return (
-                  <div className="w-full max-w-[320px] rounded-2xl border-2 border-rose-500/75 bg-zinc-950 p-5 text-center shadow-[0_0_50px_rgba(244,63,94,0.45)]">
+                  <div className="w-full max-w-[320px] rounded-3xl border border-rose-500/65 bg-[#1A0B2E]/90 backdrop-blur-xl p-5 text-center shadow-[0_20px_50px_rgba(0,0,0,0.9)]">
                     <div className="w-10 h-10 rounded-full bg-rose-500/20 border border-rose-400/50 mx-auto flex items-center justify-center mb-2.5">
                       <AlertTriangle className="w-5 h-5 text-amber-300" aria-hidden="true" />
                     </div>
@@ -1638,7 +1473,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                       Forfeit PVM Battle?
                     </h3>
                     <p className="mt-2 text-xs text-rose-100/90 leading-relaxed">
-                      You cannot flee PVM for free. Surrendering now costs{' '}
+                      Surrendering costs{' '}
                       <strong className="text-amber-300">-{arenaPen.coinPenalty} Coins</strong>,{' '}
                       <strong className="text-rose-300">-{arenaPen.xpPenalty} XP</strong>, and{' '}
                       <strong className="text-white">+1 Loss</strong>.

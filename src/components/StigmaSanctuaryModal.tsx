@@ -49,8 +49,8 @@ export const StigmaSanctuaryModal: React.FC<StigmaSanctuaryModalProps> = ({
     <div
       className={
         embedded
-          ? 'w-full flex-1 min-h-0 rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-cyan-400/20 border-t border-t-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden'
-          : 'w-full max-w-3xl max-h-[92vh] rounded-3xl bg-slate-950/75 backdrop-blur-xl border border-cyan-400/25 border-t border-t-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden'
+          ? 'w-full flex-1 min-h-0 rounded-2xl bg-[#1A0B2E]/80 backdrop-blur-xl border border-white/20 border-t border-t-white/30 shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden'
+          : 'w-full max-w-3xl max-h-[92vh] rounded-3xl bg-[#1A0B2E]/85 backdrop-blur-xl border border-white/20 border-t border-t-white/30 shadow-[0_20px_50px_rgba(0,0,0,0.9)] flex flex-col overflow-hidden'
       }
     >
       {/* Header (shown in modal mode or compact sanctuary header) */}

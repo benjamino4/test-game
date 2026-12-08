@@ -5,9 +5,14 @@ import {
   StoryFragmentId,
 } from '../types';
 
+export const FABLE_CODEX_ALTAR_BG =
+  '/src/assets/images/fable_codex_altar_1796750310182.jpg';
+
 export const FABLE_ARTWORK = {
   kingsExecution: '/src/assets/images/fable_kings_execution_art_1796221788470.jpg',
   omniscientBookmark: '/src/assets/images/fable_omniscient_bookmark_art_1796221789549.jpg',
+  unbreakableWall: '/src/assets/images/giant_unbreakable_wall_1796750309330.jpg',
+  torchFirstScenario: '/src/assets/images/torch_first_scenario_1796750310940.jpg',
 } as const;
 
 export const GIANT_STORY_SKILL_CARDS: Record<
@@ -125,3 +130,47 @@ export const GIANT_STORIES: GiantStoryDefinition[] = [
     rewardSummary: 'Permanent +4 PWR & +3 GUI',
   },
 ];
+
+export interface FableCodexVisualMeta {
+  chapterNumeral: string;
+  constellationSign: string;
+  epigraph: string;
+  artworkUrl: string;
+  auraGradient: string;
+  glowRgb: string;
+}
+
+export const FABLE_CODEX_VISUALS: Record<string, FableCodexVisualMeta> = {
+  'giant-unbreakable-wall': {
+    chapterNumeral: 'I',
+    constellationSign: 'Bastion of the Iron Vow',
+    epigraph: '“When blades shatter upon resolve, the wall itself speaks your name.”',
+    artworkUrl: FABLE_ARTWORK.unbreakableWall,
+    auraGradient: 'from-cyan-500/30 via-sky-900/20 to-indigo-950/60',
+    glowRgb: '56, 189, 248',
+  },
+  'giant-merciless-king': {
+    chapterNumeral: 'II',
+    constellationSign: 'Crown of Crimson Verdict',
+    epigraph: '“A sovereign never negotiates with fractured shields.”',
+    artworkUrl: FABLE_ARTWORK.kingsExecution,
+    auraGradient: 'from-rose-600/35 via-red-900/25 to-amber-950/50',
+    glowRgb: '244, 63, 94',
+  },
+  'giant-fourth-wall': {
+    chapterNumeral: 'III',
+    constellationSign: 'Eye Beyond the Margin',
+    epigraph: '“Every scenario is a page already folded in the reader’s palm.”',
+    artworkUrl: FABLE_ARTWORK.omniscientBookmark,
+    auraGradient: 'from-purple-600/35 via-fuchsia-900/25 to-indigo-950/50',
+    glowRgb: '168, 85, 247',
+  },
+  'giant-star-vanguard': {
+    chapterNumeral: 'IV',
+    constellationSign: 'Ember of the First Gate',
+    epigraph: '“Before constellations watch, one lone flame refuses to go dark.”',
+    artworkUrl: FABLE_ARTWORK.torchFirstScenario,
+    auraGradient: 'from-amber-500/35 via-orange-900/20 to-stone-950/50',
+    glowRgb: '245, 158, 11',
+  },
+};

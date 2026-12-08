@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { motion } from 'motion/react';
-import { Radio, Search, Sparkles, Swords, Wifi, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Sparkles, Swords, X } from 'lucide-react';
 import { Character } from '../types';
-import { PVP_RADAR_BG_URL } from '../utils/skillCardVisuals';
+import { playSoundEffect } from '../utils/audioEngine';
+import { triggerHapticImpact } from '../utils/haptics';
 import { CharacterCard } from './CharacterCard';
 
 interface PvpMatchmakingModalProps {
@@ -12,12 +13,113 @@ interface PvpMatchmakingModalProps {
   onCancel: () => void;
 }
 
-const SEARCH_MESSAGES = [
-  'Opening Star Stream channel relay...',
-  'Scanning Seoul Dome contenders near your rank...',
-  'Calibrating WILL & psychological brackets...',
-  'Target lock acquired! Synchronizing duel...',
-];
+const RuneRingOuterSvg: React.FC = () => (
+  <svg
+    viewBox="0 0 320 320"
+    aria-hidden="true"
+    className="w-full h-full overflow-visible"
+    style={{
+      filter: 'drop-shadow(0 0 18px rgba(0, 229, 255, 0.78))',
+    }}
+  >
+    <circle
+      cx="160"
+      cy="160"
+      r="146"
+      fill="none"
+      stroke="rgba(0, 229, 255, 0.75)"
+      strokeWidth="2.2"
+      strokeDasharray="14 6 4 6"
+    />
+    <circle
+      cx="160"
+      cy="160"
+      r="130"
+      fill="none"
+      stroke="rgba(165, 243, 252, 0.45)"
+      strokeWidth="1"
+      strokeDasharray="3 8"
+    />
+    <polygon
+      points="160,12 290,235 30,235"
+      fill="none"
+      stroke="rgba(34, 211, 238, 0.45)"
+      strokeWidth="1.2"
+    />
+    <polygon
+      points="160,308 290,85 30,85"
+      fill="none"
+      stroke="rgba(34, 211, 238, 0.35)"
+      strokeWidth="1.2"
+    />
+    {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
+      const rad = (deg * Math.PI) / 180;
+      const x = 160 + Math.cos(rad) * 146;
+      const y = 160 + Math.sin(rad) * 146;
+      return (
+        <g key={deg} transform={`translate(${x}, ${y}) rotate(${deg})`}>
+          <polygon points="0,-6 5,0 0,6 -5,0" fill="#67e8f9" />
+        </g>
+      );
+    })}
+  </svg>
+);
+
+const RuneRingInnerSvg: React.FC = () => (
+  <svg
+    viewBox="0 0 260 260"
+    aria-hidden="true"
+    className="w-full h-full overflow-visible"
+    style={{
+      filter: 'drop-shadow(0 0 20px rgba(244, 63, 94, 0.85))',
+    }}
+  >
+    <circle
+      cx="130"
+      cy="130"
+      r="116"
+      fill="none"
+      stroke="rgba(244, 63, 94, 0.85)"
+      strokeWidth="2.4"
+      strokeDasharray="10 5 2 5"
+    />
+    <circle
+      cx="130"
+      cy="130"
+      r="102"
+      fill="none"
+      stroke="rgba(251, 113, 133, 0.45)"
+      strokeWidth="1.2"
+    />
+    <rect
+      x="48"
+      y="48"
+      width="164"
+      height="164"
+      fill="none"
+      stroke="rgba(244, 63, 94, 0.4)"
+      strokeWidth="1.2"
+    />
+    <rect
+      x="48"
+      y="48"
+      width="164"
+      height="164"
+      transform="rotate(45 130 130)"
+      fill="none"
+      stroke="rgba(251, 113, 133, 0.35)"
+      strokeWidth="1.2"
+    />
+    {[0, 60, 120, 180, 240, 300].map((deg) => {
+      const rad = (deg * Math.PI) / 180;
+      const x = 130 + Math.cos(rad) * 116;
+      const y = 130 + Math.sin(rad) * 116;
+      return (
+        <circle key={deg} cx={x} cy={y} r="3.5" fill="#fb7185" />
+      );
+    })}
+  </svg>
+);
 
 export const PvpMatchmakingModal: React.FC<PvpMatchmakingModalProps> = ({
   playerCharacter,
@@ -25,31 +127,33 @@ export const PvpMatchmakingModal: React.FC<PvpMatchmakingModalProps> = ({
   onMatchReady,
   onCancel,
 }) => {
-  const [elapsedSec, setElapsedSec] = useState(0);
   const [phase, setPhase] = useState<'searching' | 'found'>('searching');
-  const [statusIdx, setStatusIdx] = useState(0);
+  const [clashFlash, setClashFlash] = useState(false);
+  const [clashShake, setClashShake] = useState(false);
 
   useEffect(() => {
-    const tick = window.setInterval(() => {
-      setElapsedSec((prev) => prev + 1);
-    }, 1000);
-
-    const step1 = window.setTimeout(() => setStatusIdx(1), 650);
-    const step2 = window.setTimeout(() => setStatusIdx(2), 1350);
     const foundTimer = window.setTimeout(() => {
-      setStatusIdx(3);
       setPhase('found');
-    }, 2050);
+      setClashFlash(true);
+      setClashShake(true);
+      playSoundEffect('clang');
+      triggerHapticImpact('heavy');
+    }, 1850);
+
+    const flashOffTimer = window.setTimeout(() => {
+      setClashFlash(false);
+    }, 2180);
+
+    const shakeOffTimer = window.setTimeout(() => {
+      setClashShake(false);
+    }, 2480);
 
     return () => {
-      window.clearInterval(tick);
-      window.clearTimeout(step1);
-      window.clearTimeout(step2);
       window.clearTimeout(foundTimer);
+      window.clearTimeout(flashOffTimer);
+      window.clearTimeout(shakeOffTimer);
     };
   }, []);
-
-  const timerLabel = `00:${String(elapsedSec).padStart(2, '0')}`;
 
   return (
     <motion.div
@@ -58,186 +162,256 @@ export const PvpMatchmakingModal: React.FC<PvpMatchmakingModalProps> = ({
       exit={{ opacity: 0 }}
       role="dialog"
       aria-modal="true"
-      aria-label="Online PVP Matchmaking Radar"
-      className="fixed inset-0 z-[125] bg-black/94 flex items-center justify-center px-3.5 py-4"
+      aria-label="Star Stream Matchmaking Summoning"
+      data-testid="pvp-matchmaking-modal"
+      data-phase={phase}
+      className="fixed inset-0 z-[125] bg-[#05030b] flex items-center justify-center overflow-hidden"
     >
-      <motion.div
-        initial={{ scale: 0.92, opacity: 0, y: 12 }}
-        animate={{ scale: 1, opacity: 1, y: 0 }}
-        exit={{ scale: 0.94, opacity: 0, y: 10 }}
-        transition={{ duration: 0.2 }}
-        className="relative w-full max-w-[392px] rounded-3xl border border-cyan-400/40 overflow-hidden bg-zinc-950 shadow-[0_28px_80px_rgba(0,0,0,0.98),0_0_40px_rgba(34,211,238,0.2)]"
-      >
-        {/* Cosmic Constellation Radar Backdrop */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-50 bg-cover bg-center bg-cover-hq"
-          style={{ backgroundImage: `url("${PVP_RADAR_BG_URL}")` }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/70 via-black/65 to-black/95"
-        />
+      {/* Dark Dungeon Background + Heavy Vignette Edges */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-cover bg-center scale-105 opacity-70"
+        style={{ backgroundImage: 'url("/dungeon-bg.jpg")' }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 45%, rgba(26, 11, 46, 0.35) 12%, rgba(5, 3, 12, 0.88) 65%, rgba(0, 0, 0, 0.99) 100%)',
+        }}
+      />
 
-        {/* Header */}
-        <div className="relative z-10 px-4 py-3 border-b border-white/15 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse shadow-[0_0_10px_rgba(34,211,238,0.95)]" />
-            <div>
-              <h2 className="text-xs font-black uppercase tracking-[0.2em] text-white">
-                {phase === 'searching' ? 'SEARCHING ONLINE PLAYERS' : 'CONTENDER LOCKED'}
-              </h2>
-              <p className="text-[10px] font-mono text-cyan-200/80 tabular-nums">
-                CH-491 · ELAPSED {timerLabel}
-              </p>
-            </div>
+      {/* Full-Screen White Impact Flash When Match Found */}
+      <AnimatePresence>
+        {clashFlash && (
+          <motion.div
+            key="matchmaking-white-flash"
+            aria-hidden="true"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: [0, 1, 0] }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.32, times: [0, 0.2, 1], ease: 'easeOut' }}
+            className="pointer-events-none fixed inset-0 z-[160] bg-white"
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Main Summoning / Clash Stage with Massive Screen Shake on Slam */}
+      <motion.div
+        animate={
+          clashShake
+            ? {
+                x: [0, -16, 16, -13, 12, -8, 6, 0],
+                y: [0, 12, -11, 10, -8, 5, -3, 0],
+                scale: [1.03, 0.98, 1.02, 1],
+              }
+            : { x: 0, y: 0, scale: 1 }
+        }
+        transition={{ duration: 0.56, ease: 'easeOut' }}
+        className="relative z-10 w-full max-w-[430px] h-[100dvh] sm:h-auto sm:min-h-[680px] px-4 py-6 flex flex-col items-center justify-between text-center"
+      >
+        {/* Top Minimal Title + Cancel */}
+        <div className="w-full flex items-center justify-between gap-2">
+          <div className="text-left">
+            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.26em] text-cyan-300/90">
+              STAR STREAM ARENA
+            </p>
+            <h2 className="font-crest text-lg font-extrabold uppercase tracking-[0.14em] text-amber-200 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
+              {phase === 'searching' ? 'SUMMONING RITE' : 'CHALLENGER CLASH'}
+            </h2>
           </div>
 
           {phase === 'searching' && (
-            <button
+            <motion.button
               type="button"
-              onClick={onCancel}
+              whileTap={{ scale: 0.94 }}
+              onClick={() => {
+                triggerHapticImpact('light');
+                onCancel();
+              }}
               aria-label="Cancel matchmaking"
-              className="w-8 h-8 rounded-full bg-white/10 border border-white/25 flex items-center justify-center text-white hover:bg-white/20 cursor-pointer"
+              className="w-10 h-10 rounded-full bg-[#1A0B2E]/80 backdrop-blur-xl border border-white/20 flex items-center justify-center text-white hover:bg-white/15 cursor-pointer shadow-[0_10px_28px_rgba(0,0,0,0.75)]"
             >
               <X className="w-4 h-4" aria-hidden="true" />
-            </button>
+            </motion.button>
           )}
         </div>
 
-        {/* Center Radar vs VS Matchup */}
-        <div className="relative z-10 px-4 py-6 flex flex-col items-center text-center">
+        {/* Center Summoning Circle & Opponent Top-Slam Duel */}
+        <div className="relative flex-1 w-full flex flex-col items-center justify-center my-2">
           {phase === 'searching' ? (
-            <>
-              <div className="relative w-40 h-40 flex items-center justify-center mb-4">
-                {/* Concentric Pulse Rings */}
-                <motion.div
-                  aria-hidden="true"
-                  animate={{ scale: [0.65, 1.35], opacity: [0.85, 0] }}
-                  transition={{ duration: 1.6, repeat: Infinity, ease: 'easeOut' }}
-                  className="absolute inset-0 rounded-full border border-cyan-300/75"
-                />
-                <motion.div
-                  aria-hidden="true"
-                  animate={{ scale: [0.65, 1.35], opacity: [0.85, 0] }}
-                  transition={{ duration: 1.6, delay: 0.8, repeat: Infinity, ease: 'easeOut' }}
-                  className="absolute inset-0 rounded-full border border-sky-400/60"
-                />
-                <motion.div
-                  aria-hidden="true"
-                  animate={{ rotate: 360 }}
-                  transition={{ duration: 3.4, repeat: Infinity, ease: 'linear' }}
-                  className="absolute inset-2 rounded-full border-2 border-dashed border-cyan-400/55"
-                />
+            <div className="relative flex items-center justify-center w-[280px] h-[280px] sm:w-[320px] sm:h-[320px]">
+              {/* Massive Counter-Rotating Cyan & Crimson SVG Runes (10s infinite loop) */}
+              <motion.div
+                data-testid="rune-ring-cyan"
+                animate={{ rotate: 360 }}
+                transition={{ duration: 10, repeat: Infinity, ease: 'linear' }}
+                className="pointer-events-none absolute inset-0"
+              >
+                <RuneRingOuterSvg />
+              </motion.div>
 
-                <div className="w-20 h-28 rounded-xl overflow-hidden border border-white/40 shadow-[0_0_24px_rgba(56,189,248,0.45)]">
-                  <CharacterCard character={playerCharacter} />
+              <motion.div
+                data-testid="rune-ring-crimson"
+                animate={{ rotate: -360 }}
+                transition={{ duration: 10, repeat: Infinity, ease: 'linear' }}
+                className="pointer-events-none absolute inset-6 sm:inset-7"
+              >
+                <RuneRingInnerSvg />
+              </motion.div>
+
+              {/* Ambient Pulsing Aura Behind Floating Player Card */}
+              <motion.div
+                aria-hidden="true"
+                animate={{ scale: [0.95, 1.12, 0.95], opacity: [0.65, 0.98, 0.65] }}
+                transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
+                className="pointer-events-none absolute w-40 h-56 rounded-full blur-2xl bg-gradient-to-tr from-cyan-500/45 via-fuchsia-500/30 to-rose-500/45"
+              />
+
+              {/* Floating Pulsing Player Character Card */}
+              <motion.div
+                animate={{ y: [0, -8, 0], scale: [1, 1.025, 1] }}
+                transition={{ duration: 2.6, repeat: Infinity, ease: 'easeInOut' }}
+                className="relative z-20 w-[112px] sm:w-[128px] shadow-[0_20px_50px_rgba(0,0,0,0.9)]"
+              >
+                <CharacterCard character={playerCharacter} />
+              </motion.div>
+            </div>
+          ) : (
+            <div className="relative w-full flex flex-col items-center justify-center gap-3">
+              {/* Frozen Halted Runes Background */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-45"
+              >
+                <div className="w-[300px] h-[300px] relative">
+                  <div className="absolute inset-0">
+                    <RuneRingOuterSvg />
+                  </div>
+                  <div className="absolute inset-7">
+                    <RuneRingInnerSvg />
+                  </div>
                 </div>
               </div>
 
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-950/80 border border-cyan-400/40 text-[10px] font-bold uppercase tracking-wider text-cyan-200 mb-2">
-                <Radio className="w-3.5 h-3.5 animate-pulse" aria-hidden="true" />
-                <span>PVP Star Stream Queue</span>
-              </div>
-
-              <p className="text-xs font-semibold text-white/90 min-h-[20px]">
-                {SEARCH_MESSAGES[statusIdx]}
-              </p>
-
-              <div className="mt-4 w-full max-w-[260px] h-1.5 rounded-full bg-white/15 overflow-hidden">
-                <motion.div
-                  initial={{ width: '12%' }}
-                  animate={{ width: '92%' }}
-                  transition={{ duration: 2, ease: 'easeInOut' }}
-                  className="h-full rounded-full bg-gradient-to-r from-cyan-400 via-white to-sky-400"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={onCancel}
-                className="mt-5 px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-xs font-bold uppercase tracking-wider text-white cursor-pointer"
+              {/* Opponent Card Violently Slams Down From Top of Screen */}
+              <motion.div
+                data-testid="matchmaking-opponent-slam"
+                initial={{ y: -420, scale: 1.45, opacity: 0, rotate: -6 }}
+                animate={{ y: 0, scale: 1, opacity: 1, rotate: 0 }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 560,
+                  damping: 22,
+                  mass: 0.9,
+                }}
+                className="relative z-30 flex flex-col items-center"
               >
-                Cancel Search
-              </button>
+                <div className="w-[116px] sm:w-[128px] shadow-[0_24px_60px_rgba(244,63,94,0.65)]">
+                  <CharacterCard character={matchedOpponent} />
+                </div>
+                <div className="mt-1.5 px-3 py-1 rounded-full bg-[#1A0B2E]/85 backdrop-blur-xl border border-rose-400/50 shadow-[0_12px_30px_rgba(0,0,0,0.85)]">
+                  <p className="font-crest text-xs font-extrabold uppercase tracking-wider text-rose-200">
+                    {matchedOpponent.name}
+                  </p>
+                </div>
+              </motion.div>
+
+              {/* Center VS Shock Emblem */}
+              <motion.div
+                initial={{ scale: 2.2, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ delay: 0.12, type: 'spring', stiffness: 460, damping: 18 }}
+                className="relative z-40 my-0.5 flex items-center gap-3"
+              >
+                <span className="h-[1px] w-12 bg-gradient-to-r from-transparent via-amber-300 to-transparent" />
+                <span className="font-crest italic text-3xl font-black tracking-[0.18em] text-amber-300 drop-shadow-[0_0_24px_rgba(251,191,36,0.95)]">
+                  VS
+                </span>
+                <span className="h-[1px] w-12 bg-gradient-to-r from-transparent via-amber-300 to-transparent" />
+              </motion.div>
+
+              {/* Player Card Grounded Below Clash */}
+              <motion.div
+                initial={{ y: 40, opacity: 0.7 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 24 }}
+                className="relative z-30 flex flex-col items-center"
+              >
+                <div className="w-[104px] sm:w-[116px] shadow-[0_20px_50px_rgba(0,229,255,0.45)]">
+                  <CharacterCard character={playerCharacter} />
+                </div>
+                <div className="mt-1.5 px-3 py-0.5 rounded-full bg-[#1A0B2E]/85 backdrop-blur-xl border border-cyan-400/45">
+                  <p className="font-crest text-[11px] font-extrabold uppercase tracking-wider text-cyan-200">
+                    {playerCharacter.name}
+                  </p>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom System Message (No Loading Bar!) OR Clash Proceed Actions */}
+        <div className="w-full space-y-3">
+          {phase === 'searching' ? (
+            <>
+              <motion.div
+                animate={{ opacity: [0.78, 1, 0.78] }}
+                transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+                className="w-full rounded-2xl bg-[#1A0B2E]/80 backdrop-blur-xl border border-cyan-300/45 px-4 py-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.8),0_0_26px_rgba(0,229,255,0.28)]"
+              >
+                <p
+                  data-testid="matchmaking-system-msg"
+                  className="font-mono text-xs font-bold tracking-wide text-cyan-200 drop-shadow-[0_0_12px_rgba(34,211,238,0.85)]"
+                >
+                  [SYSTEM]: Scanning the Star Stream for an opponent...
+                </p>
+              </motion.div>
+
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.94 }}
+                onClick={() => {
+                  triggerHapticImpact('light');
+                  onCancel();
+                }}
+                className="px-6 min-h-[42px] rounded-full bg-[#1A0B2E]/80 backdrop-blur-xl hover:bg-white/15 border border-white/20 text-xs font-bold uppercase tracking-widest text-white/90 cursor-pointer shadow-[0_12px_30px_rgba(0,0,0,0.8)]"
+              >
+                Abort Summon
+              </motion.button>
             </>
           ) : (
             <motion.div
-              initial={{ opacity: 0, scale: 0.94 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="w-full space-y-4"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.2 }}
+              className="flex items-center gap-2.5 w-full"
             >
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/55 text-[10px] font-black uppercase tracking-widest text-emerald-300">
-                <Wifi className="w-3.5 h-3.5" aria-hidden="true" />
-                Online Opponent Found
-              </div>
-
-              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 overflow-hidden py-1">
-                <motion.div
-                  initial={{ x: -72, opacity: 0, scale: 0.9 }}
-                  animate={{ x: 0, opacity: 1, scale: 1 }}
-                  transition={{ type: 'spring', stiffness: 280, damping: 22 }}
-                  className="flex flex-col items-center"
-                >
-                  <div className="w-24 shadow-[0_14px_34px_rgba(34,211,238,0.28)]">
-                    <CharacterCard character={playerCharacter} />
-                  </div>
-                  <p className="mt-1.5 text-[11px] font-black uppercase text-white truncate max-w-[115px]">
-                    {playerCharacter.name}
-                  </p>
-                  <p className="text-[10px] text-cyan-300 font-mono tabular-nums">
-                    WIL {playerCharacter.stats.wil} · PWR {playerCharacter.stats.pwr}
-                  </p>
-                </motion.div>
-
-                <motion.div
-                  initial={{ scale: 0.5, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  transition={{ delay: 0.14, type: 'spring', stiffness: 360, damping: 18 }}
-                  className="flex flex-col items-center"
-                >
-                  <span className="font-crest italic text-2xl font-black text-amber-300 drop-shadow-[0_0_16px_rgba(251,191,36,0.85)]">
-                    VS
-                  </span>
-                  <Search className="w-3.5 h-3.5 text-white/50 mt-1" aria-hidden="true" />
-                </motion.div>
-
-                <motion.div
-                  initial={{ x: 72, opacity: 0, scale: 0.9 }}
-                  animate={{ x: 0, opacity: 1, scale: 1 }}
-                  transition={{ delay: 0.08, type: 'spring', stiffness: 280, damping: 22 }}
-                  className="flex flex-col items-center"
-                >
-                  <div className="w-24 shadow-[0_14px_34px_rgba(244,63,94,0.34)]">
-                    <CharacterCard character={matchedOpponent} />
-                  </div>
-                  <p className="mt-1.5 text-[11px] font-black uppercase text-rose-200 truncate max-w-[115px]">
-                    {matchedOpponent.name}
-                  </p>
-                  <p className="text-[10px] text-rose-300 font-mono tabular-nums">
-                    WIL {matchedOpponent.stats.wil} · PWR {matchedOpponent.stats.pwr}
-                  </p>
-                </motion.div>
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={onCancel}
-                  className="px-4 min-h-[42px] rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold uppercase tracking-wider text-white cursor-pointer"
-                >
-                  Back
-                </button>
-                <button
-                  type="button"
-                  onClick={onMatchReady}
-                  className="flex-1 min-h-[42px] px-4 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-black uppercase tracking-[0.16em] inline-flex items-center justify-center gap-2 shadow-[0_0_24px_rgba(255,255,255,0.35)] cursor-pointer"
-                >
-                  <Swords className="w-4 h-4" aria-hidden="true" />
-                  <span>Proceed to Scenario</span>
-                  <Sparkles className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
-                </button>
-              </div>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.95 }}
+                onClick={() => {
+                  triggerHapticImpact('light');
+                  onCancel();
+                }}
+                className="px-5 min-h-[48px] rounded-full bg-[#1A0B2E]/80 backdrop-blur-xl hover:bg-white/15 border border-white/20 text-xs font-bold uppercase tracking-wider text-white cursor-pointer shadow-[0_16px_36px_rgba(0,0,0,0.85)]"
+              >
+                Back
+              </motion.button>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.95 }}
+                onClick={() => {
+                  triggerHapticImpact('light');
+                  onMatchReady();
+                }}
+                className="flex-1 min-h-[48px] px-5 rounded-full bg-gradient-to-r from-[#00E5FF] via-cyan-300 to-sky-400 text-slate-950 font-crest text-xs font-black uppercase tracking-[0.16em] inline-flex items-center justify-center gap-2 shadow-[0_16px_40px_rgba(0,229,255,0.45)] cursor-pointer"
+              >
+                <Swords className="w-4 h-4" aria-hidden="true" />
+                <span>Enter Scenario</span>
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              </motion.button>
             </motion.div>
           )}
         </div>

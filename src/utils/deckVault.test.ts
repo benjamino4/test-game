@@ -4,6 +4,7 @@ import { STARTER_INVENTORY } from '../data/skills';
 import { GIANT_STORY_SKILL_CARDS } from '../data/stories';
 import { INITIAL_STORY_STATE } from './storySystem';
 import {
+  computeDeckCarouselPose,
   computeDeckSynergySummary,
   getCardNarrativeContext,
   getUncollectedMonsterTrophies,
@@ -61,4 +62,23 @@ test('getCardNarrativeContext links Giant Story Fable cards to Story Fragment pr
   assert.equal(context.storyConnection?.giantStoryTitle, 'Gospel of the Merciless Sovereign');
   assert.equal(context.storyConnection?.fragmentProgress, 5);
   assert.equal(context.storyConnection?.isAwakened, true);
+});
+
+test('computeDeckCarouselPose centers active card cleanly and tilts flanking cards symmetrically', () => {
+  const center = computeDeckCarouselPose(0);
+  assert.equal(center.isCenter, true);
+  assert.equal(center.scale, 1);
+  assert.equal(center.rotateY, 0);
+  assert.equal(center.opacity, 1);
+
+  const left = computeDeckCarouselPose(-1);
+  const right = computeDeckCarouselPose(1);
+  assert.equal(left.isCenter, false);
+  assert.equal(left.scale, right.scale);
+  assert.equal(left.rotateY, -right.rotateY);
+  assert.ok(center.zIndex > left.zIndex);
+
+  const far = computeDeckCarouselPose(3);
+  assert.ok(far.scale < right.scale);
+  assert.ok(far.opacity < right.opacity);
 });

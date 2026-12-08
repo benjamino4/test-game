@@ -1,29 +1,12 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
+import { AdminPanel } from './components/AdminPanel';
+import { ArenaView } from './components/ArenaView';
 import type { ArenaVfxCanvasHandle } from './components/ArenaVfxCanvas';
 import { Dashboard } from './components/Dashboard';
-
-const AdminPanel = lazy(() =>
-  import('./components/AdminPanel').then((m) => ({ default: m.AdminPanel }))
-);
-const ArenaView = lazy(() =>
-  import('./components/ArenaView').then((m) => ({ default: m.ArenaView }))
-);
-const PvmEncounterModal = lazy(() =>
-  import('./components/PvmEncounterModal').then((m) => ({
-    default: m.PvmEncounterModal,
-  }))
-);
-const PvpMatchmakingModal = lazy(() =>
-  import('./components/PvpMatchmakingModal').then((m) => ({
-    default: m.PvpMatchmakingModal,
-  }))
-);
-const OrvSystemWindow = lazy(() =>
-  import('./components/OrvSystemWindow').then((m) => ({
-    default: m.OrvSystemWindow,
-  }))
-);
+import { OrvSystemWindow } from './components/OrvSystemWindow';
+import { PvmEncounterModal } from './components/PvmEncounterModal';
+import { PvpMatchmakingModal } from './components/PvpMatchmakingModal';
 import { pullPackCards, STARTER_INVENTORY } from './data/skills';
 import {
   CHARACTER_CATALOG,
@@ -1898,6 +1881,10 @@ export default function App() {
     };
   };
 
+  useEffect(() => {
+    document.body.dataset.state = screen;
+  }, [screen]);
+
   // Auto-Draw Phase at the start of the player's turn (honors System Override Rigged RNG)
   useEffect(() => {
     if (screen !== 'arena' || turn !== 'DRAW_PHASE' || matchResult) return;
@@ -2056,8 +2043,12 @@ export default function App() {
     }
   };
 
-  const handleLockIn = () => {
-    if (turn !== 'PLAYER_TURN' || !playerAction || matchResult) return;
+  const handleLockIn = (overrideAction?: CombatAction) => {
+    const activeChoice = overrideAction ?? playerAction;
+    if (turn !== 'PLAYER_TURN' || !activeChoice || matchResult) return;
+    if (overrideAction) {
+      setPlayerAction(overrideAction);
+    }
 
     const roundEquipCard = playerEquipCard;
     const roundTrapCard = playerTrapCard;
@@ -2085,7 +2076,7 @@ export default function App() {
     );
     const newTelemetryTurn: PlayerTelemetryTurn = {
       turnNumber,
-      action: playerAction,
+      action: activeChoice,
       playedCard: Boolean(roundPrimarySkill),
       cardName: roundPrimarySkill?.name,
       reactionTime: reactionTimeMs,
@@ -2103,7 +2094,7 @@ export default function App() {
       playerId: playerProfile.id,
       playerName: playerProfile.username,
       turnNumber,
-      action: playerAction,
+      action: activeChoice,
       playedCardName: roundPrimarySkill?.name ?? null,
       reactionTimeMs,
       hpPct: playerHpSnapshot,
@@ -2240,7 +2231,7 @@ export default function App() {
           };
 
           const turnResult = resolveCombatTurn({
-            playerAction,
+            playerAction: activeChoice,
             opponentAction: aiChoice,
             playerStats: effectivePlayerStats,
             opponentStats: opponent.character.stats,
@@ -2317,12 +2308,12 @@ export default function App() {
             }
           }
 
-          if (playerAction === 'GUARD') {
+          if (activeChoice === 'GUARD') {
             matchTelemetryRef.current.guardsUsed += 1;
             if (aiChoice === 'ATTACK' && !turnResult.playerTrapTriggered) {
               matchTelemetryRef.current.blocksLanded += 1;
             }
-          } else if (playerAction === 'ATTACK') {
+          } else if (activeChoice === 'ATTACK') {
             matchTelemetryRef.current.attacksUsed += 1;
           }
           if (turnResult.playerCrit && turnResult.dmgToOpponent > 0) {
@@ -2464,7 +2455,7 @@ export default function App() {
           }
 
           // Block / Shield Impact VFX
-          if (playerAction === 'GUARD' && aiChoice === 'ATTACK' && !turnResult.playerTrapTriggered) {
+          if (activeChoice === 'GUARD' && aiChoice === 'ATTACK' && !turnResult.playerTrapTriggered) {
             setShieldImpactId(Date.now());
             scheduleTimeout(() => setShieldImpactId(null), 500);
             vfxCanvasRef.current?.spawnShieldSparks(
@@ -2475,7 +2466,7 @@ export default function App() {
           }
           if (
             aiChoice === 'GUARD' &&
-            playerAction === 'ATTACK' &&
+            activeChoice === 'ATTACK' &&
             !turnResult.opponentTrapTriggered &&
             !roundEquipCard?.bypassGuard
           ) {
@@ -3223,29 +3214,27 @@ export default function App() {
 
   if (screen === 'admin' && isAdminUser) {
     return (
-      <Suspense fallback={<div className="min-h-screen bg-black" />}>
-        <AdminPanel
-          customSkillCards={gameConfig.customSkillCards}
-          customMonsters={gameConfig.customMonsters ?? []}
-          systemEvents={gameConfig.systemEvents ?? []}
-          systemOverride={mergeSystemOverride(gameConfig.systemOverride)}
-          studySettings={gameConfig.studySettings ?? { applyAiPredictionsToEnemy: false }}
-          availableCardNames={availableCardNames}
-          livePlayerId={playerProfile.id}
-          livePlayerName={playerProfile.username}
-          livePlayerHistory={playerBehaviorHistory}
-          serverTelemetryByPlayer={gameConfig.playerTelemetry}
-          onForgeCard={handleForgeCardFromAdmin}
-          onDeleteForgedCard={handleDeleteForgedCardFromAdmin}
-          onDeploySystemEvent={handleDeploySystemEventFromAdmin}
-          onDeleteSystemEvent={handleDeleteSystemEventFromAdmin}
-          onCreateMonster={handleCreateMonsterFromAdmin}
-          onDeleteMonster={handleDeleteMonsterFromAdmin}
-          onApplySystemOverride={handleApplySystemOverrideFromAdmin}
-          onUpdateStudySettings={handleUpdateStudySettingsFromAdmin}
-          onClose={handleCloseAdminScreen}
-        />
-      </Suspense>
+      <AdminPanel
+        customSkillCards={gameConfig.customSkillCards}
+        customMonsters={gameConfig.customMonsters ?? []}
+        systemEvents={gameConfig.systemEvents ?? []}
+        systemOverride={mergeSystemOverride(gameConfig.systemOverride)}
+        studySettings={gameConfig.studySettings ?? { applyAiPredictionsToEnemy: false }}
+        availableCardNames={availableCardNames}
+        livePlayerId={playerProfile.id}
+        livePlayerName={playerProfile.username}
+        livePlayerHistory={playerBehaviorHistory}
+        serverTelemetryByPlayer={gameConfig.playerTelemetry}
+        onForgeCard={handleForgeCardFromAdmin}
+        onDeleteForgedCard={handleDeleteForgedCardFromAdmin}
+        onDeploySystemEvent={handleDeploySystemEventFromAdmin}
+        onDeleteSystemEvent={handleDeleteSystemEventFromAdmin}
+        onCreateMonster={handleCreateMonsterFromAdmin}
+        onDeleteMonster={handleDeleteMonsterFromAdmin}
+        onApplySystemOverride={handleApplySystemOverrideFromAdmin}
+        onUpdateStudySettings={handleUpdateStudySettingsFromAdmin}
+        onClose={handleCloseAdminScreen}
+      />
     );
   }
 
@@ -3344,57 +3333,51 @@ export default function App() {
 
         <AnimatePresence>
           {showPvpRadar && pvpMatchedOpponent && (
-            <Suspense fallback={null}>
-              <PvpMatchmakingModal
-                playerCharacter={contenderCharacter}
-                matchedOpponent={pvpMatchedOpponent}
-                onMatchReady={() => {
-                  setShowPvpRadar(false);
-                  setShowSystemWindow(true);
-                }}
-                onCancel={() => {
-                  setShowPvpRadar(false);
-                  setPvpMatchedOpponent(null);
-                }}
-              />
-            </Suspense>
+            <PvpMatchmakingModal
+              playerCharacter={contenderCharacter}
+              matchedOpponent={pvpMatchedOpponent}
+              onMatchReady={() => {
+                setShowPvpRadar(false);
+                setShowSystemWindow(true);
+              }}
+              onCancel={() => {
+                setShowPvpRadar(false);
+                setPvpMatchedOpponent(null);
+              }}
+            />
           )}
         </AnimatePresence>
 
         <AnimatePresence>
           {showSystemWindow && (
-            <Suspense fallback={null}>
-              <OrvSystemWindow
-                lines={[
-                  { label: 'CATEGORY', value: 'Main PVP Duel' },
-                  {
-                    label: 'OPPONENT',
-                    value: pvpMatchedOpponent
-                      ? `${pvpMatchedOpponent.name} (${pvpMatchedOpponent.maxWil} WILL)`
-                      : 'Online Contender',
-                  },
-                  { label: 'CLEAR CONDITION', value: 'Defeat the opponent' },
-                  { label: 'FAILURE', value: 'Defeat' },
-                ]}
-                onAccept={handleAcceptScenario}
-                onClose={() => setShowSystemWindow(false)}
-              />
-            </Suspense>
+            <OrvSystemWindow
+              lines={[
+                { label: 'CATEGORY', value: 'Main PVP Duel' },
+                {
+                  label: 'OPPONENT',
+                  value: pvpMatchedOpponent
+                    ? `${pvpMatchedOpponent.name} (${pvpMatchedOpponent.maxWil} WILL)`
+                    : 'Online Contender',
+                },
+                { label: 'CLEAR CONDITION', value: 'Defeat the opponent' },
+                { label: 'FAILURE', value: 'Defeat' },
+              ]}
+              onAccept={handleAcceptScenario}
+              onClose={() => setShowSystemWindow(false)}
+            />
           )}
         </AnimatePresence>
 
         <AnimatePresence>
           {showPvmModal && (
-            <Suspense fallback={null}>
-              <PvmEncounterModal
-                encounterMonster={pvmOmenMonster}
-                customMonsters={gameConfig.customMonsters ?? []}
-                pvmVictories={pvmVictories}
-                playerCoins={safeProfile.coins}
-                onStartPvmBattle={handleStartPvmBattle}
-                onAbandonWithPenalty={handleAbandonPvmEncounter}
-              />
-            </Suspense>
+            <PvmEncounterModal
+              encounterMonster={pvmOmenMonster}
+              customMonsters={gameConfig.customMonsters ?? []}
+              pvmVictories={pvmVictories}
+              playerCoins={safeProfile.coins}
+              onStartPvmBattle={handleStartPvmBattle}
+              onAbandonWithPenalty={handleAbandonPvmEncounter}
+            />
           )}
         </AnimatePresence>
       </>
@@ -3402,97 +3385,95 @@ export default function App() {
   }
 
   return (
-    <Suspense fallback={<div className="min-h-screen bg-black" />}>
-      <ArenaView
-        arenaPitRef={arenaPitRef}
-        vfxCanvasRef={vfxCanvasRef}
-        opponentCardBoxRef={opponentCardBoxRef}
-        playerCardBoxRef={playerCardBoxRef}
-        playerDropZoneRef={playerDropZoneRef}
-        systemOverride={gameConfig.systemOverride ?? DEFAULT_SYSTEM_OVERRIDE}
-        opponent={opponent}
-        player={player}
-        turn={turn}
-        playerAction={playerAction}
-        opponentAction={opponentAction}
-        isShaking={isShaking}
-        isChromaticAberration={isChromaticAberration}
-        activeArena={activeArena}
-        arenaStatusNote={arenaStatusNote}
-        scenarioTriggerBanner={scenarioTriggerBanner}
-        isSkillWarpActive={isSkillWarpActive}
-        isClashFlash={isClashFlash}
-        isCritCrimsonFlash={isCritCrimsonFlash}
-        currentPrediction={currentPrediction}
-        studyCounterReason={studyCounterReason}
-        opponentBurnDamage={opponentBurnDamage}
-        opponentStunnedTurns={opponentStunnedTurns}
-        activeMonster={activeMonster}
-        oppHpHidden={oppHpHidden}
-        battleMode={battleMode}
-        matchResult={matchResult}
-        turnBadgeText={turnBadgeText}
-        isTimeDilation={isTimeDilation}
-        opponentLockedIn={opponentLockedIn}
-        oppDefeated={oppDefeated}
-        playerDefeated={playerDefeated}
-        critShockwaveId={critShockwaveId}
-        opponentPop={opponentPop}
-        playerEquipCard={playerEquipCard}
-        playerTrapCard={playerTrapCard}
-        opponentEquipCard={opponentEquipCard}
-        opponentTrapCard={opponentTrapCard}
-        revealOpponentTrap={revealOpponentTrap}
-        playerStamina={playerStamina}
-        playerMaxStamina={gameConfig.engine.maxStamina ?? 5}
-        opponentStamina={opponentStamina}
-        opponentMaxStamina={gameConfig.engine.maxStamina ?? 5}
-        playerShieldShattered={playerShieldShattered}
-        opponentShieldShattered={opponentShieldShattered}
-        equipDrainActive={equipDrainActive}
-        isHoveringPlayerZone={isHoveringPlayerZone}
-        isDraggingSkill={isDraggingSkill}
-        playerHpPct={playerHpPct}
-        inMatchStatBuffs={inMatchStatBuffs}
-        activeSummon={activeSummon}
-        graveyardPulse={graveyardPulse}
-        shieldImpactId={shieldImpactId}
-        playerPop={playerPop}
-        arenaPreview={arenaPreview}
-        liveFleeChancePct={liveFleeChancePct}
-        isDrawingCard={isDrawingCard}
-        graveyardFlyingSkill={graveyardFlyingSkill}
-        hand={hand}
-        poppedSkillId={poppedSkillId}
-        opponentStigmaBadges={opponentStigmaBadges}
-        showPreBattleStigmaWarning={showPreBattleStigmaWarning}
-        activeStigmaEvent={activeStigmaEvent}
-        onDismissPreBattleWarning={() => setShowPreBattleStigmaWarning(false)}
-        onDismissStigmaEvent={() => setActiveStigmaEvent(null)}
-        pendingJudgment={pendingJudgment}
-        alignment={alignment}
-        battleRewards={battleRewards}
-        skillLevelUpCount={skillLevelUpCount}
-        monsterDropCard={monsterDropCard}
-        earnedStoryGrant={earnedStoryGrant}
-        showArenaForfeitConfirm={showArenaForfeitConfirm}
-        playerCoins={playerProfile.coins}
-        onArenaHubButtonClick={handleArenaHubButtonClick}
-        onUnequipSlot={handleUnequipSlot}
-        onSelectPlayerAction={setPlayerAction}
-        onLockIn={handleLockIn}
-        onEquipSkillCard={equipSkillCard}
-        onSetPoppedSkillId={setPoppedSkillId}
-        onSetIsDraggingSkill={setIsDraggingSkill}
-        onUpdateHover={updateHover}
-        onSkillDrop={handleSkillDrop}
-        onResolveJudgment={handleResolveJudgment}
-        onForgeGiantStory={handleForgeGiantStory}
-        onPlayAgain={handlePlayAgain}
-        onReturnToDashboard={handleReturnToDashboard}
-        onSetShowArenaForfeitConfirm={setShowArenaForfeitConfirm}
-        onConfirmArenaPvmForfeit={handleConfirmArenaPvmForfeit}
-      />
-    </Suspense>
+    <ArenaView
+      arenaPitRef={arenaPitRef}
+      vfxCanvasRef={vfxCanvasRef}
+      opponentCardBoxRef={opponentCardBoxRef}
+      playerCardBoxRef={playerCardBoxRef}
+      playerDropZoneRef={playerDropZoneRef}
+      systemOverride={gameConfig.systemOverride ?? DEFAULT_SYSTEM_OVERRIDE}
+      opponent={opponent}
+      player={player}
+      turn={turn}
+      playerAction={playerAction}
+      opponentAction={opponentAction}
+      isShaking={isShaking}
+      isChromaticAberration={isChromaticAberration}
+      activeArena={activeArena}
+      arenaStatusNote={arenaStatusNote}
+      scenarioTriggerBanner={scenarioTriggerBanner}
+      isSkillWarpActive={isSkillWarpActive}
+      isClashFlash={isClashFlash}
+      isCritCrimsonFlash={isCritCrimsonFlash}
+      currentPrediction={currentPrediction}
+      studyCounterReason={studyCounterReason}
+      opponentBurnDamage={opponentBurnDamage}
+      opponentStunnedTurns={opponentStunnedTurns}
+      activeMonster={activeMonster}
+      oppHpHidden={oppHpHidden}
+      battleMode={battleMode}
+      matchResult={matchResult}
+      turnBadgeText={turnBadgeText}
+      isTimeDilation={isTimeDilation}
+      opponentLockedIn={opponentLockedIn}
+      oppDefeated={oppDefeated}
+      playerDefeated={playerDefeated}
+      critShockwaveId={critShockwaveId}
+      opponentPop={opponentPop}
+      playerEquipCard={playerEquipCard}
+      playerTrapCard={playerTrapCard}
+      opponentEquipCard={opponentEquipCard}
+      opponentTrapCard={opponentTrapCard}
+      revealOpponentTrap={revealOpponentTrap}
+      playerStamina={playerStamina}
+      playerMaxStamina={gameConfig.engine.maxStamina ?? 5}
+      opponentStamina={opponentStamina}
+      opponentMaxStamina={gameConfig.engine.maxStamina ?? 5}
+      playerShieldShattered={playerShieldShattered}
+      opponentShieldShattered={opponentShieldShattered}
+      equipDrainActive={equipDrainActive}
+      isHoveringPlayerZone={isHoveringPlayerZone}
+      isDraggingSkill={isDraggingSkill}
+      playerHpPct={playerHpPct}
+      inMatchStatBuffs={inMatchStatBuffs}
+      activeSummon={activeSummon}
+      graveyardPulse={graveyardPulse}
+      shieldImpactId={shieldImpactId}
+      playerPop={playerPop}
+      arenaPreview={arenaPreview}
+      liveFleeChancePct={liveFleeChancePct}
+      isDrawingCard={isDrawingCard}
+      graveyardFlyingSkill={graveyardFlyingSkill}
+      hand={hand}
+      poppedSkillId={poppedSkillId}
+      opponentStigmaBadges={opponentStigmaBadges}
+      showPreBattleStigmaWarning={showPreBattleStigmaWarning}
+      activeStigmaEvent={activeStigmaEvent}
+      onDismissPreBattleWarning={() => setShowPreBattleStigmaWarning(false)}
+      onDismissStigmaEvent={() => setActiveStigmaEvent(null)}
+      pendingJudgment={pendingJudgment}
+      alignment={alignment}
+      battleRewards={battleRewards}
+      skillLevelUpCount={skillLevelUpCount}
+      monsterDropCard={monsterDropCard}
+      earnedStoryGrant={earnedStoryGrant}
+      showArenaForfeitConfirm={showArenaForfeitConfirm}
+      playerCoins={playerProfile.coins}
+      onArenaHubButtonClick={handleArenaHubButtonClick}
+      onUnequipSlot={handleUnequipSlot}
+      onSelectPlayerAction={setPlayerAction}
+      onLockIn={handleLockIn}
+      onEquipSkillCard={equipSkillCard}
+      onSetPoppedSkillId={setPoppedSkillId}
+      onSetIsDraggingSkill={setIsDraggingSkill}
+      onUpdateHover={updateHover}
+      onSkillDrop={handleSkillDrop}
+      onResolveJudgment={handleResolveJudgment}
+      onForgeGiantStory={handleForgeGiantStory}
+      onPlayAgain={handlePlayAgain}
+      onReturnToDashboard={handleReturnToDashboard}
+      onSetShowArenaForfeitConfirm={setShowArenaForfeitConfirm}
+      onConfirmArenaPvmForfeit={handleConfirmArenaPvmForfeit}
+    />
   );
 }

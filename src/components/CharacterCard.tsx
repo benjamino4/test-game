@@ -14,9 +14,6 @@ import {
 import { Character, PlayerStats } from '../types';
 import { shouldHideMonsterInfo } from '../utils/pvmEngine';
 
-const CHARACTER_FRAME_URL =
-  '/assets/aistudio/A_blank_premium_trading_card_template_die-cut_crest_shape_wi_c0c950f2.jpg';
-
 const CREST_FRAME_CLIP_PATH =
   'polygon(4.5% 7%, 9% 3.2%, 42.5% 3.2%, 50% 9.5%, 57.5% 3.2%, 91% 3.2%, 95.5% 7%, 95.5% 88.5%, 89.5% 93.8%, 56% 95.4%, 50% 98%, 44% 95.4%, 10.5% 93.8%, 4.5% 88.5%)';
 
@@ -138,13 +135,31 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
       className={`card-container-query relative w-full h-full overflow-hidden ${
         goldenAura ? 'stigma-golden-aura rounded-xl' : ''
       }`}
-      style={{
-        backgroundImage: `url("${CHARACTER_FRAME_URL}")`,
-        backgroundSize: '100% 100%',
-        backgroundPosition: 'center',
-        backgroundRepeat: 'no-repeat',
-      }}
     >
+      {/* Ornate Obsidian-Violet Metallic Die-Cut Crest Backing */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[1]"
+        style={{
+          clipPath: CREST_FRAME_CLIP_PATH,
+          background:
+            'linear-gradient(158deg, #2d1850 0%, #190c30 42%, #0c0519 82%, #1d1036 100%)',
+          boxShadow:
+            'inset 0 2px 0 rgba(253,224,71,0.55), inset 0 0 28px rgba(168,85,247,0.35)',
+        }}
+      />
+      {/* Metallic Gold & Violet Inner Bevel Rim */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-[2.4%] z-[2]"
+        style={{
+          clipPath: CREST_FRAME_CLIP_PATH,
+          border: '1px solid rgba(251, 191, 36, 0.42)',
+          background:
+            'radial-gradient(circle at 50% 30%, rgba(139,92,246,0.22), rgba(7,3,16,0.88) 72%)',
+        }}
+      />
+
       {/* Unique Character Frame Aura Tint Clipped to Crest Silhouette */}
       {(variantKey !== 'obsidian' || goldenAura) && (
         <div
@@ -155,7 +170,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
             background: goldenAura
               ? 'radial-gradient(circle at 50% 40%, rgba(253,224,71,0.75) 0%, rgba(245,158,11,0.45) 70%)'
               : variantStyle.tintOverlay,
-            mixBlendMode: 'color',
+            mixBlendMode: 'screen',
           }}
         />
       )}
@@ -233,13 +248,13 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(({
       </div>
 
       {/* Bottom Dark Panel: Name + 4 Psychological Stats (PWR / SHD / GUI / WIL) */}
-      <div className="absolute top-[66.5%] bottom-[10%] left-[11%] right-[11%] z-20 flex flex-col justify-between px-[3.5%] pt-[1cqw] pb-[0.8cqw] pointer-events-none">
+      <div className="absolute top-[66.5%] bottom-[10%] left-[9%] right-[9%] z-20 flex flex-col justify-between px-[3%] pt-[1cqw] pb-[0.8cqw] pointer-events-none">
         <div className="text-center border-b border-white/20 pb-[1cqw]">
           <h2
             className={`font-crest font-extrabold uppercase text-white leading-none truncate drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] ${
-              character.name.length > 15
-                ? 'text-[5.5cqw] tracking-[0.06em]'
-                : 'text-[6.8cqw] tracking-[0.1em]'
+              character.name.length > 12
+                ? 'text-[5.1cqw] tracking-[0.04em]'
+                : 'text-[6.2cqw] tracking-[0.07em]'
             }`}
           >
             {character.name}

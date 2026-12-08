@@ -9,7 +9,11 @@
 }
 
 .font-crest {
-  font-family: 'Barlow Condensed', sans-serif;
+  font-family: 'Cinzel', 'Barlow Condensed', serif;
+}
+
+.font-cinzel {
+  font-family: 'Cinzel', Georgia, serif;
 }
 
 .font-ios {
@@ -17,7 +21,32 @@
 }
 
 .liquid-glass {
-  background: linear-gradient(135deg, rgba(24, 28, 38, 0.92) 0%, rgba(12, 15, 22, 0.9) 100%);
+  background: linear-gradient(145deg, rgba(26, 11, 46, 0.86) 0%, rgba(12, 6, 24, 0.88) 100%);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+.violet-glass {
+  background: rgba(26, 11, 46, 0.8);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-top-color: rgba(255, 255, 255, 0.34);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8);
+}
+
+.torn-parchment {
+  background:
+    radial-gradient(circle at 18% 18%, rgba(255, 251, 235, 0.72), transparent 52%),
+    radial-gradient(circle at 85% 82%, rgba(180, 83, 9, 0.22), transparent 58%),
+    linear-gradient(155deg, #f8e8c8 0%, #ebd2a4 54%, #ddc08a 100%);
+  clip-path: polygon(
+    0% 6px, 4% 0%, 11% 4px, 19% 0%, 30% 5px, 44% 1px, 57% 5px, 70% 1px, 84% 5px, 95% 0%, 100% 6px,
+    99% 28%, 100% 52%, 98% 76%, 100% 96%,
+    95% 100%, 84% 96%, 72% 100%, 59% 96%, 45% 100%, 31% 96%, 18% 100%, 6% 96%, 0% 100%,
+    1% 74%, 0% 48%, 2% 24%
+  );
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85), inset 0 0 28px rgba(120, 53, 15, 0.22);
 }
 
 .gpu-accelerated {

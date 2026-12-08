@@ -1,20 +1,20 @@
 import { SkillCardData, SkillType } from '../types';
 
 export const TCG_ARTWORK_BY_KEY = {
-  crimsonCleave: '/src/assets/images/tcg_art_crimson_cleave_1796181792617.jpg',
-  blackFlame: '/src/assets/images/tcg_art_black_flame_1796181792896.jpg',
-  ironBulwark: '/src/assets/images/tcg_art_iron_bulwark_1796181794350.jpg',
-  aegisWard: '/src/assets/images/tcg_art_aegis_ward_1796181794633.jpg',
-  tidalSurge: '/src/assets/images/tcg_art_tidal_surge_1796181794936.jpg',
-  lightningOverdrive: '/src/assets/images/tcg_art_lightning_overdrive_1796181794961.jpg',
-  cursedBloodPact: '/src/assets/images/cursed_blood_pact_art_1796209250445.jpg',
-  cursedSoulSiphon: '/src/assets/images/cursed_soul_siphon_art_1796209251583.jpg',
-  mythicAstral: '/src/assets/images/mythic_astral_cataclysm_art_1796209251847.jpg',
-  rareAzure: '/src/assets/images/rare_azure_blade_art_1796209252676.jpg',
+  crimsonCleave: '/src/assets/images/fable_kings_execution_art_1796221788470.jpg',
+  blackFlame: '/src/assets/images/avatar_rival_1796384470263.jpg',
+  ironBulwark: '/src/assets/images/knight_art_1796384469900.jpg',
+  aegisWard: '/src/assets/images/fable_omniscient_bookmark_art_1796221789549.jpg',
+  tidalSurge: '/src/assets/images/avatar_mage_1796384470072.jpg',
+  lightningOverdrive: '/src/assets/images/avatar_player_1796384468850.jpg',
+  cursedBloodPact: '/src/assets/images/dungeon_bg_1796384469343.jpg',
+  cursedSoulSiphon: '/src/assets/images/avatar_mage_1796384470072.jpg',
+  mythicAstral: '/src/assets/images/fable_omniscient_bookmark_art_1796221789549.jpg',
+  rareAzure: '/src/assets/images/avatar_rival_1796384470263.jpg',
 } as const;
 
 export const PVP_RADAR_BG_URL =
-  '/src/assets/images/pvp_starstream_radar_bg_1796209252007.jpg';
+  '/src/assets/images/dungeon_bg_1796384469343.jpg';
 
 const ARTWORK_BY_CARD_NAME: Record<string, string> = {
   'Breaker Cleave': TCG_ARTWORK_BY_KEY.rareAzure,
@@ -36,17 +36,17 @@ const ARTWORK_BY_CARD_NAME: Record<string, string> = {
   'Starlight Resonance': TCG_ARTWORK_BY_KEY.rareAzure,
   'Shadow Reflex': TCG_ARTWORK_BY_KEY.lightningOverdrive,
   // 10 Monster-Exclusive Skill Cards
-  'Mire Snare': '/src/assets/images/monster_bogmaw_stalker_1796183378823.jpg',
-  'Root Crusher': '/src/assets/images/monster_bogmaw_stalker_1796183378823.jpg',
-  'Abyssal Grasp': '/src/assets/images/monster_tide_kraken_1796183379271.jpg',
+  'Mire Snare': TCG_ARTWORK_BY_KEY.cursedBloodPact,
+  'Root Crusher': TCG_ARTWORK_BY_KEY.ironBulwark,
+  'Abyssal Grasp': TCG_ARTWORK_BY_KEY.cursedSoulSiphon,
   'Maelstrom Veil': TCG_ARTWORK_BY_KEY.tidalSurge,
-  'Triple Fang Rend': '/src/assets/images/monster_rift_chimera_1796183379872.jpg',
+  'Triple Fang Rend': TCG_ARTWORK_BY_KEY.crimsonCleave,
   'Phase Pounce': TCG_ARTWORK_BY_KEY.lightningOverdrive,
-  'Soul Harvest': '/src/assets/images/monster_sovereign_lich_1796183381189.jpg',
+  'Soul Harvest': TCG_ARTWORK_BY_KEY.cursedSoulSiphon,
   'Phylactery Ward': TCG_ARTWORK_BY_KEY.aegisWard,
   'Apocalypse Breath': TCG_ARTWORK_BY_KEY.mythicAstral,
   'Dragonscale Bastion': TCG_ARTWORK_BY_KEY.mythicAstral,
-  // 4 Cursed Skill Cards (Dedicated Dark Gothic Bat/Aura Art)
+  // 4 Cursed Skill Cards (Dedicated Dark Gothic Aura Art)
   'Crimson Blood Pact': TCG_ARTWORK_BY_KEY.cursedBloodPact,
   'Abyssal Mirror Curse': TCG_ARTWORK_BY_KEY.cursedSoulSiphon,
   'Soul Siphon Hex': TCG_ARTWORK_BY_KEY.cursedSoulSiphon,

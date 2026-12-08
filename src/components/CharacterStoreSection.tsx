@@ -292,7 +292,7 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
         <section aria-label="Character Cards Store" className="space-y-3">
           <div className="flex items-baseline justify-between gap-2 px-1">
             <div>
-              <h2 className="text-xs font-black tracking-[0.2em] uppercase text-white/85">
+              <h2 className="font-crest text-sm font-black tracking-[0.18em] uppercase text-amber-200">
                 Character Cards
               </h2>
               <p className="text-[11px] text-white/55">
@@ -320,7 +320,7 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
               return (
                 <div
                   key={char.id}
-                  className="rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 p-2.5 flex flex-col items-center justify-between gap-2 offscreen-auto shadow-[0_20px_50px_rgba(0,0,0,0.85)]"
+                  className="rounded-2xl bg-[#1A0B2E]/80 backdrop-blur-xl border border-white/20 border-t border-t-white/30 p-2.5 flex flex-col items-center justify-between gap-2 offscreen-auto shadow-[0_20px_50px_rgba(0,0,0,0.85)]"
                 >
                   <button
                     type="button"
@@ -388,11 +388,11 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
       {showCustomForge && (
         <section
           aria-label="Custom Character Card Forge"
-          className="rounded-3xl bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-4 space-y-4"
+          className="rounded-3xl bg-[#1A0B2E]/80 backdrop-blur-xl border border-white/20 border-t border-t-white/30 shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-4 space-y-4"
         >
           <div className="flex items-baseline justify-between gap-2">
             <div>
-              <h2 className="text-xs font-black tracking-[0.2em] uppercase text-white">
+              <h2 className="font-crest text-sm font-black tracking-[0.18em] uppercase text-amber-200">
                 Custom Character Card
               </h2>
               <p className="text-[11px] text-white/60 mt-0.5">
@@ -685,7 +685,7 @@ export const CharacterStoreSection: React.FC<CharacterStoreSectionProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[348px] max-h-[90vh] overflow-y-auto no-scrollbar rounded-3xl bg-zinc-950/95 border border-white/25 p-5 text-white flex flex-col items-center gap-3 shadow-2xl"
+            className="w-full max-w-[348px] max-h-[90vh] overflow-y-auto no-scrollbar rounded-3xl bg-[#1A0B2E]/90 backdrop-blur-xl border border-white/20 p-5 text-white flex flex-col items-center gap-3 shadow-[0_20px_50px_rgba(0,0,0,0.9)]"
           >
             <div className="w-full flex items-center justify-between gap-2">
               <button

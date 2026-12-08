@@ -1,5 +1,5 @@
 {
-  "version": 37,
+  "version": 38,
   "ui": {
     "appTitle": "THE TIDE",
     "primaryAccent": "#38bdf8",
@@ -62,16 +62,6 @@
       "playerId": "ply-kaelen-01",
       "playerName": "Abyssal_Kaelen",
       "recentActions": [
-        {
-          "turnNumber": 1,
-          "action": "GUARD",
-          "playedCard": true,
-          "cardName": "Riptide Edge",
-          "reactionTime": 16018,
-          "playerHpPct": 100,
-          "opponentHpPct": 100,
-          "timestamp": "2026-12-04T11:11:42.244Z"
-        },
         {
           "turnNumber": 1,
           "action": "GUARD",
@@ -260,9 +250,18 @@
           "playerHpPct": 100,
           "opponentHpPct": 100,
           "timestamp": "2026-12-04T12:49:52.465Z"
+        },
+        {
+          "turnNumber": 1,
+          "action": "ATTACK",
+          "playedCard": false,
+          "reactionTime": 9789,
+          "playerHpPct": 100,
+          "opponentHpPct": 100,
+          "timestamp": "2026-12-08T15:29:34.002Z"
         }
       ],
-      "updatedAt": "2026-12-04T12:49:52.465Z"
+      "updatedAt": "2026-12-08T15:29:34.002Z"
     }
   },
   "systemEvents": [],

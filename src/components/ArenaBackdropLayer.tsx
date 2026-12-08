@@ -209,15 +209,17 @@ export const ArenaBackdropLayer: React.FC<ArenaBackdropLayerProps> = ({
           transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
           className="absolute inset-0 gpu-accelerated"
         >
-          <img
-            src={arena.imageUrl}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            referrerPolicy="no-referrer"
-            style={{ filter: arena.filterCss }}
-            className="w-full h-full object-cover object-center"
-          />
+          {arena.imageUrl && (
+            <img
+              src={arena.imageUrl}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              style={{ filter: arena.filterCss }}
+              className="w-full h-full object-cover object-center"
+            />
+          )}
 
           <div
             className="absolute inset-0"

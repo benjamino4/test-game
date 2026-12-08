@@ -238,3 +238,45 @@ export function getCardNarrativeContext(
       : undefined,
   };
 }
+
+export interface DeckCarouselPose {
+  scale: number;
+  rotateY: number;
+  translateY: number;
+  opacity: number;
+  zIndex: number;
+  isCenter: boolean;
+}
+
+export function computeDeckCarouselPose(offset: number): DeckCarouselPose {
+  const abs = Math.abs(offset);
+  if (abs === 0) {
+    return {
+      scale: 1,
+      rotateY: 0,
+      translateY: 0,
+      opacity: 1,
+      zIndex: 30,
+      isCenter: true,
+    };
+  }
+  const sign = offset > 0 ? 1 : -1;
+  if (abs === 1) {
+    return {
+      scale: 0.89,
+      rotateY: -14 * sign,
+      translateY: 10,
+      opacity: 0.82,
+      zIndex: 20,
+      isCenter: false,
+    };
+  }
+  return {
+    scale: Math.max(0.74, 0.84 - (abs - 1) * 0.05),
+    rotateY: -Math.min(26, 16 + (abs - 1) * 4) * sign,
+    translateY: Math.min(24, 14 + (abs - 1) * 4),
+    opacity: Math.max(0.42, 0.72 - (abs - 1) * 0.14),
+    zIndex: Math.max(1, 18 - abs),
+    isCenter: false,
+  };
+}

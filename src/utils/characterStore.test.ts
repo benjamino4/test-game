@@ -38,7 +38,7 @@ test('starter character defaults to Level 1 with all 4 stats at 10, while store 
     assert.equal(char.level, 1);
     assert.equal(char.price, CHARACTER_STORE_PRICE);
     assert.equal(char.price, 10);
-    assert.equal(char.imageUrl, undefined);
+    assert.ok(typeof char.imageUrl === 'string' && char.imageUrl.length > 0);
     assert.ok(char.lore && char.lore.length > 0);
     const total = sumPlayerStats(char.stats);
     assert.ok(

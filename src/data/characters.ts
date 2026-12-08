@@ -155,7 +155,7 @@ export const CHARACTER_CATALOG: Character[] = [
     stats: { pwr: 16, shd: 10, gui: 10, wil: 12 },
     currentWil: calculateMaxWil(12),
     maxWil: calculateMaxWil(12),
-    imageUrl: '/src/assets/images/tide_striker_crimson_1795949966786.jpg',
+    imageUrl: '/avatar-player.jpg',
     lore: 'Swinging an ember-tempered greatsword, she crushes weaker Power stances in head-on clashes.',
   },
   {
@@ -169,7 +169,7 @@ export const CHARACTER_CATALOG: Character[] = [
     stats: { pwr: 11, shd: 9, gui: 17, wil: 10 },
     currentWil: calculateMaxWil(10),
     maxWil: calculateMaxWil(10),
-    imageUrl: '/src/assets/images/tide_phantom_cyan_1795949967159.jpg',
+    imageUrl: '/avatar-rival.jpg',
     lore: 'Weaves silent midnight traps that reverse reckless frontal strikes with lethal Guile.',
   },
   {
@@ -183,7 +183,7 @@ export const CHARACTER_CATALOG: Character[] = [
     stats: { pwr: 9, shd: 11, gui: 16, wil: 11 },
     currentWil: calculateMaxWil(11),
     maxWil: calculateMaxWil(11),
-    imageUrl: '/src/assets/images/char_astral_oracle_1796182354672.jpg',
+    imageUrl: '/avatar-mage.jpg',
     lore: 'Reads constellation trajectories inside spinning astrolabes to bait enemies into hidden traps.',
   },
   {
@@ -197,7 +197,7 @@ export const CHARACTER_CATALOG: Character[] = [
     stats: { pwr: 10, shd: 17, gui: 8, wil: 15 },
     currentWil: calculateMaxWil(15),
     maxWil: calculateMaxWil(15),
-    imageUrl: '/src/assets/images/char_verdant_warden_1796182355357.jpg',
+    imageUrl: '/src/assets/images/fable_omniscient_bookmark_art_1796221789549.jpg',
     lore: 'Ancient stone plates bound with living runes punish attackers with overwhelming Shield recoil.',
   },
   {
@@ -211,7 +211,7 @@ export const CHARACTER_CATALOG: Character[] = [
     stats: { pwr: 12, shd: 13, gui: 9, wil: 14 },
     currentWil: calculateMaxWil(14),
     maxWil: calculateMaxWil(14),
-    imageUrl: '/src/assets/images/char_solar_sovereign_1796182355583.jpg',
+    imageUrl: '/src/assets/images/fable_kings_execution_art_1796221788470.jpg',
     lore: 'Crowned in solar flare steel, her unyielding Will outlasts even the darkest scenario.',
   },
   {
@@ -225,7 +225,7 @@ export const CHARACTER_CATALOG: Character[] = [
     stats: { pwr: 10, shd: 10, gui: 18, wil: 9 },
     currentWil: calculateMaxWil(9),
     maxWil: calculateMaxWil(9),
-    imageUrl: '/src/assets/images/char_velvet_trickster_1796182356854.jpg',
+    imageUrl: '/avatar-mage.jpg',
     lore: 'Turns every clash into a psychological snare where aggressive attackers strike empty mirrors.',
   },
   {
@@ -239,7 +239,7 @@ export const CHARACTER_CATALOG: Character[] = [
     stats: { pwr: 12, shd: 15, gui: 10, wil: 11 },
     currentWil: calculateMaxWil(11),
     maxWil: calculateMaxWil(11),
-    imageUrl: '/src/assets/images/char_frost_valkyrie_1796182357528.jpg',
+    imageUrl: '/avatar-rival.jpg',
     imageScale: 1.12,
     lore: 'Carries winter storms on her halberd tip, turning guarded walls into razor-edged recoil shields.',
   },
@@ -254,7 +254,7 @@ export const CHARACTER_CATALOG: Character[] = [
     stats: { pwr: 17, shd: 9, gui: 12, wil: 11 },
     currentWil: calculateMaxWil(11),
     maxWil: calculateMaxWil(11),
-    imageUrl: '/src/assets/images/char_obsidian_samurai_1796182357392.jpg',
+    imageUrl: '/assets/aistudio/image_510187e7_da42314b.jpg',
     lore: 'An oni-masked blade master wielding spectral cyan steel forged for pure Power dominance.',
   },
 ];

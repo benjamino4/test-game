@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AnimatePresence,
   motion,
@@ -11,12 +11,16 @@ import {
   ArrowLeft,
   BookOpen,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Coins,
   Crown,
+  Eye,
   Flame,
   Gift,
   Layers,
   Lock,
+  Plus,
   Shield,
   Skull,
   Sparkles,
@@ -40,6 +44,8 @@ import {
   SKILL_CARD_MAX_LEVEL,
   SKILL_CARD_UPGRADE_TIERS,
 } from '../utils/cardForge';
+import { playSoundEffect } from '../utils/audioEngine';
+import { triggerHapticImpact } from '../utils/haptics';
 import { calculateMarketFee } from '../utils/marketEconomy';
 import { getTcgSkillMetadata } from '../utils/skillCardVisuals';
 import {
@@ -47,6 +53,7 @@ import {
   getSkillUpgradeCost,
 } from '../utils/skillProgression';
 import {
+  computeDeckCarouselPose,
   computeDeckSynergySummary,
   getCardNarrativeContext,
   getUncollectedMonsterTrophies,
@@ -96,13 +103,13 @@ interface ArcanePalette {
 function getArcanePalette(card: SkillCardData): ArcanePalette {
   if (card.isCursed) {
     return {
-      border: 'border-fuchsia-400/55',
-      glowShadow: '0 10px 28px rgba(192, 38, 211, 0.28)',
-      headerBg: 'from-fuchsia-950/90 via-[#15081d] to-rose-950/85',
+      border: 'border-fuchsia-400/60',
+      glowShadow: '0 16px 38px rgba(192, 38, 211, 0.34)',
+      headerBg: 'from-fuchsia-950/95 via-[#15081d] to-rose-950/90',
       crystalBg: 'from-fuchsia-500 via-purple-600 to-rose-700',
       crystalText: 'text-fuchsia-100',
       emblemText: 'text-fuchsia-300',
-      underGlow: 'rgba(217, 70, 239, 0.55)',
+      underGlow: 'rgba(217, 70, 239, 0.58)',
       foilGradient:
         'linear-gradient(118deg, transparent 18%, rgba(232,121,249,0.28) 36%, rgba(244,63,94,0.24) 50%, transparent 66%)',
       Icon: Skull,
@@ -110,13 +117,13 @@ function getArcanePalette(card: SkillCardData): ArcanePalette {
   }
   if (card.isMonsterExclusive) {
     return {
-      border: 'border-purple-400/55',
-      glowShadow: '0 10px 28px rgba(168, 85, 247, 0.28)',
-      headerBg: 'from-purple-950/90 via-[#130b20] to-amber-950/75',
+      border: 'border-purple-400/60',
+      glowShadow: '0 16px 38px rgba(168, 85, 247, 0.34)',
+      headerBg: 'from-purple-950/95 via-[#130b20] to-amber-950/80',
       crystalBg: 'from-amber-400 via-fuchsia-500 to-purple-700',
       crystalText: 'text-amber-100',
       emblemText: 'text-purple-200',
-      underGlow: 'rgba(168, 85, 247, 0.55)',
+      underGlow: 'rgba(168, 85, 247, 0.58)',
       foilGradient:
         'linear-gradient(118deg, transparent 18%, rgba(192,132,252,0.3) 36%, rgba(251,191,36,0.24) 50%, transparent 66%)',
       Icon: Crown,
@@ -124,13 +131,13 @@ function getArcanePalette(card: SkillCardData): ArcanePalette {
   }
   if (card.type === 'attack') {
     return {
-      border: 'border-rose-400/45',
-      glowShadow: '0 10px 26px rgba(225, 29, 72, 0.24)',
-      headerBg: 'from-rose-950/85 via-[#17090d] to-red-950/80',
+      border: 'border-rose-400/55',
+      glowShadow: '0 16px 36px rgba(225, 29, 72, 0.3)',
+      headerBg: 'from-rose-950/95 via-[#17090d] to-red-950/85',
       crystalBg: 'from-rose-400 via-red-600 to-rose-900',
       crystalText: 'text-rose-100',
       emblemText: 'text-rose-300',
-      underGlow: 'rgba(244, 63, 94, 0.55)',
+      underGlow: 'rgba(244, 63, 94, 0.58)',
       foilGradient:
         'linear-gradient(118deg, transparent 18%, rgba(251,113,133,0.26) 36%, rgba(251,191,36,0.18) 50%, transparent 66%)',
       Icon: Flame,
@@ -138,26 +145,26 @@ function getArcanePalette(card: SkillCardData): ArcanePalette {
   }
   if (card.type === 'guard') {
     return {
-      border: 'border-cyan-400/45',
-      glowShadow: '0 10px 26px rgba(14, 165, 233, 0.24)',
-      headerBg: 'from-sky-950/85 via-[#09121e] to-blue-950/80',
+      border: 'border-cyan-400/55',
+      glowShadow: '0 16px 36px rgba(14, 165, 233, 0.3)',
+      headerBg: 'from-sky-950/95 via-[#09121e] to-blue-950/85',
       crystalBg: 'from-cyan-300 via-sky-500 to-blue-800',
       crystalText: 'text-cyan-50',
       emblemText: 'text-cyan-300',
-      underGlow: 'rgba(56, 189, 248, 0.55)',
+      underGlow: 'rgba(56, 189, 248, 0.58)',
       foilGradient:
         'linear-gradient(118deg, transparent 18%, rgba(56,189,248,0.28) 36%, rgba(186,230,253,0.2) 50%, transparent 66%)',
       Icon: Shield,
     };
   }
   return {
-    border: 'border-emerald-400/45',
-    glowShadow: '0 10px 26px rgba(16, 185, 129, 0.24)',
-    headerBg: 'from-emerald-950/85 via-[#091713] to-amber-950/70',
+    border: 'border-emerald-400/55',
+    glowShadow: '0 16px 36px rgba(16, 185, 129, 0.3)',
+    headerBg: 'from-emerald-950/95 via-[#091713] to-amber-950/75',
     crystalBg: 'from-amber-300 via-emerald-500 to-teal-800',
     crystalText: 'text-emerald-50',
     emblemText: 'text-emerald-300',
-    underGlow: 'rgba(16, 185, 129, 0.55)',
+    underGlow: 'rgba(16, 185, 129, 0.58)',
     foilGradient:
       'linear-gradient(118deg, transparent 18%, rgba(52,211,153,0.26) 36%, rgba(251,191,36,0.22) 50%, transparent 66%)',
     Icon: Zap,
@@ -181,13 +188,17 @@ const CornerFiligree: React.FC<{ className?: string }> = ({ className = '' }) =>
   </svg>
 );
 
-const TactileCollectibleCard: React.FC<{
+type DeckCarouselEntry =
+  | { kind: 'owned'; id: string; card: SkillCardData }
+  | { kind: 'locked'; id: string; trophy: LockedMonsterTrophy };
+
+const CarouselOwnedCard: React.FC<{
   card: SkillCardData;
   isEquipped: boolean;
   isSelected: boolean;
-  index: number;
-  onSelect: (cardId: string) => void;
-}> = React.memo(({ card, isEquipped, isSelected, index, onSelect }) => {
+  isCenter: boolean;
+  onCardClick: () => void;
+}> = React.memo(({ card, isEquipped, isSelected, isCenter, onCardClick }) => {
   const containerRef = useRef<HTMLButtonElement>(null);
   const [imgError, setImgError] = useState(false);
 
@@ -222,7 +233,7 @@ const TactileCollectibleCard: React.FC<{
   });
   const foilOpacity = useMotionValue(0);
   const smoothFoilOpacity = useSpring(foilOpacity, { stiffness: 150, damping: 22 });
-  const boxShadow = useMotionTemplate`${palette.glowShadow}, inset 0 1px 0 rgba(255,255,255,0.14)`;
+  const boxShadow = useMotionTemplate`${palette.glowShadow}, inset 0 1px 0 rgba(255,255,255,0.18)`;
 
   const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     const el = containerRef.current;
@@ -241,14 +252,26 @@ const TactileCollectibleCard: React.FC<{
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: Math.min(0.18, index * 0.025), duration: 0.22 }}
-      style={{ perspective: '900px' }}
-      className="relative offscreen-auto"
-    >
-      {/* Floating MAX Badge on Level 10 God-Tier Cards */}
+    <div style={{ perspective: '1000px' }} className="relative w-full">
+      {/* Physical Card Stack Thickness Plates under the centered card */}
+      {isCenter && (
+        <>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 translate-x-1.5 translate-y-2 rounded-2xl bg-[#130b24] border border-amber-300/20 opacity-85"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 translate-x-[3px] translate-y-[4px] rounded-2xl bg-[#1b1033] border border-white/15 opacity-95"
+          />
+          <div
+            aria-hidden="true"
+            style={{ background: palette.underGlow }}
+            className="pointer-events-none absolute -bottom-4 inset-x-4 h-7 rounded-full blur-xl opacity-70"
+          />
+        </>
+      )}
+
       {tierVisuals.isMaxLevel && (
         <span
           data-testid="card-max-badge"
@@ -261,33 +284,33 @@ const TactileCollectibleCard: React.FC<{
       <motion.button
         ref={containerRef}
         type="button"
-        onClick={() => onSelect(card.id)}
+        onClick={onCardClick}
         onPointerMove={handlePointerMove}
         onPointerLeave={resetPointer}
         onBlur={resetPointer}
-        whileHover={{ y: -5, scale: 1.02 }}
-        whileTap={{ scale: 0.98 }}
-        animate={{ y: isSelected ? -6 : 0, scale: isSelected ? 1.02 : 1 }}
-        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+        whileHover={{ y: -4 }}
+        whileTap={{ scale: 0.97 }}
         data-level-tier={tierVisuals.tier}
         style={{
-          rotateX,
-          rotateY,
+          rotateX: isCenter ? rotateX : 0,
+          rotateY: isCenter ? rotateY : 0,
           transformStyle: 'preserve-3d',
           ...(tierVisuals.tier === 'standard' ? { boxShadow } : {}),
         }}
         aria-label={`Inspect ${card.name}, ${rarity}, Level ${level}${isEquipped ? ', Equipped' : ''}`}
         className={`group relative w-full text-left rounded-2xl border bg-[#0e1018] overflow-hidden gpu-accelerated cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 transition-colors ${
           tierVisuals.tier !== 'standard'
-            ? `${tierVisuals.cardFrameClass} ${isEquipped ? 'ring-1 ring-emerald-400/50' : ''}`
-            : isEquipped
-              ? 'border-emerald-400/80 ring-1 ring-emerald-400/40'
-              : palette.border
+            ? `${tierVisuals.cardFrameClass} ${isEquipped ? 'ring-1 ring-emerald-400/60' : ''}`
+            : isSelected || (isCenter && isEquipped)
+              ? 'border-emerald-400/85 ring-1 ring-emerald-400/45'
+              : isCenter
+                ? `${palette.border} ring-1 ring-white/20`
+                : palette.border
         }`}
       >
-        {/* Top Header: Top-Left 'Lvl X' Badge, Card Title & Energy Cost Crystal */}
+        {/* Top Header */}
         <div
-          className={`relative z-10 px-2.5 py-2 bg-gradient-to-r ${palette.headerBg} border-b border-white/10 flex items-center justify-between gap-1.5`}
+          className={`relative z-10 px-3 py-2 bg-gradient-to-r ${palette.headerBg} border-b border-white/15 flex items-center justify-between gap-2`}
         >
           <div className="flex items-center gap-1.5 min-w-0">
             <span
@@ -297,17 +320,17 @@ const TactileCollectibleCard: React.FC<{
               Lvl {level}
             </span>
             <div className="min-w-0">
-              <p className="text-[11px] sm:text-xs font-extrabold tracking-tight text-white truncate leading-tight">
+              <p className="text-xs font-extrabold tracking-tight text-white truncate leading-tight">
                 {card.name}
               </p>
-              <p className="text-[9px] font-mono uppercase tracking-wider text-white/55 truncate">
+              <p className="text-[9px] font-mono uppercase tracking-wider text-white/60 truncate">
                 {meta.typeLabel}
               </p>
             </div>
           </div>
 
           <div
-            className={`relative shrink-0 w-7 h-7 rotate-45 rounded-[6px] bg-gradient-to-br ${palette.crystalBg} border border-white/40 shadow-md flex items-center justify-center`}
+            className={`relative shrink-0 w-7 h-7 rotate-45 rounded-[6px] bg-gradient-to-br ${palette.crystalBg} border border-white/45 shadow-md flex items-center justify-center`}
             title={`Mana Cost ${card.cost ?? 1}`}
           >
             <span
@@ -318,13 +341,13 @@ const TactileCollectibleCard: React.FC<{
           </div>
         </div>
 
-        {/* Central Illustrated / Holographic Art Frame */}
+        {/* Central Art Frame */}
         <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#06070b]">
           {!imgError ? (
             <img
               src={meta.artworkUrl}
               alt={card.name}
-              loading="lazy"
+              loading="eager"
               decoding="async"
               referrerPolicy="no-referrer"
               onError={() => setImgError(true)}
@@ -341,13 +364,11 @@ const TactileCollectibleCard: React.FC<{
             </div>
           )}
 
-          {/* Subtle vignette scrim for contrast */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#090A0F] via-transparent to-black/25"
           />
 
-          {/* Level 10 Subtle Cosmic Particle Effect inside Deck Card */}
           {tierVisuals.isMaxLevel && (
             <div
               aria-hidden="true"
@@ -359,18 +380,9 @@ const TactileCollectibleCard: React.FC<{
                 className="animate-cosmic-particle absolute bottom-6 right-5 w-1.5 h-1.5 rounded-full bg-fuchsia-300 shadow-[0_0_8px_rgba(232,121,249,0.95)]"
                 style={{ animationDelay: '0.6s' }}
               />
-              <span
-                className="animate-cosmic-particle absolute bottom-3 left-1/2 w-1 h-1 rounded-full bg-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.95)]"
-                style={{ animationDelay: '1.2s' }}
-              />
-              <span
-                className="animate-cosmic-particle absolute top-8 left-6 w-1 h-1 rounded-full bg-white shadow-[0_0_6px_rgba(255,255,255,0.9)]"
-                style={{ animationDelay: '1.75s' }}
-              />
             </div>
           )}
 
-          {/* Rarity Emblem (Top Right inside Art Frame) */}
           <div className="absolute top-2 right-2 z-10 px-1.5 py-0.5 rounded bg-black/85 border border-white/20 flex items-center gap-1">
             <CardIcon className={`w-2.5 h-2.5 ${palette.emblemText}`} aria-hidden="true" />
             <span className={`font-mono text-[9px] font-black tracking-wider ${palette.emblemText}`}>
@@ -378,7 +390,6 @@ const TactileCollectibleCard: React.FC<{
             </span>
           </div>
 
-          {/* EQUIPPED Ribbon (Bottom Left inside Art Frame so it never overlaps top-left Lvl badge) */}
           {isEquipped && (
             <div className="absolute bottom-2 left-2 z-10 px-2 py-0.5 rounded bg-emerald-500 text-black font-mono text-[9px] font-black uppercase tracking-wider shadow-[0_0_12px_rgba(16,185,129,0.75)] flex items-center gap-1">
               <Check className="w-2.5 h-2.5 stroke-[3]" aria-hidden="true" />
@@ -387,25 +398,25 @@ const TactileCollectibleCard: React.FC<{
           )}
         </div>
 
-        {/* Bottom Frosted-Glass Lore & Effect Box */}
-        <div className="relative z-10 px-2.5 py-2 bg-[#0d1018]/95 border-t border-white/10 space-y-1">
+        {/* Bottom Lore & Effect Footer */}
+        <div className="relative z-10 px-3 py-2.5 bg-[#0d1018]/95 border-t border-white/15 space-y-1">
           <div className="flex items-center justify-between gap-1">
             <span className={`text-[10px] font-black uppercase tracking-wider ${palette.emblemText} truncate`}>
               {meta.moveLabel}
             </span>
-            <span className="font-crest text-sm font-black text-white tabular-nums shrink-0 leading-none">
+            <span className="font-crest text-base font-black text-white tabular-nums shrink-0 leading-none">
               {meta.impactStat}
             </span>
           </div>
-          <p className="text-[10px] font-medium text-white/80 leading-snug line-clamp-1">
+          <p className="text-[11px] font-semibold text-white/85 leading-snug line-clamp-1">
             {card.effect}
           </p>
-          <p className="text-[9px] text-white/45 leading-tight line-clamp-1">
+          <p className="text-[10px] text-white/50 leading-tight line-clamp-2 min-h-[26px]">
             {card.lore || meta.collectorNumber}
           </p>
         </div>
 
-        {/* Pointer-Reactive Specular Foil Sheen */}
+        {/* Specular Foil Sheen */}
         <motion.div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-20"
@@ -418,65 +429,69 @@ const TactileCollectibleCard: React.FC<{
           }}
         />
       </motion.button>
-    </motion.div>
+    </div>
   );
 });
 
-const LockedMonsterCard: React.FC<{
+const CarouselLockedCard: React.FC<{
   trophy: LockedMonsterTrophy;
-  onInspectLocked: () => void;
-}> = ({ trophy, onInspectLocked }) => {
-  return (
+  isCenter: boolean;
+  onCardClick: () => void;
+}> = ({ trophy, isCenter, onCardClick }) => (
+  <div className="relative w-full">
+    {isCenter && (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-3 inset-x-4 h-6 rounded-full bg-purple-600/45 blur-xl"
+      />
+    )}
     <button
       type="button"
-      onClick={onInspectLocked}
+      onClick={onCardClick}
       title={trophy.dropHint}
       aria-label={`Locked Monster Relic ${trophy.skill.name}, ${trophy.dropHint}`}
-      className="group relative w-full text-left rounded-2xl border border-dashed border-purple-400/35 bg-[#0b0c12]/90 overflow-hidden cursor-pointer hover:border-purple-300/70 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+      className={`group relative w-full text-left rounded-2xl border border-dashed ${
+        isCenter ? 'border-purple-300/70 shadow-[0_16px_38px_rgba(168,85,247,0.28)]' : 'border-purple-400/35'
+      } bg-[#0b0c14]/95 overflow-hidden cursor-pointer hover:border-purple-300/80 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400`}
     >
-      <div className="px-2.5 py-2 bg-[#12101d] border-b border-white/10 flex items-center justify-between gap-1.5">
+      <div className="px-3 py-2 bg-[#141022] border-b border-white/10 flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[11px] sm:text-xs font-bold text-white/55 truncate leading-tight">
+          <p className="text-xs font-bold text-white/70 truncate leading-tight">
             {trophy.skill.name}
           </p>
-          <p className="text-[9px] font-mono uppercase tracking-wider text-purple-300/70">
+          <p className="text-[9px] font-mono uppercase tracking-wider text-purple-300/80">
             {trophy.monsterTier} Relic
           </p>
         </div>
-        <span className="shrink-0 w-6 h-6 rounded-md bg-white/5 border border-white/15 flex items-center justify-center text-white/45">
-          <Lock className="w-3 h-3" aria-hidden="true" />
+        <span className="shrink-0 w-7 h-7 rounded-lg bg-white/5 border border-white/15 flex items-center justify-center text-purple-200/70">
+          <Lock className="w-3.5 h-3.5" aria-hidden="true" />
         </span>
       </div>
 
-      {/* Silhouette Artwork Frame */}
-      <div className="relative aspect-[4/3] w-full bg-gradient-to-b from-[#161224] to-[#08090e] flex flex-col items-center justify-center p-3 text-center">
+      <div className="relative aspect-[4/3] w-full bg-gradient-to-b from-[#18122b] to-[#08090f] flex flex-col items-center justify-center p-4 text-center">
         <Crown
-          className="w-9 h-9 text-purple-300/20 group-hover:text-purple-300/45 transition-colors mb-1.5"
+          className="w-10 h-10 text-purple-300/25 group-hover:text-purple-300/50 transition-colors mb-2"
           aria-hidden="true"
         />
-        <span className="font-mono text-[9px] font-bold uppercase tracking-widest text-purple-200/65">
+        <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-purple-200/75">
           Uncollected Relic
         </span>
-        <span className="mt-1 text-[9px] text-white/45 line-clamp-2">
+        <span className="mt-1 text-[10px] text-white/55 line-clamp-2">
           {trophy.monsterName} · {trophy.dropRatePct}% Drop
         </span>
-
-        {/* Hover / Focus Drop-Hint Tooltip Overlay */}
-        <div className="pointer-events-none absolute inset-x-2 bottom-2 rounded-lg bg-black/90 border border-purple-400/45 px-2 py-1.5 opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 transition-all duration-150">
-          <p className="text-[9px] font-semibold text-purple-100 leading-snug">
-            {trophy.dropHint}
-          </p>
-        </div>
       </div>
 
-      <div className="px-2.5 py-2 bg-[#0b0d14] border-t border-white/10">
-        <p className="text-[9px] text-white/50 truncate">
+      <div className="px-3 py-2.5 bg-[#0b0d15] border-t border-white/10 space-y-1">
+        <p className="text-[10px] font-semibold text-purple-200/90 line-clamp-1">
+          {trophy.dropHint}
+        </p>
+        <p className="text-[10px] text-white/50 truncate">
           Omen: {trophy.omenArenaName}
         </p>
       </div>
     </button>
-  );
-};
+  </div>
+);
 
 export const DeckVault: React.FC<DeckVaultProps> = ({
   inventoryCards,
@@ -496,6 +511,7 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
   onHuntMonster,
 }) => {
   const [deckCategory, setDeckCategory] = useState<string>('all');
+  const [focusedIndex, setFocusedIndex] = useState(0);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [lockedPreview, setLockedPreview] = useState<LockedMonsterTrophy | null>(null);
   const [vaultNotice, setVaultNotice] = useState<string | null>(null);
@@ -504,6 +520,10 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
   const [giftRecipient, setGiftRecipient] = useState(
     allies[0]?.name ?? 'Yoo_Joonghyuk'
   );
+
+  const carouselRef = useRef<HTMLDivElement>(null);
+  const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const scrollRafRef = useRef<number | null>(null);
 
   const activeDeckCards = useMemo(
     () => inventoryCards.filter((c) => activeDeckIds.includes(c.id)),
@@ -531,6 +551,7 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
     () => new Set(customCategories.map((cat) => cat.slug.toLowerCase())),
     [customCategories]
   );
+  void customCategorySlugs;
 
   const filterTabs = useMemo(() => {
     const counts = {
@@ -543,8 +564,8 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
     };
 
     return [
-      { id: 'all', label: 'ALL', count: counts.all, glow: 'rgba(255,255,255,0.4)' },
-      { id: 'cursed', label: 'CURSED', count: counts.cursed, glow: 'rgba(217,70,239,0.55)' },
+      { id: 'all', label: 'ALL', count: counts.all, accent: '#38bdf8' },
+      { id: 'cursed', label: 'CURSED', count: counts.cursed, accent: '#e879f9' },
       ...customCategories.map((cat) => ({
         id: `cat-${cat.slug}`,
         label: cat.name.toUpperCase(),
@@ -553,16 +574,16 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
             !c.isCursed &&
             (c.category || '').trim().toLowerCase() === cat.slug.toLowerCase()
         ).length,
-        glow: 'rgba(168,85,247,0.55)',
+        accent: '#a855f7',
       })),
-      { id: 'attack', label: 'ATTACK', count: counts.attack, glow: 'rgba(244,63,94,0.55)' },
-      { id: 'guard', label: 'GUARD', count: counts.guard, glow: 'rgba(56,189,248,0.55)' },
-      { id: 'utility', label: 'UTILITY', count: counts.utility, glow: 'rgba(16,185,129,0.55)' },
+      { id: 'attack', label: 'ATTACK', count: counts.attack, accent: '#fb7185' },
+      { id: 'guard', label: 'GUARD', count: counts.guard, accent: '#38bdf8' },
+      { id: 'utility', label: 'UTILITY', count: counts.utility, accent: '#34d399' },
       {
         id: 'monster',
         label: 'MONSTER',
         count: counts.monster + lockedMonsterTrophies.length,
-        glow: 'rgba(168,85,247,0.55)',
+        accent: '#c084fc',
       },
     ];
   }, [inventoryCards, customCategories, lockedMonsterTrophies.length]);
@@ -586,6 +607,85 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
 
   const showLockedTrophies = deckCategory === 'monster' || deckCategory === 'all';
 
+  const carouselEntries: DeckCarouselEntry[] = useMemo(() => {
+    const owned: DeckCarouselEntry[] = filteredCards.map((card) => ({
+      kind: 'owned',
+      id: card.id,
+      card,
+    }));
+    const locked: DeckCarouselEntry[] = showLockedTrophies
+      ? lockedMonsterTrophies.map((trophy) => ({
+          kind: 'locked',
+          id: trophy.id,
+          trophy,
+        }))
+      : [];
+    return [...owned, ...locked];
+  }, [filteredCards, showLockedTrophies, lockedMonsterTrophies]);
+
+  // Reset scroll to first card when switching filter tab
+  useEffect(() => {
+    setFocusedIndex(0);
+    if (carouselRef.current) {
+      carouselRef.current.scrollTo({ left: 0, behavior: 'auto' });
+    }
+  }, [deckCategory]);
+
+  // Clamp focusedIndex if inventory size shrinks
+  useEffect(() => {
+    if (carouselEntries.length > 0 && focusedIndex >= carouselEntries.length) {
+      setFocusedIndex(carouselEntries.length - 1);
+    }
+  }, [carouselEntries.length, focusedIndex]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
+    };
+  }, []);
+
+  const scrollToCardIndex = useCallback(
+    (idx: number) => {
+      const clamped = Math.max(0, Math.min(carouselEntries.length - 1, idx));
+      setFocusedIndex(clamped);
+      const targetEl = itemRefs.current[clamped];
+      if (targetEl) {
+        targetEl.scrollIntoView({
+          behavior: 'smooth',
+          inline: 'center',
+          block: 'nearest',
+        });
+      }
+    },
+    [carouselEntries.length]
+  );
+
+  const handleCarouselScroll = useCallback(() => {
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const container = carouselRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      itemRefs.current.forEach((node, idx) => {
+        if (!node) return;
+        const r = node.getBoundingClientRect();
+        const nodeCenter = r.left + r.width / 2;
+        const dist = Math.abs(nodeCenter - centerX);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = idx;
+        }
+      });
+      setFocusedIndex(bestIdx);
+    });
+  }, []);
+
   const selectedCard = useMemo(
     () =>
       selectedCardId
@@ -594,7 +694,10 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
     [inventoryCards, selectedCardId]
   );
 
+  const focusedEntry = carouselEntries[focusedIndex] ?? carouselEntries[0] ?? null;
+
   const handleQuickUnequip = (card: SkillCardData) => {
+    triggerHapticImpact('light');
     const check = canToggleDeckCard({
       card,
       inventoryCards,
@@ -609,6 +712,7 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
   };
 
   const handleToggleFromInspector = (card: SkillCardData) => {
+    triggerHapticImpact('light');
     const check = canToggleDeckCard({
       card,
       inventoryCards,
@@ -618,6 +722,7 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
       setVaultNotice(check.error);
       return;
     }
+    playSoundEffect('whoosh');
     onToggleDeckCard(card.id);
     setVaultNotice(
       check.nextAction === 'remove'
@@ -626,12 +731,25 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
     );
   };
 
-  const handleSelectVaultCard = useCallback((cardId: string) => {
-    setVaultNotice(null);
-    setInspectAction('none');
-    setLockedPreview(null);
-    setSelectedCardId(cardId);
-  }, []);
+  const handleInspectOrFocus = useCallback(
+    (entry: DeckCarouselEntry, idx: number) => {
+      triggerHapticImpact('light');
+      if (idx !== focusedIndex) {
+        scrollToCardIndex(idx);
+        return;
+      }
+      setVaultNotice(null);
+      setInspectAction('none');
+      if (entry.kind === 'owned') {
+        setLockedPreview(null);
+        setSelectedCardId(entry.card.id);
+      } else {
+        setSelectedCardId(null);
+        setLockedPreview(entry.trophy);
+      }
+    },
+    [focusedIndex, scrollToCardIndex]
+  );
 
   const selectedDuplicateCount = useMemo(() => {
     if (!selectedCard) return 0;
@@ -645,15 +763,12 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
     [selectedCard, storyState]
   );
 
-  // Unused set check to keep custom categories cleanly supported if needed
-  void customCategorySlugs;
-
   const shellInner = (
     <div
       className={
         embedded
-          ? 'relative w-full flex-1 min-h-0 rounded-2xl bg-slate-950/65 backdrop-blur-xl border border-white/10 border-t border-t-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden'
-          : 'relative w-full max-w-[1060px] h-[94dvh] max-h-[860px] rounded-2xl bg-slate-950/75 backdrop-blur-xl border border-white/10 border-t border-t-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden'
+          ? 'relative w-full flex-1 min-h-0 rounded-2xl bg-[#160929]/85 backdrop-blur-xl border border-white/20 border-t border-t-white/35 shadow-[0_24px_60px_rgba(0,0,0,0.88)] flex flex-col overflow-hidden'
+          : 'relative w-full max-w-[1060px] h-[94dvh] max-h-[860px] rounded-2xl bg-[#160929]/90 backdrop-blur-xl border border-white/20 border-t border-t-white/35 shadow-[0_24px_60px_rgba(0,0,0,0.92)] flex flex-col overflow-hidden'
       }
     >
       {/* Subtle Constellation Dust & Atmospheric Gradients */}
@@ -665,47 +780,38 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
           className="animate-constellation-a absolute inset-0"
           style={{
             backgroundImage:
-              'radial-gradient(1.5px 1.5px at 14% 22%, rgba(255,255,255,0.55) 0%, transparent 100%), radial-gradient(1px 1px at 38% 12%, rgba(56,189,248,0.65) 0%, transparent 100%), radial-gradient(1.5px 1.5px at 72% 28%, rgba(251,191,36,0.5) 0%, transparent 100%), radial-gradient(1px 1px at 88% 64%, rgba(217,70,239,0.5) 0%, transparent 100%), radial-gradient(1.5px 1.5px at 24% 78%, rgba(255,255,255,0.4) 0%, transparent 100%)',
-          }}
-        />
-        <div
-          className="animate-constellation-b absolute inset-0"
-          style={{
-            backgroundImage:
-              'radial-gradient(1px 1px at 56% 42%, rgba(255,255,255,0.45) 0%, transparent 100%), radial-gradient(1.5px 1.5px at 82% 16%, rgba(56,189,248,0.5) 0%, transparent 100%), radial-gradient(1px 1px at 12% 58%, rgba(16,185,129,0.45) 0%, transparent 100%), radial-gradient(1px 1px at 64% 84%, rgba(244,63,94,0.45) 0%, transparent 100%)',
+              'radial-gradient(1.5px 1.5px at 14% 22%, rgba(255,255,255,0.55) 0%, transparent 100%), radial-gradient(1px 1px at 38% 12%, rgba(56,189,248,0.65) 0%, transparent 100%), radial-gradient(1.5px 1.5px at 72% 28%, rgba(251,191,36,0.5) 0%, transparent 100%), radial-gradient(1px 1px at 88% 64%, rgba(217,70,239,0.5) 0%, transparent 100%)',
           }}
         />
         <div
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(ellipse at 50% 0%, rgba(56,189,248,0.08) 0%, transparent 55%), radial-gradient(ellipse at 85% 90%, rgba(168,85,247,0.08) 0%, transparent 55%)',
+              'radial-gradient(ellipse at 50% 60%, rgba(139,92,246,0.16) 0%, transparent 62%), radial-gradient(ellipse at 50% 0%, rgba(56,189,248,0.09) 0%, transparent 50%)',
           }}
         />
       </div>
 
-      {/* Ornate Runic Corner Filigree */}
-      <CornerFiligree className="absolute top-2.5 left-2.5 z-20 text-amber-300/40" />
-      <CornerFiligree className="absolute top-2.5 right-2.5 z-20 rotate-90 text-amber-300/40" />
-      <CornerFiligree className="absolute bottom-2.5 left-2.5 z-20 -rotate-90 text-cyan-300/35" />
-      <CornerFiligree className="absolute bottom-2.5 right-2.5 z-20 rotate-180 text-cyan-300/35" />
+      <CornerFiligree className="hidden sm:block absolute top-2.5 left-2.5 z-20 text-amber-300/45" />
+      <CornerFiligree className="hidden sm:block absolute top-2.5 right-2.5 z-20 rotate-90 text-amber-300/45" />
+      <CornerFiligree className="hidden sm:block absolute bottom-2.5 left-2.5 z-20 -rotate-90 text-cyan-300/35" />
+      <CornerFiligree className="hidden sm:block absolute bottom-2.5 right-2.5 z-20 rotate-180 text-cyan-300/35" />
 
-      {/* 1. TOP GRIMOIRE BAR (Only shown in modal mode or compact summary when embedded) */}
       {!embedded && (
-        <header className="relative z-10 px-3 sm:px-6 py-2.5 sm:py-3 border-b border-white/10 bg-[#0c0e16]/95 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+        <header className="relative z-10 px-3 sm:px-6 py-2.5 border-b border-white/15 bg-[#0c0e16]/90 flex items-center justify-between gap-3 shrink-0">
           <button
             type="button"
             onClick={onClose}
             aria-label="Back from Deck Vault"
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg bg-[#161924] hover:bg-[#1f2433] border border-white/15 text-[11px] sm:text-xs font-bold uppercase tracking-wider text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161924] hover:bg-[#1f2433] border border-white/15 text-xs font-bold uppercase tracking-wider text-white cursor-pointer whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             Back
           </button>
 
           <div className="text-center min-w-0 flex-1">
-            <h2 className="font-crest text-[13px] sm:text-lg font-extrabold uppercase tracking-[0.1em] sm:tracking-[0.2em] text-white whitespace-nowrap">
-              TACTICAL DECK VAULT
+            <h2 className="font-crest text-sm sm:text-lg font-extrabold uppercase tracking-[0.16em] text-amber-200 whitespace-nowrap">
+              STIGMA ARCHIVE
             </h2>
             <p className="font-mono text-[10px] text-white/60 tabular-nums whitespace-nowrap">
               <span>{filledCoreCount}/4 Slots</span>
@@ -723,286 +829,413 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
         </header>
       )}
 
-        {/* 1B. SCULPTED ACTIVE LOADOUT TRAY (4 RECESSED SLOTS) */}
-        <section
-          aria-label="Active Loadout Tray"
-          className="relative z-10 px-3 sm:px-6 py-2.5 sm:py-3 bg-slate-950/55 backdrop-blur-md border-b border-white/10 shrink-0"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <div className="flex items-center gap-2 flex-nowrap overflow-x-auto no-scrollbar">
-              <Layers className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
-              <span className="font-mono text-[11px] font-bold uppercase tracking-[0.12em] sm:tracking-[0.16em] text-white/85 whitespace-nowrap">
-                Active Loadout
+      {/* 1. SCULPTED DECK BOX + 4-SLOT ACTIVE LOADOUT PEDESTAL */}
+      <section
+        aria-label="Active Loadout Tray"
+        className="relative z-10 px-3 sm:px-5 py-2.5 bg-[#120722]/85 backdrop-blur-md border-b border-white/15 shrink-0 space-y-2"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            {/* Tactile 3D Stacked Deck Spine Icon */}
+            <div
+              aria-hidden="true"
+              className="relative w-7 h-8 sm:w-8 sm:h-9 shrink-0 flex items-center justify-center"
+            >
+              <span className="absolute inset-0 translate-x-1 translate-y-1 rounded-md bg-purple-950 border border-amber-300/35" />
+              <span className="absolute inset-0 translate-x-0.5 translate-y-0.5 rounded-md bg-[#1f1038] border border-cyan-300/40" />
+              <span className="relative w-full h-full rounded-md bg-gradient-to-b from-[#2b154d] to-[#11081f] border border-amber-300/70 flex items-center justify-center font-crest text-[11px] font-black text-amber-200 tabular-nums shadow-md">
+                {activeDeckCards.length}
               </span>
-              <span className="font-mono text-[11px] font-bold text-emerald-300 tabular-nums whitespace-nowrap">
-                {filledCoreCount}/4 Equipped
-              </span>
-              {overflowEquippedCount > 0 && (
-                <span className="font-mono text-[10px] text-white/55 tabular-nums whitespace-nowrap">
-                  (+{overflowEquippedCount} <span className="hidden sm:inline">in Battle </span>Pool)
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-crest text-xs font-extrabold uppercase tracking-[0.14em] text-amber-200 whitespace-nowrap">
+                  Manifested Deck
                 </span>
-              )}
-            </div>
-
-            {vaultNotice && (
-              <p
-                role="status"
-                className="text-[11px] font-semibold text-amber-300 truncate max-w-full"
-              >
-                {vaultNotice}
-              </p>
-            )}
-          </div>
-
-          {/* 4 Recessed Metallic Slots */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            {coreSlots.map((card, slotIdx) => {
-              if (!card) {
-                return (
-                  <div
-                    key={`empty-slot-${slotIdx}`}
-                    data-testid="loadout-slot-empty"
-                    className="h-[62px] rounded-xl border border-dashed border-white/20 bg-[#07080d] shadow-[inset_0_3px_10px_rgba(0,0,0,0.9)] flex items-center justify-center gap-2 px-3 text-white/35"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 opacity-50" aria-hidden="true" />
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-widest">
-                      Empty Rune Slot
-                    </span>
-                  </div>
-                );
-              }
-
-              const meta = getTcgSkillMetadata(card);
-              const palette = getArcanePalette(card);
-
-              return (
-                <div
-                  key={`slot-${card.id}`}
-                  data-testid="loadout-slot-filled"
-                  className={`group relative h-[62px] rounded-xl border ${palette.border} bg-[#111420] shadow-[inset_0_2px_10px_rgba(0,0,0,0.85),0_4px_14px_rgba(0,0,0,0.5)] flex items-center overflow-hidden transition-colors`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVaultNotice(null);
-                      setInspectAction('none');
-                      setLockedPreview(null);
-                      setSelectedCardId(card.id);
-                    }}
-                    aria-label={`Inspect equipped card ${card.name}`}
-                    className="flex-1 h-full min-w-0 px-2.5 flex items-center gap-2.5 text-left cursor-pointer hover:bg-white/[0.04] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-                  >
-                    {/* Miniature Holographic Art Thumbnail */}
-                    <div className="relative w-10 h-11 rounded-lg overflow-hidden border border-white/20 shrink-0 bg-black">
-                      <img
-                        src={meta.artworkUrl}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover pointer-events-none"
-                      />
-                      <span
-                        className={`absolute bottom-0 right-0 px-1 py-[1px] bg-black/85 font-crest text-[10px] font-black leading-none tabular-nums ${palette.emblemText}`}
-                      >
-                        {card.cost ?? 1}
-                      </span>
-                    </div>
-
-                    <div className="min-w-0 flex-1 pr-5">
-                      <p className="text-[11px] font-extrabold text-white truncate leading-tight">
-                        {card.name}
-                      </p>
-                      <p className="font-mono text-[9px] text-white/60 tabular-nums truncate mt-0.5">
-                        Lv.{card.level ?? 1} · {meta.impactStat}
-                      </p>
-                    </div>
-                  </button>
-
-                  {/* Quick-Unequip Button */}
-                  <button
-                    type="button"
-                    onClick={() => handleQuickUnequip(card)}
-                    aria-label={`Quick unequip ${card.name}`}
-                    title={`Quick unequip ${card.name}`}
-                    className="absolute top-1.5 right-1.5 w-6 h-6 rounded-md bg-black/75 border border-white/15 text-white/65 hover:text-rose-200 hover:border-rose-400/60 hover:bg-rose-950/80 opacity-85 sm:opacity-55 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 flex items-center justify-center transition-all cursor-pointer"
-                  >
-                    <X className="w-3 h-3" aria-hidden="true" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 2. BEVELED METALLIC FILTER TABS & DECK SYNERGY SUMMARY */}
-        <div className="relative z-10 px-4 sm:px-6 py-2.5 bg-[#0a0c13] border-b border-white/10 shrink-0 space-y-2.5">
-          <div
-            role="tablist"
-            aria-label="Deck card categories"
-            className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"
-          >
-            {filterTabs.map((tab) => {
-              const selected = deckCategory === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => setDeckCategory(tab.id)}
-                  style={
-                    selected
-                      ? {
-                          boxShadow: `inset 0 1px 0 rgba(255,255,255,0.28), 0 4px 16px ${tab.glow}`,
-                        }
-                      : {
-                          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08), inset 0 -2px 4px rgba(0,0,0,0.65)',
-                        }
-                  }
-                  className={`relative shrink-0 min-h-[34px] px-3 py-1.5 rounded-lg border text-[11px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-                    selected
-                      ? 'bg-gradient-to-b from-[#252b3f] to-[#131723] border-white/45 text-white'
-                      : 'bg-gradient-to-b from-[#151824] to-[#0d0f17] border-white/10 text-white/60 hover:text-white hover:border-white/25'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  <span
-                    className={`font-mono text-[10px] tabular-nums ${
-                      selected ? 'text-cyan-300' : 'text-white/45'
-                    }`}
-                  >
-                    {tab.count}
+                <span className="font-mono text-[11px] font-bold text-emerald-300 tabular-nums whitespace-nowrap">
+                  {filledCoreCount}/4 Loadout
+                </span>
+                {overflowEquippedCount > 0 && (
+                  <span className="font-mono text-[10px] text-white/55 tabular-nums whitespace-nowrap">
+                    (+{overflowEquippedCount} in Battle Pool)
                   </span>
-                  {selected && (
-                    <span
-                      aria-hidden="true"
-                      style={{ backgroundColor: tab.glow }}
-                      className="absolute inset-x-2 -bottom-[1px] h-[2px] rounded-full"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Compact Deck Synergy / Loadout Summary Bar */}
-          <div className="rounded-xl bg-[#0d1018] border border-white/10 px-3 py-2 shadow-[inset_0_2px_8px_rgba(0,0,0,0.75)] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px]">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums text-white/80">
-              <span>
-                Deck Power <strong className="text-amber-300">{synergy.totalPower}</strong>
-              </span>
-              <span aria-hidden="true" className="text-white/25">
-                ·
-              </span>
-              <span>
-                Avg Cost <strong className="text-cyan-300">{synergy.averageCost}</strong>
-              </span>
-              <span aria-hidden="true" className="text-white/25">
-                ·
-              </span>
-              <span className="text-rose-300">ATK {synergy.attackCount}</span>
-              <span className="text-sky-300">DEF {synergy.guardCount}</span>
-              <span className="text-emerald-300">UTL {synergy.utilityCount}</span>
-              <span className={synergy.cursedCount > 0 ? 'text-fuchsia-300' : 'text-white/45'}>
-                HEX {synergy.cursedCount}/1
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 text-[10px] font-semibold text-white/75">
-              <span className="uppercase tracking-wider text-white/45">Synergy:</span>
-              {synergy.activeBonuses.length > 0 ? (
-                <span>{synergy.activeBonuses.join(' · ')}</span>
-              ) : (
-                <span className="text-white/45">Equip 2+ matching stigmas for bonus</span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* 3. MULTI-COLUMN TACTILE CARD GRID */}
-        <div className="relative z-10 flex-1 overflow-y-auto px-4 sm:px-6 py-4 no-scrollbar">
-          {filteredCards.length === 0 && !(showLockedTrophies && lockedMonsterTrophies.length > 0) ? (
-            <div className="h-full min-h-[220px] rounded-2xl border border-dashed border-white/15 bg-[#0c0e16]/70 flex flex-col items-center justify-center text-center p-6">
-              <Layers className="w-8 h-8 text-white/30 mb-2" aria-hidden="true" />
-              <p className="text-sm font-bold text-white/80">No stigmas forged in this archive yet</p>
-              <p className="mt-1 text-xs text-white/50">
-                Open Dokkaebi Skill Packs or slay PVM Monsters to expand your Tactical Grimoire.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              {filteredCards.length > 0 && (
-                <div
-                  data-testid="vault-card-grid"
-                  className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4"
-                >
-                  {filteredCards.map((skill, idx) => (
-                    <TactileCollectibleCard
-                      key={skill.id}
-                      card={skill}
-                      isEquipped={activeDeckIds.includes(skill.id)}
-                      isSelected={selectedCardId === skill.id}
-                      index={idx}
-                      onSelect={handleSelectVaultCard}
-                    />
-                  ))}
-                </div>
-              )}
-
-              {/* Uncollected Monster Trophy Relics (Silhouette + Drop Hint Tooltips) */}
-              {showLockedTrophies && lockedMonsterTrophies.length > 0 && (
-                <section aria-label="Uncollected Monster Trophy Relics" className="pt-2">
-                  <div className="flex items-baseline justify-between gap-2 pb-2 mb-3 border-b border-purple-400/20">
-                    <div>
-                      <h3 className="font-mono text-[11px] font-bold uppercase tracking-[0.18em] text-purple-200">
-                        Uncollected Monster Trophy Relics
-                      </h3>
-                      <p className="text-[11px] text-white/50">
-                        Hover or select any locked relic silhouette to inspect its PVM hunt drop source.
-                      </p>
-                    </div>
-                    <span className="font-mono text-[11px] text-purple-300 tabular-nums shrink-0">
-                      {lockedMonsterTrophies.length} Locked
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[10px] tabular-nums text-white/75 mt-0.5">
+                <span>
+                  Power <strong className="text-amber-300">{synergy.totalPower}</strong>
+                </span>
+                <span aria-hidden="true" className="text-white/25">·</span>
+                <span>
+                  Avg Cost <strong className="text-cyan-300">{synergy.averageCost}</strong>
+                </span>
+                <span aria-hidden="true" className="text-white/25">·</span>
+                <span className="text-rose-300">ATK {synergy.attackCount}</span>
+                <span className="text-sky-300">DEF {synergy.guardCount}</span>
+                <span className="text-emerald-300">UTL {synergy.utilityCount}</span>
+                <span className={synergy.cursedCount > 0 ? 'text-fuchsia-300' : 'text-white/45'}>
+                  HEX {synergy.cursedCount}/1
+                </span>
+                {synergy.activeBonuses.length > 0 && (
+                  <>
+                    <span aria-hidden="true" className="text-white/25 hidden md:inline">·</span>
+                    <span className="text-amber-200/90 hidden md:inline">
+                      {synergy.activeBonuses.join(' · ')}
                     </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-                    {lockedMonsterTrophies.map((trophy) => (
-                      <LockedMonsterCard
-                        key={trophy.id}
-                        trophy={trophy}
-                        onInspectLocked={() => {
-                          setSelectedCardId(null);
-                          setLockedPreview(trophy);
-                        }}
-                      />
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {recentGifts.length > 0 && (
-                <div className="rounded-xl bg-[#0d1018] border border-white/10 px-3.5 py-2.5 space-y-1">
-                  <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-cyan-300">
-                    Recent Ally Transfers
-                  </p>
-                  {recentGifts.slice(0, 3).map((g) => (
-                    <p key={g.id} className="text-xs text-white/75">
-                      Gifted <strong>{g.cardName}</strong> to {g.recipientName}
-                    </p>
-                  ))}
-                </div>
-              )}
+                  </>
+                )}
+              </div>
             </div>
+          </div>
+
+          {vaultNotice && (
+            <p
+              role="status"
+              className="text-[11px] font-semibold text-amber-300 truncate max-w-full"
+            >
+              {vaultNotice}
+            </p>
           )}
         </div>
+
+        {/* 4 Recessed Runic Altar Slots */}
+        <div className="grid grid-cols-4 gap-1.5 sm:gap-2.5">
+          {coreSlots.map((card, slotIdx) => {
+            const slotLabel = ['ATK', 'UTL', 'DEF', 'FLEX'][slotIdx] ?? 'SLOT';
+            if (!card) {
+              return (
+                <div
+                  key={`empty-slot-${slotIdx}`}
+                  data-testid="loadout-slot-empty"
+                  className="h-[52px] sm:h-[58px] rounded-xl border border-dashed border-white/20 bg-[#080512]/90 shadow-[inset_0_3px_10px_rgba(0,0,0,0.9)] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1.5 text-white/40"
+                >
+                  <Plus className="w-3.5 h-3.5 opacity-60 shrink-0" aria-hidden="true" />
+                  <span className="font-mono text-[9px] font-bold uppercase tracking-wider truncate">
+                    {slotLabel}
+                  </span>
+                </div>
+              );
+            }
+
+            const meta = getTcgSkillMetadata(card);
+            const palette = getArcanePalette(card);
+
+            return (
+              <div
+                key={`slot-${card.id}`}
+                data-testid="loadout-slot-filled"
+                className={`group relative h-[52px] sm:h-[58px] rounded-xl border ${palette.border} bg-[#110c21]/95 shadow-[inset_0_2px_10px_rgba(0,0,0,0.85),0_4px_14px_rgba(0,0,0,0.5)] flex items-center overflow-hidden transition-colors`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    const idx = carouselEntries.findIndex(
+                      (e) => e.kind === 'owned' && e.card.id === card.id
+                    );
+                    if (idx >= 0) {
+                      scrollToCardIndex(idx);
+                    }
+                    setVaultNotice(null);
+                    setInspectAction('none');
+                    setLockedPreview(null);
+                    setSelectedCardId(card.id);
+                  }}
+                  aria-label={`Inspect equipped card ${card.name}`}
+                  className="flex-1 h-full min-w-0 px-1.5 sm:px-2 flex items-center gap-1.5 sm:gap-2 text-left cursor-pointer hover:bg-white/[0.04] transition-colors"
+                >
+                  <div className="relative w-8 h-9 sm:w-9 sm:h-10 rounded-lg overflow-hidden border border-white/20 shrink-0 bg-black">
+                    <img
+                      src={meta.artworkUrl}
+                      alt=""
+                      loading="eager"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover pointer-events-none"
+                    />
+                    <span
+                      className={`absolute bottom-0 right-0 px-1 bg-black/85 font-crest text-[9px] font-black leading-none tabular-nums ${palette.emblemText}`}
+                    >
+                      {card.cost ?? 1}
+                    </span>
+                  </div>
+
+                  <div className="min-w-0 flex-1 pr-3 hidden sm:block">
+                    <p className="text-[11px] font-extrabold text-white truncate leading-tight">
+                      {card.name}
+                    </p>
+                    <p className="font-mono text-[9px] text-white/60 tabular-nums truncate mt-0.5">
+                      Lv.{card.level ?? 1} · {meta.impactStat}
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleQuickUnequip(card)}
+                  aria-label={`Quick unequip ${card.name}`}
+                  title={`Quick unequip ${card.name}`}
+                  className="absolute top-1 right-1 w-5 h-5 rounded-md bg-black/80 border border-white/15 text-white/70 hover:text-rose-200 hover:border-rose-400/60 hover:bg-rose-950/85 opacity-85 sm:opacity-60 sm:group-hover:opacity-100 flex items-center justify-center transition-all cursor-pointer"
+                >
+                  <X className="w-2.5 h-2.5" aria-hidden="true" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 2. UNDERLINED TERMINAL / ARCANE FILTER TABS */}
+      <div className="relative z-10 px-3 sm:px-5 pt-1.5 bg-[#0f061d]/80 border-b border-white/10 shrink-0">
+        <div
+          role="tablist"
+          aria-label="Deck card categories"
+          className="flex items-center gap-4 sm:gap-5 overflow-x-auto no-scrollbar"
+        >
+          {filterTabs.map((tab) => {
+            const selected = deckCategory === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => {
+                  triggerHapticImpact('light');
+                  setDeckCategory(tab.id);
+                }}
+                className={`relative shrink-0 py-2 text-[11px] font-black uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  selected ? 'text-white' : 'text-white/50 hover:text-white/85'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className="font-mono text-[10px] tabular-nums"
+                  style={{ color: selected ? tab.accent : 'rgba(255,255,255,0.4)' }}
+                >
+                  {tab.count}
+                </span>
+                {selected && (
+                  <motion.span
+                    layoutId="deck-filter-underline"
+                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                    style={{
+                      backgroundColor: tab.accent,
+                      boxShadow: `0 0 12px ${tab.accent}`,
+                    }}
+                    className="absolute inset-x-0 bottom-0 h-[2px] rounded-full"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
+
+      {/* 3. PHYSICAL 3D HORIZONTAL SWIPE DECK STAGE */}
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col justify-between py-2 sm:py-3 overflow-hidden">
+        {carouselEntries.length === 0 ? (
+          <div className="mx-4 my-auto min-h-[220px] rounded-2xl border border-dashed border-white/15 bg-[#0c0e16]/70 flex flex-col items-center justify-center text-center p-6">
+            <Layers className="w-8 h-8 text-white/30 mb-2" aria-hidden="true" />
+            <p className="text-sm font-bold text-white/80">No stigmas forged in this archive yet</p>
+            <p className="mt-1 text-xs text-white/50">
+              Open Dokkaebi Skill Packs or slay PVM Monsters to expand your Tactical Grimoire.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Horizontal 3D Cover-Flow Carousel */}
+            <div className="relative flex-1 min-h-0 flex items-center">
+              {/* Left / Right Tactile Nav Paddles (Desktop/Tablet) */}
+              <button
+                type="button"
+                aria-label="Previous card in deck"
+                disabled={focusedIndex <= 0}
+                onClick={() => {
+                  triggerHapticImpact('light');
+                  scrollToCardIndex(focusedIndex - 1);
+                }}
+                className="hidden sm:flex absolute left-3 z-40 w-10 h-10 rounded-full bg-[#130824]/90 border border-white/20 hover:border-cyan-300/65 text-white items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.8)] disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer transition-all"
+              >
+                <ChevronLeft className="w-5 h-5" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                aria-label="Next card in deck"
+                disabled={focusedIndex >= carouselEntries.length - 1}
+                onClick={() => {
+                  triggerHapticImpact('light');
+                  scrollToCardIndex(focusedIndex + 1);
+                }}
+                className="hidden sm:flex absolute right-3 z-40 w-10 h-10 rounded-full bg-[#130824]/90 border border-white/20 hover:border-cyan-300/65 text-white items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.8)] disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer transition-all"
+              >
+                <ChevronRight className="w-5 h-5" aria-hidden="true" />
+              </button>
+
+              <div
+                ref={carouselRef}
+                data-testid="vault-card-carousel"
+                onScroll={handleCarouselScroll}
+                style={{ perspective: '1200px', scrollbarWidth: 'none' }}
+                className="w-full flex flex-row items-center gap-3 sm:gap-5 overflow-x-auto snap-x snap-mandatory no-scrollbar px-[calc(50%-108px)] sm:px-[calc(50%-118px)] py-4"
+              >
+                {carouselEntries.map((entry, idx) => {
+                  const pose = computeDeckCarouselPose(idx - focusedIndex);
+                  return (
+                    <div
+                      key={entry.id}
+                      ref={(el) => {
+                        itemRefs.current[idx] = el;
+                      }}
+                      style={{
+                        zIndex: pose.zIndex,
+                        transform: `translateY(${pose.translateY}px) scale(${pose.scale}) rotateY(${pose.rotateY}deg)`,
+                        opacity: pose.opacity,
+                        transformStyle: 'preserve-3d',
+                      }}
+                      className="w-[216px] sm:w-[236px] shrink-0 snap-center transition-all duration-300 ease-out will-change-transform"
+                    >
+                      {entry.kind === 'owned' ? (
+                        <CarouselOwnedCard
+                          card={entry.card}
+                          isEquipped={activeDeckIds.includes(entry.card.id)}
+                          isSelected={selectedCardId === entry.card.id}
+                          isCenter={pose.isCenter}
+                          onCardClick={() => handleInspectOrFocus(entry, idx)}
+                        />
+                      ) : (
+                        <CarouselLockedCard
+                          trophy={entry.trophy}
+                          isCenter={pose.isCenter}
+                          onCardClick={() => handleInspectOrFocus(entry, idx)}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Altar Pedestal Quick-Action Bar & Index Scrubber */}
+            {focusedEntry && (
+              <div className="relative z-30 px-3 sm:px-6 pt-1 shrink-0 space-y-2">
+                {/* Clickable Deck Scrubber Pips + Index Counter */}
+                <div className="flex items-center justify-center gap-2">
+                  <span className="font-mono text-[10px] font-bold text-white/55 tabular-nums">
+                    {String(focusedIndex + 1).padStart(2, '0')} /{' '}
+                    {String(carouselEntries.length).padStart(2, '0')}
+                  </span>
+                  <div
+                    role="group"
+                    aria-label="Deck swipe pagination"
+                    className="flex items-center gap-1 max-w-[240px] overflow-x-auto no-scrollbar py-0.5"
+                  >
+                    {carouselEntries.map((entry, idx) => {
+                      const active = idx === focusedIndex;
+                      const isLocked = entry.kind === 'locked';
+                      return (
+                        <button
+                          key={`pip-${entry.id}`}
+                          type="button"
+                          onClick={() => scrollToCardIndex(idx)}
+                          aria-label={`Jump to card ${idx + 1}`}
+                          className={`h-1.5 rounded-full transition-all cursor-pointer shrink-0 ${
+                            active
+                              ? isLocked
+                                ? 'w-5 bg-purple-400 shadow-[0_0_8px_rgba(192,132,252,0.8)]'
+                                : 'w-5 bg-cyan-300 shadow-[0_0_8px_rgba(34,211,238,0.85)]'
+                              : 'w-1.5 bg-white/25 hover:bg-white/50'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+                  <span className="font-mono text-[10px] text-white/45 hidden sm:inline">
+                    Swipe or tap card to inspect 3D
+                  </span>
+                </div>
+
+                {/* Focused Card Direct Command Dock */}
+                <div className="mx-auto max-w-[540px] rounded-2xl bg-[#110820]/90 border border-white/15 px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 shadow-[0_10px_28px_rgba(0,0,0,0.75)]">
+                  {focusedEntry.kind === 'owned' ? (
+                    <>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-white truncate">
+                          {focusedEntry.card.name}
+                        </p>
+                        <p className="font-mono text-[10px] text-white/60 truncate">
+                          Lv.{clampSkillCardLevel(focusedEntry.card.level ?? 1)} ·{' '}
+                          {focusedEntry.card.isCursed
+                            ? 'Cursed Hex'
+                            : focusedEntry.card.rarity ?? 'Common'}{' '}
+                          · {focusedEntry.card.effect}
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleFromInspector(focusedEntry.card)}
+                          className={`min-h-[36px] px-3 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                            activeDeckIds.includes(focusedEntry.card.id)
+                              ? 'bg-emerald-400 hover:bg-emerald-300 text-black'
+                              : 'bg-cyan-400 hover:bg-cyan-300 text-slate-950'
+                          }`}
+                        >
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          {activeDeckIds.includes(focusedEntry.card.id) ? 'Unequip' : 'Equip'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHapticImpact('light');
+                            setVaultNotice(null);
+                            setInspectAction('none');
+                            setLockedPreview(null);
+                            setSelectedCardId(focusedEntry.card.id);
+                          }}
+                          className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-[11px] font-bold uppercase tracking-wider text-white inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+                        >
+                          <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                          Inspect 3D
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-purple-200 truncate">
+                          {focusedEntry.trophy.skill.name}
+                        </p>
+                        <p className="font-mono text-[10px] text-white/60 truncate">
+                          {focusedEntry.trophy.monsterName} · {focusedEntry.trophy.dropRatePct}% PVM Drop
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCardId(null);
+                          setLockedPreview(focusedEntry.trophy);
+                        }}
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-purple-500/25 hover:bg-purple-500/40 border border-purple-300/45 text-[11px] font-bold uppercase tracking-wider text-purple-100 inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                      >
+                        <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                        Drop Hint
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
   );
 
   const modals = (
     <>
-      {/* 4. 3D-INSPECTABLE CARD MODAL / ACTION DRAWER */}
       <AnimatePresence>
         {selectedCard && selectedNarrative && (
           <motion.div
@@ -1024,7 +1257,7 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
               role="dialog"
               aria-modal="true"
               aria-label={`Card Inspector: ${selectedCard.name}`}
-              className="relative w-full max-w-[680px] max-h-[92dvh] overflow-y-auto no-scrollbar rounded-2xl bg-[#0c0e16] border border-white/25 p-5 sm:p-6 text-white shadow-[0_32px_90px_rgba(0,0,0,0.95)]"
+              className="relative w-full max-w-[680px] max-h-[92dvh] overflow-y-auto no-scrollbar rounded-3xl bg-[#1A0B2E]/95 backdrop-blur-xl border border-white/25 p-5 sm:p-6 text-white shadow-[0_32px_90px_rgba(0,0,0,0.95)]"
             >
               <div className="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-white/10">
                 <button
@@ -1048,7 +1281,6 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-6 items-start">
-                {/* Left: 3D-Inspectable Two-Sided Card */}
                 <div className="flex flex-col items-center justify-center py-2">
                   <div className="scale-110 origin-center my-2">
                     <SkillCard3D skill={selectedCard} isRevealed showControls />
@@ -1058,7 +1290,6 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
                   </span>
                 </div>
 
-                {/* Right: Narrative Flavor, Story/Trophy Link, Math & Actions */}
                 <div className="space-y-3 text-left min-w-0">
                   <div>
                     <div className="flex items-baseline justify-between gap-2">
@@ -1077,7 +1308,6 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
                     </p>
                   </div>
 
-                  {/* Linked Story Fragment / Giant Story Lore */}
                   {selectedNarrative.storyConnection && (
                     <div className="rounded-xl bg-[#111524] border border-amber-400/25 p-3 space-y-1">
                       <div className="flex items-center justify-between gap-2">
@@ -1097,7 +1327,6 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
                     </div>
                   )}
 
-                  {/* Full Level 1–10 Progress Bar & Next-Level Requirement */}
                   {(() => {
                     const nextInfo = getNextLevelProgressInfo(selectedCard);
                     const selTierVisuals = getCardLevelTierVisuals(nextInfo.currentLevel);
@@ -1115,7 +1344,6 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
                           </span>
                         </div>
 
-                        {/* 10-Tier Segmented Level Bar (Lv.1 - Lv.10) */}
                         <div
                           aria-label={`Card Level ${nextInfo.currentLevel} of 10`}
                           className="grid grid-cols-10 gap-1"
@@ -1155,7 +1383,6 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
                           )}
                         </div>
 
-                        {/* Next Level Requirement & Fractional Progress */}
                         <div
                           data-testid="next-level-requirement"
                           className="rounded-lg bg-[#101423] border border-cyan-400/25 px-2.5 py-2 space-y-1.5"
@@ -1185,7 +1412,6 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
                           </p>
                         </div>
 
-                        {/* Full Level 2–10 Milestone Schedule */}
                         <details className="rounded-lg bg-black/40 border border-white/10 px-2.5 py-1.5 text-[10px]">
                           <summary className="font-mono font-bold uppercase tracking-wider text-white/70 cursor-pointer select-none">
                             View Level 2–10 Milestones
@@ -1238,7 +1464,6 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
                     </p>
                   )}
 
-                  {/* Primary Card Action Buttons: EQUIP/UNEQUIP, UPGRADE/FUSE, SELL, GIFT */}
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     <button
                       type="button"
@@ -1405,13 +1630,25 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
                       </div>
                     </div>
                   )}
+
+                  {recentGifts.length > 0 && (
+                    <div className="rounded-xl bg-[#0d1018] border border-white/10 px-3 py-2 space-y-1">
+                      <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-cyan-300">
+                        Recent Ally Transfers
+                      </p>
+                      {recentGifts.slice(0, 2).map((g) => (
+                        <p key={g.id} className="text-[11px] text-white/75">
+                          Gifted <strong>{g.cardName}</strong> to {g.recipientName}
+                        </p>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             </motion.div>
           </motion.div>
         )}
 
-        {/* LOCKED MONSTER TROPHY HINT DIALOG */}
         {lockedPreview && (
           <motion.div
             initial={{ opacity: 0 }}
@@ -1428,7 +1665,7 @@ export const DeckVault: React.FC<DeckVaultProps> = ({
               role="dialog"
               aria-modal="true"
               aria-label={`Locked Relic: ${lockedPreview.skill.name}`}
-              className="w-full max-w-[380px] rounded-2xl bg-[#0c0e16] border border-purple-400/45 p-5 text-white shadow-2xl space-y-3"
+              className="w-full max-w-[380px] rounded-3xl bg-[#1A0B2E]/95 backdrop-blur-xl border border-purple-300/45 p-5 text-white shadow-[0_24px_64px_rgba(0,0,0,0.9)] space-y-3"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-purple-300">
